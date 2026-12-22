@@ -1,0 +1,873 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ------------------------------------------------------------------
+    // Global Primitives & RBAC Identity Helpers
+    // ------------------------------------------------------------------
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn()
+        && request.auth.token.email != null
+        && request.auth.token.email_verified == true;
+    }
+
+    function userEmail() {
+      return request.auth.token.email.lower();
+    }
+
+    function isValidId(id) {
+      return id is string
+        && id.size() >= 1
+        && id.size() <= 128
+        && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidEmailKey(emailKey) {
+      return emailKey is string
+        && emailKey.size() >= 5
+        && emailKey.size() <= 128
+        && emailKey.matches('^[a-z0-9._%+\\-]+@[a-z0-9.\\-]+\\.[a-z]{2,}$');
+    }
+
+    function isValidIsoDate(d) {
+      return d is string
+        && d.size() == 10
+        && d.matches('^\\d{4}-\\d{2}-\\d{2}$');
+    }
+
+    function hasStaffDoc(emailKey) {
+      return exists(/databases/$(database)/documents/staff_access/$(emailKey));
+    }
+
+    function getStaffRole(emailKey) {
+      return get(/databases/$(database)/documents/staff_access/$(emailKey)).data.role;
+    }
+
+    function isAdmin() {
+      return isVerified() && (
+        userEmail() == 'ajidorar@gmail.com'
+        || (hasStaffDoc(userEmail()) && getStaffRole(userEmail()) == 'admin')
+      );
+    }
+
+    function isShopStaff() {
+      return isVerified()
+        && hasStaffDoc(userEmail())
+        && getStaffRole(userEmail()) == 'shop_staff';
+    }
+
+    function getStaffData(emailKey) {
+      return get(/databases/$(database)/documents/staff_access/$(emailKey)).data;
+    }
+
+    function isWarehouseStaff() {
+      return isVerified()
+        && hasStaffDoc(userEmail())
+        && getStaffRole(userEmail()) == 'warehouse_staff';
+    }
+
+    function isSalesman() {
+      return isVerified()
+        && hasStaffDoc(userEmail())
+        && getStaffRole(userEmail()) == 'salesman';
+    }
+
+    function isOwnSalesmanRep(repVal) {
+      return isSalesman()
+        && repVal is string
+        && repVal.size() >= 1
+        && ('repName' in getStaffData(userEmail()))
+        && getStaffData(userEmail()).repName is string
+        && getStaffData(userEmail()).repName.size() >= 1
+        && getStaffData(userEmail()).repName == repVal;
+    }
+
+    // ------------------------------------------------------------------
+    // Validation Blueprints (Anti-Update-Gap)
+    // ------------------------------------------------------------------
+    function isValidStaffAccess(data, emailKey) {
+      return data.keys().hasAll(['email', 'role', 'name', 'addedBy', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['email', 'role', 'name', 'repName', 'assignedSheet', 'canViewStock', 'addedBy', 'createdAt', 'updatedAt'])
+        && isValidEmailKey(data.email)
+        && data.email == emailKey
+        && data.role is string && data.role.size() <= 20 && data.role in ['admin', 'shop_staff', 'warehouse_staff', 'salesman']
+        && data.name is string && data.name.size() <= 80
+        && (!('repName' in data) || (data.repName is string && data.repName.size() <= 80))
+        && (!('assignedSheet' in data) || (data.assignedSheet is string && data.assignedSheet.size() <= 12 && data.assignedSheet in ['warehouse', 'shop']))
+        && (!('canViewStock' in data) || data.canViewStock is bool)
+        && data.addedBy is string && data.addedBy.size() >= 1 && data.addedBy.size() <= 128
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSalesmanExpense(data) {
+      return data.keys().hasAll(['d', 'rep', 'email', 'sheet', 'category', 'note', 'amt', 'createdBy', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['d', 'rep', 'email', 'sheet', 'category', 'note', 'amt', 'createdBy', 'createdAt', 'updatedAt'])
+        && isValidIsoDate(data.d)
+        && data.rep is string && data.rep.size() >= 1 && data.rep.size() <= 80
+        && isValidEmailKey(data.email)
+        && data.sheet is string && data.sheet.size() <= 12 && data.sheet in ['warehouse', 'shop']
+        && data.category is string && data.category.size() <= 20 && data.category in ['Vehicle Work', 'Food', 'Unloading', 'Diesel', 'Puncher', 'Vehicle', 'Loading', 'Parking', 'Other']
+        && data.note is string && data.note.size() <= 160
+        && data.amt is number && data.amt > 0
+        && data.createdBy is string && data.createdBy.size() >= 1 && data.createdBy.size() <= 128
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidUserAvatar(data, emailKey) {
+      return data.keys().hasAll(['email', 'photoData', 'updatedBy', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['email', 'photoData', 'updatedBy', 'createdAt', 'updatedAt'])
+        && isValidEmailKey(data.email)
+        && data.email == emailKey
+        && data.photoData is string
+        && data.photoData.size() >= 30
+        && data.photoData.size() <= 45000
+        && data.photoData.matches('^data:image/(jpeg|webp|png);base64,[A-Za-z0-9+/=]+$')
+        && data.updatedBy is string && data.updatedBy.size() >= 1 && data.updatedBy.size() <= 128
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSheetConfig(data) {
+      return data.keys().hasAll(['P', 'R', 'sb', 'updatedBy', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['P', 'R', 'sb', 'updatedBy', 'createdAt', 'updatedAt'])
+        && data.P is list && data.P.size() <= 250
+        && (
+          data.P.size() == 0
+          || (
+            data.P[0] is map
+            && data.P[0].keys().hasAll(['g', 's', 'o'])
+            && data.P[0].keys().hasOnly(['g', 's', 'o', 'p', 'hidden'])
+            && data.P[0].g is string && data.P[0].g.size() >= 1 && data.P[0].g.size() <= 60
+            && data.P[0].s is string && data.P[0].s.size() >= 1 && data.P[0].s.size() <= 60
+            && data.P[0].o is number
+            && (!('p' in data.P[0]) || (data.P[0].p is number && data.P[0].p >= 0))
+            && (!('hidden' in data.P[0]) || data.P[0].hidden is bool)
+          )
+        )
+        && data.R is list && data.R.size() <= 100
+        && (data.R.size() == 0 || (data.R[0] is string && data.R[0].size() <= 80))
+        && data.sb is number
+        && data.updatedBy is string && data.updatedBy.size() >= 1 && data.updatedBy.size() <= 128
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidStockEntry(data) {
+      return data.keys().hasAll(['t', 'd', 'rep', 'cl', 'q', 'createdBy', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['t', 'd', 'rep', 'cl', 'q', 'retUnit', 'amt', 'payStatus', 'paidAmt', 'payNote', 'createdBy', 'createdAt', 'updatedAt'])
+        && data.t is string && data.t.size() <= 12
+        && data.t in ['sale', 'in', 'ret', 'loose', 'broken', 'xfer']
+        && isValidIsoDate(data.d)
+        && data.rep is string && data.rep.size() <= 80
+        && data.cl is string && data.cl.size() <= 160
+        && data.q is map && data.q.keys().size() >= 1 && data.q.keys().size() <= 250
+        && (!('retUnit' in data) || (data.retUnit is string && data.retUnit.size() <= 10 && data.retUnit in ['tray', 'carton']))
+        && (!('amt' in data) || (data.amt is number && data.amt >= 0))
+        && (!('payStatus' in data) || (data.payStatus is string && data.payStatus in ['pending', 'cash', 'transfer']))
+        && (!('paidAmt' in data) || (data.paidAmt is number && data.paidAmt >= 0))
+        && (!('payNote' in data) || (data.payNote is string && data.payNote.size() <= 200))
+        && data.createdBy is string && data.createdBy.size() >= 1 && data.createdBy.size() <= 128
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCollectionRecord(data) {
+      return data.keys().hasAll(['d', 'rep', 'cl', 'item', 'qty', 'price', 'cash', 'tr', 'coin', 'rem', 'createdBy', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['d', 'rep', 'cl', 'item', 'qty', 'price', 'cash', 'tr', 'coin', 'rem', 'createdBy', 'createdAt', 'updatedAt'])
+        && isValidIsoDate(data.d)
+        && data.rep is string && data.rep.size() <= 80
+        && data.cl is string && data.cl.size() >= 1 && data.cl.size() <= 160
+        && data.item is string && data.item.size() <= 120
+        && data.qty is number && data.qty >= 0
+        && data.price is number && data.price >= 0
+        && data.cash is number && data.cash >= 0
+        && data.tr is number && data.tr >= 0
+        && data.coin is number && data.coin >= 0
+        && data.rem is string && data.rem.size() <= 200
+        && data.createdBy is string && data.createdBy.size() >= 1 && data.createdBy.size() <= 128
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidExpenseRecord(data) {
+      return data.keys().hasAll(['d', 'n', 'amt', 'createdBy', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['d', 'n', 'amt', 'createdBy', 'createdAt', 'updatedAt'])
+        && isValidIsoDate(data.d)
+        && data.n is string && data.n.size() >= 1 && data.n.size() <= 120
+        && data.amt is number && data.amt > 0
+        && data.createdBy is string && data.createdBy.size() >= 1 && data.createdBy.size() <= 128
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPackerCell(cell) {
+      return cell is map
+        && cell.keys().hasAll(['c', 'sp', 'cash', 'status'])
+        && cell.keys().hasOnly(['c', 'sp', 'cash', 'status'])
+        && cell.c is number && cell.c >= 0
+        && cell.sp is number && cell.sp >= 0
+        && cell.cash is number && cell.cash >= 0
+        && cell.status is string && cell.status.size() <= 12
+        && cell.status in ['', 'Paid', 'Pending'];
+    }
+
+    function isValidClientBalance(data) {
+      return data.keys().hasAll(['d', 'month', 'client', 'location', 'due', 'comment', 'status', 'createdBy', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['d', 'month', 'client', 'location', 'due', 'comment', 'status', 'createdBy', 'createdAt', 'updatedAt'])
+        && isValidIsoDate(data.d)
+        && data.month is string && data.month.size() <= 20
+        && data.client is string && data.client.size() >= 1 && data.client.size() <= 120
+        && data.location is string && data.location.size() <= 100
+        && data.due is number && data.due >= 0
+        && data.comment is string && data.comment.size() <= 200
+        && data.status is string && data.status.size() <= 12 && data.status in ['Pending', 'Done']
+        && data.createdBy is string && data.createdBy.size() >= 1 && data.createdBy.size() <= 128
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidEmpAdvance(data) {
+      return data.keys().hasAll(['d', 'month', 'employee', 'due', 'paid', 'paidDate', 'comment', 'source', 'status', 'createdBy', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['d', 'month', 'employee', 'due', 'paid', 'paidDate', 'comment', 'source', 'status', 'createdBy', 'createdAt', 'updatedAt'])
+        && isValidIsoDate(data.d)
+        && data.month is string && data.month.size() <= 20
+        && data.employee is string && data.employee.size() >= 1 && data.employee.size() <= 80
+        && data.due is number && data.due >= 0
+        && data.paid is number && data.paid >= 0
+        && data.paidDate is string && (data.paidDate == '' || isValidIsoDate(data.paidDate))
+        && data.comment is string && data.comment.size() <= 160
+        && data.source is string && data.source.size() <= 60
+        && data.status is string && data.status.size() <= 12 && data.status in ['Pending', 'Done']
+        && data.createdBy is string && data.createdBy.size() >= 1 && data.createdBy.size() <= 128
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidDetailedExpense(data) {
+      return data.keys().hasAll(['d', 'month', 'person', 'purpose', 'puncher', 'vehicle', 'loading', 'diesel', 'other', 'packing', 'amount', 'paidBy', 'status', 'createdBy', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['d', 'month', 'person', 'purpose', 'puncher', 'vehicle', 'loading', 'diesel', 'other', 'packing', 'amount', 'paidBy', 'status', 'createdBy', 'createdAt', 'updatedAt'])
+        && isValidIsoDate(data.d)
+        && data.month is string && data.month.size() <= 20
+        && data.person is string && data.person.size() >= 1 && data.person.size() <= 80
+        && data.purpose is string && data.purpose.size() <= 200
+        && data.puncher is number && data.puncher >= 0
+        && data.vehicle is number && data.vehicle >= 0
+        && data.loading is number && data.loading >= 0
+        && data.diesel is number && data.diesel >= 0
+        && data.other is number && data.other >= 0
+        && data.packing is number && data.packing >= 0
+        && data.amount is number && data.amount >= 0
+        && data.paidBy is string && data.paidBy.size() <= 80
+        && data.status is string && data.status.size() <= 12 && data.status in ['Pending', 'Done']
+        && data.createdBy is string && data.createdBy.size() >= 1 && data.createdBy.size() <= 128
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidGhadheerEntry(data) {
+      return data.keys().hasAll(['d', 'month', 'scope', 'invoiceNo', 'driver', 'returnQty', 'returnSize', 'qty', 'invoiceAmount', 'paidBy', 'paidAmount', 'status', 'createdBy', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['d', 'month', 'scope', 'invoiceNo', 'driver', 'returnQty', 'returnSize', 'qty', 'invoiceAmount', 'paidBy', 'paidAmount', 'status', 'createdBy', 'createdAt', 'updatedAt'])
+        && isValidIsoDate(data.d)
+        && data.month is string && data.month.size() <= 20
+        && data.scope is string && data.scope.size() <= 16 && data.scope in ['Warehouse', 'Shop']
+        && data.invoiceNo is string && data.invoiceNo.size() <= 60
+        && data.driver is string && data.driver.size() <= 80
+        && data.returnQty is number && data.returnQty >= 0
+        && data.returnSize is string && data.returnSize.size() <= 40
+        && data.qty is number && data.qty >= 0
+        && data.invoiceAmount is number && data.invoiceAmount >= 0
+        && data.paidBy is string && data.paidBy.size() <= 80
+        && data.paidAmount is number && data.paidAmount >= 0
+        && data.status is string && data.status.size() <= 12 && data.status in ['Done', 'Open']
+        && data.createdBy is string && data.createdBy.size() >= 1 && data.createdBy.size() <= 128
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPackingDay(data) {
+      return data.keys().hasAll(['d', 'month', 'day', 'musthaq', 'sherKhan', 'sufiyan', 'naseem', 'extra', 'totalQty', 'totalCash', 'createdBy', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['d', 'month', 'day', 'musthaq', 'sherKhan', 'sufiyan', 'naseem', 'extra', 'totalQty', 'totalCash', 'createdBy', 'createdAt', 'updatedAt'])
+        && isValidIsoDate(data.d)
+        && data.month is string && data.month.size() <= 20
+        && data.day is string && data.day.size() <= 20
+        && isValidPackerCell(data.musthaq)
+        && isValidPackerCell(data.sherKhan)
+        && isValidPackerCell(data.sufiyan)
+        && isValidPackerCell(data.naseem)
+        && isValidPackerCell(data.extra)
+        && data.totalQty is number && data.totalQty >= 0
+        && data.totalCash is number && data.totalCash >= 0
+        && data.createdBy is string && data.createdBy.size() >= 1 && data.createdBy.size() <= 128
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidMunnaLoad(data) {
+      return data.keys().hasAll(['d', 'month', 'scope', 'brand', 'qty', 'cash', 'status', 'batch', 'createdBy', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['d', 'month', 'scope', 'brand', 'qty', 'cash', 'status', 'batch', 'createdBy', 'createdAt', 'updatedAt'])
+        && isValidIsoDate(data.d)
+        && data.month is string && data.month.size() <= 20
+        && data.scope is string && data.scope.size() <= 12 && data.scope in ['WH', 'SH', 'WH-SH']
+        && data.brand is string && data.brand.size() <= 180
+        && data.qty is number && data.qty >= 0
+        && data.cash is number && data.cash >= 0
+        && data.status is string && data.status.size() <= 12 && data.status in ['Paid', 'Pending']
+        && data.batch is string && data.batch.size() <= 40
+        && data.createdBy is string && data.createdBy.size() >= 1 && data.createdBy.size() <= 128
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // ------------------------------------------------------------------
+    // Staff Access RBAC Collection (PII isolated)
+    // ------------------------------------------------------------------
+    match /staff_access/{emailKey} {
+      allow get: if isVerified()
+        && isValidEmailKey(emailKey)
+        && (userEmail() == emailKey || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isVerified()
+        && isValidEmailKey(emailKey)
+        && isValidStaffAccess(incoming(), emailKey)
+        && incoming().addedBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && isAdmin();
+      allow update: if isVerified()
+        && isValidEmailKey(emailKey)
+        && isValidStaffAccess(incoming(), emailKey)
+        && incoming().diff(existing()).affectedKeys().hasOnly(['role', 'name', 'repName', 'assignedSheet', 'canViewStock', 'addedBy', 'updatedAt'])
+        && incoming().createdAt == existing().createdAt
+        && incoming().email == existing().email
+        && incoming().updatedAt == request.time
+        && isAdmin();
+      allow delete: if isVerified() && isValidEmailKey(emailKey) && isAdmin();
+    }
+
+    // ------------------------------------------------------------------
+    // User Avatars Collection (PII isolated; Admin manages all photos)
+    // - Owner can read their own avatar doc.
+    // - Admin can list, upload, replace, and delete any user's avatar.
+    // ------------------------------------------------------------------
+    match /user_avatars/{emailKey} {
+      allow get: if isVerified()
+        && isValidEmailKey(emailKey)
+        && (userEmail() == emailKey || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isVerified()
+        && isValidEmailKey(emailKey)
+        && isValidUserAvatar(incoming(), emailKey)
+        && incoming().updatedBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && isAdmin();
+      allow update: if isVerified()
+        && isValidEmailKey(emailKey)
+        && isValidUserAvatar(incoming(), emailKey)
+        && incoming().diff(existing()).affectedKeys().hasOnly(['photoData', 'updatedBy', 'updatedAt'])
+        && incoming().email == existing().email
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedBy == request.auth.uid
+        && incoming().updatedAt == request.time
+        && isAdmin();
+      allow delete: if isVerified() && isValidEmailKey(emailKey) && isAdmin();
+    }
+
+    // ------------------------------------------------------------------
+    // Warehouse Collections
+    // - Main Admin: full CRUD including 'in' (Stock In) and 'xfer'.
+    // - Warehouse Staff: View stock catalog (meta) read-only; can create
+    //   ['sale', 'ret', 'loose', 'broken'] entries and update payment status
+    //   fields (payStatus/paidAmt/payNote) on 'sale' entries only.
+    //   No delete, no 'in'/'xfer', no qty/item editing, no Shop access.
+    // ------------------------------------------------------------------
+    match /warehouse_meta/{docId} {
+      allow get: if isVerified() && isValidId(docId) && (isAdmin() || isWarehouseStaff() || isSalesman());
+      allow list: if isAdmin() || isWarehouseStaff() || isSalesman();
+      allow create: if isVerified()
+        && isValidId(docId)
+        && isValidSheetConfig(incoming())
+        && incoming().updatedBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && isAdmin();
+      allow update: if isVerified()
+        && isValidId(docId)
+        && isValidSheetConfig(incoming())
+        && incoming().diff(existing()).affectedKeys().hasOnly(['P', 'R', 'sb', 'updatedBy', 'updatedAt'])
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedBy == request.auth.uid
+        && incoming().updatedAt == request.time
+        && isAdmin();
+      allow delete: if isVerified() && isValidId(docId) && isAdmin();
+    }
+
+    match /warehouse_entries/{entryId} {
+      allow get: if isVerified() && isValidId(entryId) && (
+        isAdmin()
+        || isWarehouseStaff()
+        || isOwnSalesmanRep(existing().rep)
+      );
+      allow list: if isAdmin()
+        || isWarehouseStaff()
+        || isOwnSalesmanRep(resource.data.rep);
+      allow create: if isVerified()
+        && isValidId(entryId)
+        && isValidStockEntry(incoming())
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin()
+          || (
+            isWarehouseStaff()
+            && incoming().t in ['sale', 'ret', 'loose', 'broken']
+            && (
+              (
+                incoming().t == 'sale'
+                && (incoming().get('payStatus', 'pending') != 'pending' || incoming().get('paidAmt', 0) == 0)
+              )
+              || (
+                incoming().t != 'sale'
+                && incoming().get('payStatus', 'pending') == 'pending'
+                && incoming().get('paidAmt', 0) == 0
+                && incoming().get('payNote', '') == ''
+              )
+            )
+          )
+          || (
+            isSalesman()
+            && incoming().t in ['sale', 'ret', 'loose', 'broken']
+            && isOwnSalesmanRep(incoming().rep)
+            && (
+              (
+                incoming().t == 'sale'
+                && (incoming().get('payStatus', 'pending') != 'pending' || incoming().get('paidAmt', 0) == 0)
+              )
+              || (
+                incoming().t != 'sale'
+                && incoming().get('payStatus', 'pending') == 'pending'
+                && incoming().get('paidAmt', 0) == 0
+                && incoming().get('payNote', '') == ''
+              )
+            )
+          )
+        );
+      allow update: if isVerified()
+        && isValidId(entryId)
+        && isValidStockEntry(incoming())
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['t', 'd', 'rep', 'cl', 'q', 'retUnit', 'amt', 'payStatus', 'paidAmt', 'payNote', 'updatedAt']))
+          || (
+            isWarehouseStaff()
+            && existing().t == 'sale'
+            && incoming().t == 'sale'
+            && incoming().diff(existing()).affectedKeys().hasOnly(['payStatus', 'paidAmt', 'payNote', 'updatedAt'])
+            && (incoming().get('payStatus', 'pending') != 'pending' || incoming().get('paidAmt', 0) == 0)
+          )
+          || (
+            isSalesman()
+            && existing().t in ['sale', 'ret', 'loose', 'broken']
+            && incoming().t == existing().t
+            && isOwnSalesmanRep(existing().rep)
+            && incoming().rep == existing().rep
+            && incoming().diff(existing()).affectedKeys().hasOnly(['q', 'amt', 'cl', 'd', 'retUnit', 'updatedAt'])
+            && incoming().get('payStatus', 'pending') == existing().get('payStatus', 'pending')
+            && incoming().get('paidAmt', 0) == existing().get('paidAmt', 0)
+            && incoming().get('payNote', '') == existing().get('payNote', '')
+          )
+        );
+      allow delete: if isVerified() && isValidId(entryId) && isAdmin();
+    }
+
+    match /warehouse_collections/{itemId} {
+      allow get: if isVerified() && isValidId(itemId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isVerified()
+        && isValidId(itemId)
+        && isValidCollectionRecord(incoming())
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && isAdmin();
+      allow update: if isVerified()
+        && isValidId(itemId)
+        && isValidCollectionRecord(incoming())
+        && incoming().diff(existing()).affectedKeys().hasOnly(['d', 'rep', 'cl', 'item', 'qty', 'price', 'cash', 'tr', 'coin', 'rem', 'updatedAt'])
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && isAdmin();
+      allow delete: if isVerified() && isValidId(itemId) && isAdmin();
+    }
+
+    match /warehouse_expenses/{itemId} {
+      allow get: if isVerified() && isValidId(itemId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isVerified()
+        && isValidId(itemId)
+        && isValidExpenseRecord(incoming())
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && isAdmin();
+      allow update: if isVerified()
+        && isValidId(itemId)
+        && isValidExpenseRecord(incoming())
+        && incoming().diff(existing()).affectedKeys().hasOnly(['d', 'n', 'amt', 'updatedAt'])
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && isAdmin();
+      allow delete: if isVerified() && isValidId(itemId) && isAdmin();
+    }
+
+    // ------------------------------------------------------------------
+    // Shop Collections
+    // ------------------------------------------------------------------
+    match /shop_meta/{docId} {
+      allow get: if isVerified() && isValidId(docId) && (isAdmin() || isShopStaff() || isSalesman());
+      allow list: if isAdmin() || isShopStaff() || isSalesman();
+      allow create: if isVerified()
+        && isValidId(docId)
+        && isValidSheetConfig(incoming())
+        && incoming().updatedBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && isAdmin();
+      allow update: if isVerified()
+        && isValidId(docId)
+        && isValidSheetConfig(incoming())
+        && incoming().diff(existing()).affectedKeys().hasOnly(['P', 'R', 'sb', 'updatedBy', 'updatedAt'])
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedBy == request.auth.uid
+        && incoming().updatedAt == request.time
+        && isAdmin();
+      allow delete: if isVerified() && isValidId(docId) && isAdmin();
+    }
+
+    // Shop entries:
+    // - Main Admin: full CRUD including 'in' (Stock In).
+    // - Shop Staff: can create ['sale', 'ret', 'loose', 'broken'] entries and
+    //   update payment status fields (payStatus/paidAmt/payNote) on 'sale' entries only.
+    // - Salesman: can read/create own repName ['sale', 'ret', 'loose', 'broken'] entries
+    //   with pending status, and edit item/qty/price/client/date/retUnit on own entries.
+    //   Payment status changes are Admin only (counter staff keep their existing workflow).
+    match /shop_entries/{entryId} {
+      allow get: if isVerified() && isValidId(entryId) && (
+        isAdmin()
+        || isShopStaff()
+        || isOwnSalesmanRep(existing().rep)
+      );
+      allow list: if isAdmin()
+        || isShopStaff()
+        || isOwnSalesmanRep(resource.data.rep);
+      allow create: if isVerified()
+        && isValidId(entryId)
+        && isValidStockEntry(incoming())
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && incoming().t in ['sale', 'in', 'ret', 'loose', 'broken']
+        && (
+          isAdmin()
+          || (
+            isShopStaff()
+            && incoming().t in ['sale', 'ret', 'loose', 'broken']
+            && (
+              (
+                incoming().t == 'sale'
+                && (incoming().get('payStatus', 'pending') != 'pending' || incoming().get('paidAmt', 0) == 0)
+              )
+              || (
+                incoming().t != 'sale'
+                && incoming().get('payStatus', 'pending') == 'pending'
+                && incoming().get('paidAmt', 0) == 0
+                && incoming().get('payNote', '') == ''
+              )
+            )
+          )
+          || (
+            isSalesman()
+            && incoming().t in ['sale', 'ret', 'loose', 'broken']
+            && isOwnSalesmanRep(incoming().rep)
+            && (
+              (
+                incoming().t == 'sale'
+                && (incoming().get('payStatus', 'pending') != 'pending' || incoming().get('paidAmt', 0) == 0)
+              )
+              || (
+                incoming().t != 'sale'
+                && incoming().get('payStatus', 'pending') == 'pending'
+                && incoming().get('paidAmt', 0) == 0
+                && incoming().get('payNote', '') == ''
+              )
+            )
+          )
+        );
+      allow update: if isVerified()
+        && isValidId(entryId)
+        && isValidStockEntry(incoming())
+        && incoming().t in ['sale', 'in', 'ret', 'loose', 'broken']
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['t', 'd', 'rep', 'cl', 'q', 'retUnit', 'amt', 'payStatus', 'paidAmt', 'payNote', 'updatedAt']))
+          || (
+            isShopStaff()
+            && existing().t == 'sale'
+            && incoming().t == 'sale'
+            && incoming().diff(existing()).affectedKeys().hasOnly(['payStatus', 'paidAmt', 'payNote', 'updatedAt'])
+            && (incoming().get('payStatus', 'pending') != 'pending' || incoming().get('paidAmt', 0) == 0)
+          )
+          || (
+            isSalesman()
+            && existing().t in ['sale', 'ret', 'loose', 'broken']
+            && incoming().t == existing().t
+            && isOwnSalesmanRep(existing().rep)
+            && incoming().rep == existing().rep
+            && incoming().diff(existing()).affectedKeys().hasOnly(['q', 'amt', 'cl', 'd', 'retUnit', 'updatedAt'])
+            && incoming().get('payStatus', 'pending') == existing().get('payStatus', 'pending')
+            && incoming().get('paidAmt', 0) == existing().get('paidAmt', 0)
+            && incoming().get('payNote', '') == existing().get('payNote', '')
+          )
+        );
+      allow delete: if isVerified() && isValidId(entryId) && isAdmin();
+    }
+
+    match /shop_collections/{itemId} {
+      allow get: if isVerified() && isValidId(itemId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isVerified()
+        && isValidId(itemId)
+        && isValidCollectionRecord(incoming())
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && isAdmin();
+      allow update: if isVerified()
+        && isValidId(itemId)
+        && isValidCollectionRecord(incoming())
+        && incoming().diff(existing()).affectedKeys().hasOnly(['d', 'rep', 'cl', 'item', 'qty', 'price', 'cash', 'tr', 'coin', 'rem', 'updatedAt'])
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && isAdmin();
+      allow delete: if isVerified() && isValidId(itemId) && isAdmin();
+    }
+
+    match /shop_expenses/{itemId} {
+      allow get: if isVerified() && isValidId(itemId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isVerified()
+        && isValidId(itemId)
+        && isValidExpenseRecord(incoming())
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && isAdmin();
+      allow update: if isVerified()
+        && isValidId(itemId)
+        && isValidExpenseRecord(incoming())
+        && incoming().diff(existing()).affectedKeys().hasOnly(['d', 'n', 'amt', 'updatedAt'])
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && isAdmin();
+      allow delete: if isVerified() && isValidId(itemId) && isAdmin();
+    }
+
+    // ------------------------------------------------------------------
+    // Accounts & Operations Ledgers (MAIN ADMIN ONLY)
+    // ------------------------------------------------------------------
+    match /client_balances/{itemId} {
+      allow get: if isVerified() && isValidId(itemId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isVerified()
+        && isValidId(itemId)
+        && isValidClientBalance(incoming())
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && isAdmin();
+      allow update: if isVerified()
+        && isValidId(itemId)
+        && isValidClientBalance(incoming())
+        && incoming().diff(existing()).affectedKeys().hasOnly(['d', 'month', 'client', 'location', 'due', 'comment', 'status', 'updatedAt'])
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && isAdmin();
+      allow delete: if isVerified() && isValidId(itemId) && isAdmin();
+    }
+
+    match /emp_advances/{itemId} {
+      allow get: if isVerified() && isValidId(itemId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isVerified()
+        && isValidId(itemId)
+        && isValidEmpAdvance(incoming())
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && isAdmin();
+      allow update: if isVerified()
+        && isValidId(itemId)
+        && isValidEmpAdvance(incoming())
+        && incoming().diff(existing()).affectedKeys().hasOnly(['d', 'month', 'employee', 'due', 'paid', 'paidDate', 'comment', 'source', 'status', 'updatedAt'])
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && isAdmin();
+      allow delete: if isVerified() && isValidId(itemId) && isAdmin();
+    }
+
+    match /detailed_expenses/{itemId} {
+      allow get: if isVerified() && isValidId(itemId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isVerified()
+        && isValidId(itemId)
+        && isValidDetailedExpense(incoming())
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && isAdmin();
+      allow update: if isVerified()
+        && isValidId(itemId)
+        && isValidDetailedExpense(incoming())
+        && incoming().diff(existing()).affectedKeys().hasOnly(['d', 'month', 'person', 'purpose', 'puncher', 'vehicle', 'loading', 'diesel', 'other', 'packing', 'amount', 'paidBy', 'status', 'updatedAt'])
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && isAdmin();
+      allow delete: if isVerified() && isValidId(itemId) && isAdmin();
+    }
+
+    match /ghadheer_entries/{itemId} {
+      allow get: if isVerified() && isValidId(itemId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isVerified()
+        && isValidId(itemId)
+        && isValidGhadheerEntry(incoming())
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && isAdmin();
+      allow update: if isVerified()
+        && isValidId(itemId)
+        && isValidGhadheerEntry(incoming())
+        && incoming().diff(existing()).affectedKeys().hasOnly(['d', 'month', 'scope', 'invoiceNo', 'driver', 'returnQty', 'returnSize', 'qty', 'invoiceAmount', 'paidBy', 'paidAmount', 'status', 'updatedAt'])
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && isAdmin();
+      allow delete: if isVerified() && isValidId(itemId) && isAdmin();
+    }
+
+    match /packing_days/{itemId} {
+      allow get: if isVerified() && isValidId(itemId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isVerified()
+        && isValidId(itemId)
+        && isValidPackingDay(incoming())
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && isAdmin();
+      allow update: if isVerified()
+        && isValidId(itemId)
+        && isValidPackingDay(incoming())
+        && incoming().diff(existing()).affectedKeys().hasOnly(['d', 'month', 'day', 'musthaq', 'sherKhan', 'sufiyan', 'naseem', 'extra', 'totalQty', 'totalCash', 'updatedAt'])
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && isAdmin();
+      allow delete: if isVerified() && isValidId(itemId) && isAdmin();
+    }
+
+    match /munna_loads/{itemId} {
+      allow get: if isVerified() && isValidId(itemId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isVerified()
+        && isValidId(itemId)
+        && isValidMunnaLoad(incoming())
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && isAdmin();
+      allow update: if isVerified()
+        && isValidId(itemId)
+        && isValidMunnaLoad(incoming())
+        && incoming().diff(existing()).affectedKeys().hasOnly(['d', 'month', 'scope', 'brand', 'qty', 'cash', 'status', 'batch', 'updatedAt'])
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && isAdmin();
+      allow delete: if isVerified() && isValidId(itemId) && isAdmin();
+    }
+
+    // ------------------------------------------------------------------
+    // Salesman Daily Expenses
+    // - Salesman can read, create, and delete only their own expenses.
+    // - Admin has full CRUD across all salesmen.
+    // ------------------------------------------------------------------
+    match /salesman_expenses/{itemId} {
+      allow get: if isVerified() && isValidId(itemId) && (
+        isAdmin()
+        || (isSalesman() && existing().email == userEmail())
+      );
+      allow list: if isAdmin() || (isSalesman() && resource.data.email == userEmail());
+      allow create: if isVerified()
+        && isValidId(itemId)
+        && isValidSalesmanExpense(incoming())
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin()
+          || (
+            isSalesman()
+            && incoming().email == userEmail()
+            && isOwnSalesmanRep(incoming().rep)
+            && incoming().sheet in ['warehouse', 'shop']
+          )
+        );
+      allow update: if isVerified()
+        && isValidId(itemId)
+        && isValidSalesmanExpense(incoming())
+        && incoming().diff(existing()).affectedKeys().hasOnly(['d', 'rep', 'sheet', 'category', 'note', 'amt', 'updatedAt'])
+        && incoming().email == existing().email
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && isAdmin();
+      allow delete: if isVerified() && isValidId(itemId) && (
+        isAdmin()
+        || (isSalesman() && existing().email == userEmail())
+      );
+    }
+  }
+}

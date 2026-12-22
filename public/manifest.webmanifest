@@ -1,0 +1,32 @@
+{
+  "id": "/",
+  "name": "Dorar Warehouse",
+  "short_name": "Dorar",
+  "description": "Mobile warehouse inventory, daily sales, stock register, and cash collection tracker for Dorar Dammam.",
+  "theme_color": "#0a0c0a",
+  "background_color": "#0a0c0a",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "start_url": "/",
+  "scope": "/",
+  "icons": [
+    {
+      "src": "/pwa-192x192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/pwa-512x512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/pwa-maskable-512x512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}

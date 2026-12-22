@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="none">
+  <defs>
+    <linearGradient id="lime-aqua" x1="274" y1="17" x2="340" y2="450" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#C8FF4D" />
+      <stop offset="100%" stop-color="#2DE2C4" />
+    </linearGradient>
+  </defs>
+  <g transform="translate(256 254) scale(0.94) translate(-254 -258)">
+    <path
+      fill="#1C2420"
+      d="M 232 17 A 242 217 0 0 0 160 439 C 141 453 132 475 132 505 L 188 505 C 226 493 244 468 244 434 L 244 415 A 205 180 0 0 1 232 54 Z"
+    />
+    <path
+      fill="#1C2420"
+      d="M 195 72 A 191 167 0 0 1 232 65 L 232 396 A 191 167 0 0 1 195 389 Z"
+    />
+    <path
+      fill="url(#lime-aqua)"
+      d="M 274 17 A 242 217 0 0 1 296 450 L 296 413 A 205 180 0 0 0 274 54 Z"
+    />
+    <path
+      fill="url(#lime-aqua)"
+      d="M 274 65 A 191 167 0 0 1 311 72 L 311 389 A 191 167 0 0 1 274 396 Z"
+    />
+  </g>
+</svg>

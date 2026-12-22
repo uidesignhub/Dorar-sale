@@ -1,0 +1,495 @@
+{
+  "entities": {
+    "StaffAccess": {
+      "title": "StaffAccess",
+      "description": "Role-based access control entry keyed by lowercase verified Google email.",
+      "type": "object",
+      "properties": {
+        "email": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-z0-9._%+\\-]+@[a-z0-9.\\-]+\\.[a-z]{2,}$",
+          "description": "Normalized lowercase user email."
+        },
+        "role": {
+          "type": "string",
+          "enum": ["admin", "shop_staff", "warehouse_staff", "salesman"],
+          "maxLength": 20,
+          "description": "Assigned application role."
+        },
+        "name": {
+          "type": "string",
+          "maxLength": 80,
+          "description": "Display label for staff member."
+        },
+        "repName": {
+          "type": "string",
+          "maxLength": 80,
+          "description": "Optional linked entry.rep name for salesman accounts."
+        },
+        "assignedSheet": {
+          "type": "string",
+          "enum": ["warehouse", "shop"],
+          "maxLength": 12,
+          "description": "Optional assigned stock sheet for salesman accounts."
+        },
+        "canViewStock": {
+          "type": "boolean",
+          "description": "Whether a salesman account can view the Stock page (defaults to true when omitted)."
+        },
+        "addedBy": {
+          "type": "string",
+          "maxLength": 128,
+          "description": "UID of admin who granted access."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["email", "role", "name", "addedBy", "createdAt", "updatedAt"]
+    },
+    "UserAvatar": {
+      "title": "UserAvatar",
+      "description": "Compressed square profile photo keyed by lowercase verified Google email. Managed by Admin only.",
+      "type": "object",
+      "properties": {
+        "email": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-z0-9._%+\\-]+@[a-z0-9.\\-]+\\.[a-z]{2,}$",
+          "description": "Normalized lowercase user email."
+        },
+        "photoData": {
+          "type": "string",
+          "minLength": 30,
+          "maxLength": 45000,
+          "pattern": "^data:image/(jpeg|webp|png);base64,[A-Za-z0-9+/=]+$",
+          "description": "Auto-fitted square compressed avatar image data URL."
+        },
+        "updatedBy": {
+          "type": "string",
+          "maxLength": 128,
+          "description": "UID of admin who uploaded or updated the avatar."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["email", "photoData", "updatedBy", "createdAt", "updatedAt"]
+    },
+    "SheetConfig": {
+      "title": "SheetConfig",
+      "description": "Sheet-level configuration storing products, opening stock counts, reps, and starting cash balance.",
+      "type": "object",
+      "properties": {
+        "P": {
+          "type": "array",
+          "description": "Ordered product definitions with group, size, opening count, optional unit selling price (p), and optional archive flag (hidden)."
+        },
+        "R": {
+          "type": "array",
+          "description": "Sales rep names for the sheet."
+        },
+        "sb": {
+          "type": "number",
+          "description": "Starting cash balance for the sheet."
+        },
+        "updatedBy": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["P", "R", "sb", "updatedBy", "createdAt", "updatedAt"]
+    },
+    "StockEntry": {
+      "title": "StockEntry",
+      "description": "Daily stock movement record for Warehouse or Shop.",
+      "type": "object",
+      "properties": {
+        "t": {
+          "type": "string",
+          "enum": ["sale", "in", "ret", "loose", "broken", "xfer"],
+          "maxLength": 12
+        },
+        "d": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+        },
+        "rep": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "cl": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "q": {
+          "type": "object",
+          "description": "Map of product index string to positive quantity."
+        },
+        "retUnit": {
+          "type": "string",
+          "enum": ["tray", "carton"],
+          "maxLength": 10,
+          "description": "Optional return unit (tray or carton) for ret entries."
+        },
+        "amt": {
+          "type": "number",
+          "description": "Optional total sale amount (SAR)."
+        },
+        "payStatus": {
+          "type": "string",
+          "enum": ["pending", "cash", "transfer"],
+          "description": "Optional payment status."
+        },
+        "paidAmt": {
+          "type": "number",
+          "description": "Optional amount received (SAR)."
+        },
+        "payNote": {
+          "type": "string",
+          "maxLength": 200,
+          "description": "Optional payment receiver or transfer reference."
+        },
+        "createdBy": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["t", "d", "rep", "cl", "q", "createdBy", "createdAt", "updatedAt"]
+    },
+    "CollectionRecord": {
+      "title": "CollectionRecord",
+      "description": "Customer payment collection entry for Warehouse or Shop.",
+      "type": "object",
+      "properties": {
+        "d": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+        },
+        "rep": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "cl": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "item": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "qty": {
+          "type": "number"
+        },
+        "price": {
+          "type": "number"
+        },
+        "cash": {
+          "type": "number"
+        },
+        "tr": {
+          "type": "number"
+        },
+        "coin": {
+          "type": "number"
+        },
+        "rem": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "createdBy": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["d", "rep", "cl", "item", "qty", "price", "cash", "tr", "coin", "rem", "createdBy", "createdAt", "updatedAt"]
+    },
+    "ExpenseRecord": {
+      "title": "ExpenseRecord",
+      "description": "Daily expense record for Warehouse or Shop.",
+      "type": "object",
+      "properties": {
+        "d": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+        },
+        "n": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "amt": {
+          "type": "number"
+        },
+        "createdBy": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["d", "n", "amt", "createdBy", "createdAt", "updatedAt"]
+    },
+    "ClientBalance": {
+      "title": "ClientBalance",
+      "description": "Main Admin only client receivable balance entry.",
+      "type": "object",
+      "properties": {
+        "d": { "type": "string", "minLength": 10, "maxLength": 10, "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "month": { "type": "string", "maxLength": 20 },
+        "client": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "location": { "type": "string", "maxLength": 100 },
+        "due": { "type": "number" },
+        "comment": { "type": "string", "maxLength": 200 },
+        "status": { "type": "string", "enum": ["Pending", "Done"], "maxLength": 12 },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["d", "month", "client", "location", "due", "comment", "status", "createdBy", "createdAt", "updatedAt"]
+    },
+    "EmpAdvance": {
+      "title": "EmpAdvance",
+      "description": "Main Admin only employee advance and repayment entry.",
+      "type": "object",
+      "properties": {
+        "d": { "type": "string", "minLength": 10, "maxLength": 10, "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "month": { "type": "string", "maxLength": 20 },
+        "employee": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "due": { "type": "number" },
+        "paid": { "type": "number" },
+        "paidDate": { "type": "string", "maxLength": 10 },
+        "comment": { "type": "string", "maxLength": 160 },
+        "source": { "type": "string", "maxLength": 60 },
+        "status": { "type": "string", "enum": ["Pending", "Done"], "maxLength": 12 },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["d", "month", "employee", "due", "paid", "paidDate", "comment", "source", "status", "createdBy", "createdAt", "updatedAt"]
+    },
+    "DetailedExpense": {
+      "title": "DetailedExpense",
+      "description": "Main Admin only multi-category business expense entry.",
+      "type": "object",
+      "properties": {
+        "d": { "type": "string", "minLength": 10, "maxLength": 10, "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "month": { "type": "string", "maxLength": 20 },
+        "person": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "purpose": { "type": "string", "maxLength": 200 },
+        "puncher": { "type": "number" },
+        "vehicle": { "type": "number" },
+        "loading": { "type": "number" },
+        "diesel": { "type": "number" },
+        "other": { "type": "number" },
+        "packing": { "type": "number" },
+        "amount": { "type": "number" },
+        "paidBy": { "type": "string", "maxLength": 80 },
+        "status": { "type": "string", "enum": ["Pending", "Done"], "maxLength": 12 },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["d", "month", "person", "purpose", "puncher", "vehicle", "loading", "diesel", "other", "packing", "amount", "paidBy", "status", "createdBy", "createdAt", "updatedAt"]
+    },
+    "GhadheerEntry": {
+      "title": "GhadheerEntry",
+      "description": "Main Admin only Basim Al Ghadheer supplier invoice and payment entry.",
+      "type": "object",
+      "properties": {
+        "d": { "type": "string", "minLength": 10, "maxLength": 10, "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "month": { "type": "string", "maxLength": 20 },
+        "scope": { "type": "string", "enum": ["Warehouse", "Shop"], "maxLength": 16 },
+        "invoiceNo": { "type": "string", "maxLength": 60 },
+        "driver": { "type": "string", "maxLength": 80 },
+        "returnQty": { "type": "number" },
+        "returnSize": { "type": "string", "maxLength": 40 },
+        "qty": { "type": "number" },
+        "invoiceAmount": { "type": "number" },
+        "paidBy": { "type": "string", "maxLength": 80 },
+        "paidAmount": { "type": "number" },
+        "status": { "type": "string", "enum": ["Done", "Open"], "maxLength": 12 },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["d", "month", "scope", "invoiceNo", "driver", "returnQty", "returnSize", "qty", "invoiceAmount", "paidBy", "paidAmount", "status", "createdBy", "createdAt", "updatedAt"]
+    },
+    "PackingDay": {
+      "title": "PackingDay",
+      "description": "Main Admin only daily packing attendance and carton output record.",
+      "type": "object",
+      "properties": {
+        "d": { "type": "string", "minLength": 10, "maxLength": 10, "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "month": { "type": "string", "maxLength": 20 },
+        "day": { "type": "string", "maxLength": 20 },
+        "musthaq": { "type": "object" },
+        "sherKhan": { "type": "object" },
+        "sufiyan": { "type": "object" },
+        "naseem": { "type": "object" },
+        "extra": { "type": "object" },
+        "totalQty": { "type": "number" },
+        "totalCash": { "type": "number" },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["d", "month", "day", "musthaq", "sherKhan", "sufiyan", "naseem", "extra", "totalQty", "totalCash", "createdBy", "createdAt", "updatedAt"]
+    },
+    "MunnaLoad": {
+      "title": "MunnaLoad",
+      "description": "Main Admin only Munna loading job record.",
+      "type": "object",
+      "properties": {
+        "d": { "type": "string", "minLength": 10, "maxLength": 10, "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "month": { "type": "string", "maxLength": 20 },
+        "scope": { "type": "string", "enum": ["WH", "SH", "WH-SH"], "maxLength": 12 },
+        "brand": { "type": "string", "maxLength": 180 },
+        "qty": { "type": "number" },
+        "cash": { "type": "number" },
+        "status": { "type": "string", "enum": ["Paid", "Pending"], "maxLength": 12 },
+        "batch": { "type": "string", "maxLength": 40 },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["d", "month", "scope", "brand", "qty", "cash", "status", "batch", "createdBy", "createdAt", "updatedAt"]
+    },
+    "SalesmanExpense": {
+      "title": "SalesmanExpense",
+      "description": "Daily expense logged by a salesman or Admin (diesel, vehicle, food, loading, etc.) deducted from Cash to Handover.",
+      "type": "object",
+      "properties": {
+        "d": { "type": "string", "minLength": 10, "maxLength": 10, "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "rep": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "email": { "type": "string", "maxLength": 128, "pattern": "^[a-z0-9._%+\\-]+@[a-z0-9.\\-]+\\.[a-z]{2,}$" },
+        "sheet": { "type": "string", "enum": ["warehouse", "shop"], "maxLength": 12 },
+        "category": { "type": "string", "enum": ["Vehicle Work", "Food", "Unloading", "Diesel", "Puncher", "Vehicle", "Loading", "Parking", "Other"], "maxLength": 20 },
+        "note": { "type": "string", "maxLength": 160 },
+        "amt": { "type": "number" },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["d", "rep", "email", "sheet", "category", "note", "amt", "createdBy", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/staff_access/{emailKey}": {
+      "schema": { "$ref": "#/entities/StaffAccess" },
+      "description": "Role assignments keyed by lowercase verified email."
+    },
+    "/user_avatars/{emailKey}": {
+      "schema": { "$ref": "#/entities/UserAvatar" },
+      "description": "Auto-fitted profile photos keyed by lowercase verified email (readable by owner or Admin; writable/deletable by Admin only)."
+    },
+    "/warehouse_meta/{docId}": {
+      "schema": { "$ref": "#/entities/SheetConfig" },
+      "description": "Warehouse catalog, reps, and starting balance (readable by Admin, Warehouse Staff & Salesmen; writable ONLY by Admin)."
+    },
+    "/warehouse_entries/{entryId}": {
+      "schema": { "$ref": "#/entities/StockEntry" },
+      "description": "Warehouse stock movements (Salesmen can read/create own repName non-stock-in entries with pending payment and edit item/qty/price/client/date/retUnit only; Admin controls payment status and full CRUD)."
+    },
+    "/warehouse_collections/{itemId}": {
+      "schema": { "$ref": "#/entities/CollectionRecord" },
+      "description": "Main Admin only Warehouse customer payment collections."
+    },
+    "/warehouse_expenses/{itemId}": {
+      "schema": { "$ref": "#/entities/ExpenseRecord" },
+      "description": "Main Admin only Warehouse daily expenses."
+    },
+    "/shop_meta/{docId}": {
+      "schema": { "$ref": "#/entities/SheetConfig" },
+      "description": "Shop catalog and config (readable by Admin, Shop Staff & Salesmen; writable ONLY by Admin)."
+    },
+    "/shop_entries/{entryId}": {
+      "schema": { "$ref": "#/entities/StockEntry" },
+      "description": "Shop entries (Shop Staff can read/create non-stock-in; Salesmen can read/create own repName non-stock-in with pending payment and edit item/qty/price/client/date/retUnit only; Admin controls payment status and full CRUD)."
+    },
+    "/shop_collections/{itemId}": {
+      "schema": { "$ref": "#/entities/CollectionRecord" },
+      "description": "Main Admin only Shop collections."
+    },
+    "/shop_expenses/{itemId}": {
+      "schema": { "$ref": "#/entities/ExpenseRecord" },
+      "description": "Main Admin only Shop expenses."
+    },
+    "/client_balances/{itemId}": {
+      "schema": { "$ref": "#/entities/ClientBalance" },
+      "description": "Main Admin only client receivable balances."
+    },
+    "/emp_advances/{itemId}": {
+      "schema": { "$ref": "#/entities/EmpAdvance" },
+      "description": "Main Admin only employee advances and repayments."
+    },
+    "/detailed_expenses/{itemId}": {
+      "schema": { "$ref": "#/entities/DetailedExpense" },
+      "description": "Main Admin only detailed multi-category expenses."
+    },
+    "/ghadheer_entries/{itemId}": {
+      "schema": { "$ref": "#/entities/GhadheerEntry" },
+      "description": "Main Admin only Basim Al Ghadheer invoice & payment ledger."
+    },
+    "/packing_days/{itemId}": {
+      "schema": { "$ref": "#/entities/PackingDay" },
+      "description": "Main Admin only daily packing ledger."
+    },
+    "/munna_loads/{itemId}": {
+      "schema": { "$ref": "#/entities/MunnaLoad" },
+      "description": "Main Admin only Munna loading jobs ledger."
+    },
+    "/salesman_expenses/{itemId}": {
+      "schema": { "$ref": "#/entities/SalesmanExpense" },
+      "description": "Salesman daily expenses across Warehouse or Shop (readable/creatable/deletable by owner salesman; full access by Admin)."
+    }
+  }
+}

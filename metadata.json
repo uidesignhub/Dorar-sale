@@ -1,0 +1,6 @@
+{
+  "name": "Dorar Warehouse",
+  "description": "Mobile warehouse inventory, daily sales, stock register, and cash collection tracker for Dorar Dammam.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
