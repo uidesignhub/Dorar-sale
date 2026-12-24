@@ -1,22 +1,27 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { User, onAuthStateChanged, signInWithPopup, signOut } from 'firebase/auth';
 import {
+  ArrowLeft,
+  BarChart3,
   Boxes,
   Briefcase,
+  ClipboardCheck,
   CloudUpload,
+  FileText,
   LayoutGrid,
   LogOut,
-  Moon,
+  MapPin,
   Package,
   Plus,
   Receipt,
   Settings,
-  Sun,
+  Store,
   TrendingUp,
   Truck,
   UserCheck,
   Users,
   Wallet,
+  Wrench,
 } from 'lucide-react';
 import {
   STORAGE_KEY,
@@ -33,13 +38,24 @@ import {
   todayISO,
 } from './data/seed';
 import {
+  AppNotification,
+  BillingCustomer,
+  BillingInvoice,
   CollectionItem,
+  DeliveryAssignment,
   Entry,
   EntryDraft,
   ExpenseItem,
   PaymentStatus,
   Product,
+  SalesmanAttendance,
+  SalesmanDayClose,
   SalesmanExpenseItem,
+  SalesmanLocation,
+  SalesmanPageKey,
+  SalesmanReceipt,
+  SalesmanTarget,
+  SalesmanVisit,
   SheetData,
   SheetId,
   StaffMember,
@@ -53,7 +69,9 @@ import {
 import { AccessPendingScreen, SignInScreen } from './components/AuthGate';
 import { AccountsHubView } from './components/AccountsHubView';
 import { AddEntryView } from './components/AddEntryView';
+import { AdminFieldReviewView } from './components/AdminFieldReviewView';
 import { AdminSalesmenView } from './components/AdminSalesmenView';
+import { BillingView } from './components/BillingView';
 import { ClientBalanceView } from './components/ClientBalanceView';
 import { CollectView } from './components/CollectView';
 import { DayView } from './components/DayView';
@@ -61,12 +79,20 @@ import { EmpAdvanceView } from './components/EmpAdvanceView';
 import { ExpensesView } from './components/ExpensesView';
 import { GhadheerView } from './components/GhadheerView';
 import { MoreView } from './components/MoreView';
+import { NotificationBell } from './components/NotificationBell';
 import { PWAInstallButton } from './components/PWAInstallButton';
 import { BrandLogo } from './components/BrandLogo';
 import { DuplicateMergeModal } from './components/DuplicateMergeModal';
 import { ProfileAvatar } from './components/ProfileAvatar';
 import { PackingLoadingView } from './components/PackingLoadingView';
 import { ReportsView } from './components/ReportsView';
+import { SalesmanCollectionsView } from './components/SalesmanCollectionsView';
+import { SalesmanCustomersView } from './components/SalesmanCustomersView';
+import { SalesmanDeliveriesView } from './components/SalesmanDeliveriesView';
+import { SalesmanExpensesView } from './components/SalesmanExpensesView';
+import { SalesmanMapView } from './components/SalesmanMapView';
+import { SalesmanReportsView } from './components/SalesmanReportsView';
+import { SalesmanUtilitiesView } from './components/SalesmanUtilitiesView';
 import { SalesmanView } from './components/SalesmanView';
 import { StockView } from './components/StockView';
 import { processAvatarFile } from './lib/avatarImage';
@@ -76,7 +102,7 @@ import {
   findDayDuplicateGroups,
 } from './lib/duplicateMerge';
 import { auth, extractFirestoreError, googleProvider } from './lib/firebase';
-import { LanguageSwitcher, useI18n } from './lib/i18n';
+import { useI18n } from './lib/i18n';
 import { normalizeEmail } from './lib/validation';
 import {
   FullCloudBackupPayload,
@@ -99,7 +125,7 @@ import {
   saveCollectionInCloud,
   saveSheetConfigInCloud,
   saveUserAvatar,
-  setSalesmanStockVisibility,
+  setSalesmanPageAccess,
   subscribeAdminLayer,
   subscribeOwnAvatar,
   subscribeOwnStaffProfile,
@@ -111,6 +137,45 @@ import {
   updateEntryPaymentInCloud,
   upsertStaffAccess,
 } from './lib/firestoreStore';
+import {
+  addBillingCustomerInCloud,
+  deleteBillingInvoiceInCloud,
+  saveBillingInvoiceInCloud,
+  subscribeBillingCustomers,
+  subscribeBillingInvoices,
+} from './lib/billingStore';
+import {
+  completeDeliveryInCloud,
+  deleteDeliveryAssignmentInCloud,
+  deleteNotificationInCloud,
+  markAllNotificationsReadInCloud,
+  markNotificationReadInCloud,
+  reassignInvoiceSalesmanInCloud,
+  resolveSalesmanEmail,
+  setAssignmentGpsEnabledInCloud,
+  showBrowserNotification,
+  startDeliveryInCloud,
+  subscribeAppNotifications,
+  subscribeDeliveryAssignments,
+  subscribeSalesmanLocations,
+  syncAssignmentForInvoice,
+  updateDeliverySettlementInCloud,
+  updateSalesmanLocationInCloud,
+} from './lib/dispatchStore';
+import {
+  addSalesmanReceiptInCloud,
+  addSalesmanVisitInCloud,
+  checkInAttendanceInCloud,
+  checkOutAttendanceInCloud,
+  deleteSalesmanReceiptInCloud,
+  saveSalesmanDayCloseInCloud,
+  subscribeSalesmanAttendance,
+  subscribeSalesmanDayCloses,
+  subscribeSalesmanReceipts,
+  subscribeSalesmanTargets,
+  subscribeSalesmanVisits,
+  upsertSalesmanTargetInCloud,
+} from './lib/fieldOpsStore';
 
 function mergeById<T extends { id?: string; d: string }>(live: T[], archived: T[]): T[] {
   if (archived.length === 0) return live;
@@ -133,7 +198,8 @@ const ADMIN_INVENTORY_NAV: {
 }[] = [
   { id: 'day', label: 'Dashboard', Icon: LayoutGrid },
   { id: 'stock', label: 'Stock & Total', Icon: Package },
-  { id: 'add', label: 'New Entry', Icon: Plus },
+  { id: 'billing', label: 'Billing', Icon: FileText },
+  { id: 'add', label: 'Add Entry', Icon: Plus },
 ];
 
 const ADMIN_LEDGERS_NAV: {
@@ -143,6 +209,8 @@ const ADMIN_LEDGERS_NAV: {
 }[] = [
   { id: 'hub', label: 'Accounts Hub', Icon: Briefcase },
   { id: 'salesmen', label: 'Salesmen Daily', Icon: UserCheck },
+  { id: 'field_review', label: 'Field Review', Icon: ClipboardCheck },
+  { id: 'live_locations', label: 'Live Locations', Icon: MapPin },
   { id: 'collect', label: 'Collection', Icon: Wallet },
   { id: 'reports', label: 'Pending & Reports', Icon: TrendingUp },
   { id: 'clients', label: 'Client Balance', Icon: Users },
@@ -159,9 +227,12 @@ const ADMIN_SYSTEM_NAV: {
 }[] = [{ id: 'more', label: 'Tools & Staff', Icon: Settings }];
 
 const ADMIN_ONLY_TABS: TabId[] = [
+  'billing',
   'collect',
   'hub',
   'salesmen',
+  'field_review',
+  'live_locations',
   'reports',
   'clients',
   'advances',
@@ -198,10 +269,123 @@ const SALESMAN_NAV_ITEMS: {
   Icon: React.FC<{ className?: string }>;
 }[] = [
   { id: 'day', label: 'My Sales', Icon: LayoutGrid },
+  { id: 'deliveries', label: 'Deliveries', Icon: Truck },
   { id: 'add', label: 'New Sale', Icon: Plus },
   { id: 'stock', label: 'Stock', Icon: Package },
+  { id: 'my_expenses', label: 'Expenses', Icon: Receipt },
+  { id: 'sm_customers', label: 'Customers', Icon: Store },
+  { id: 'sm_collections', label: 'Collections', Icon: Wallet },
+  { id: 'sm_reports', label: 'Reports / EOD', Icon: BarChart3 },
+  { id: 'sm_utilities', label: 'Attendance & Sync', Icon: Wrench },
   { id: 'more', label: 'Account', Icon: Settings },
 ];
+
+const SALESMAN_MOBILE_BOTTOM_IDS = new Set<TabId>([
+  'day',
+  'deliveries',
+  'add',
+  'stock',
+  'my_expenses',
+  'more',
+]);
+
+const SALESMAN_ONLY_TABS: TabId[] = [
+  'my_expenses',
+  'deliveries',
+  'sm_customers',
+  'sm_collections',
+  'sm_reports',
+  'sm_utilities',
+];
+
+const ADMIN_HUB_SUBPAGES = new Set<TabId>([
+  'salesmen',
+  'live_locations',
+  'field_review',
+  'clients',
+  'advances',
+  'expenses',
+  'ghadheer',
+  'packing',
+  'reports',
+  'collect',
+]);
+
+const PAGES_WITH_OWN_BACK = new Set<TabId>([
+  'salesmen',
+  'live_locations',
+  'field_review',
+  'clients',
+  'advances',
+  'expenses',
+  'ghadheer',
+  'packing',
+  'reports',
+]);
+
+const SALESMAN_PAGE_LABEL: Record<SalesmanPageKey, string> = {
+  canViewSales: 'My Sales',
+  canViewDeliveries: 'Deliveries',
+  canAddSale: 'New Sale',
+  canViewStock: 'Stock',
+  canViewExpenses: 'Expenses',
+  canViewCustomers: 'Customers',
+  canViewCollections: 'Collections',
+  canViewReports: 'Reports / EOD',
+  canViewUtilities: 'Attendance / Tools',
+};
+
+const MOBILE_GRID_COLS: Record<number, string> = {
+  1: 'grid-cols-1',
+  2: 'grid-cols-2',
+  3: 'grid-cols-3',
+  4: 'grid-cols-4',
+  5: 'grid-cols-5',
+  6: 'grid-cols-6',
+};
+
+function isSalesmanTabAllowed(tabId: TabId, profile: StaffProfile | null): boolean {
+  if (tabId === 'more') return true;
+  if (ADMIN_ONLY_TABS.includes(tabId)) return false;
+  switch (tabId) {
+    case 'day':
+      return profile?.canViewSales !== false;
+    case 'deliveries':
+      return profile?.canViewDeliveries !== false;
+    case 'add':
+      return profile?.canAddSale === true;
+    case 'stock':
+      return profile?.canViewStock !== false;
+    case 'my_expenses':
+      return profile?.canViewExpenses !== false;
+    case 'sm_customers':
+      return profile?.canViewCustomers !== false;
+    case 'sm_collections':
+      return profile?.canViewCollections !== false;
+    case 'sm_reports':
+      return profile?.canViewReports !== false;
+    case 'sm_utilities':
+      return profile?.canViewUtilities !== false;
+    default:
+      return false;
+  }
+}
+
+function firstAllowedSalesmanTab(profile: StaffProfile | null): TabId {
+  const order: TabId[] = [
+    'day',
+    'deliveries',
+    'add',
+    'stock',
+    'my_expenses',
+    'sm_customers',
+    'sm_collections',
+    'sm_reports',
+    'sm_utilities',
+    'more',
+  ];
+  return order.find((id) => isSalesmanTabAllowed(id, profile)) || 'more';
+}
 
 const emptyDraft = (sheet: SheetId = 'warehouse'): EntryDraft => ({
   sheet,
@@ -254,6 +438,29 @@ export function App() {
   const [staffList, setStaffList] = useState<StaffMember[]>([]);
   const [avatarMap, setAvatarMap] = useState<Record<string, string>>({});
   const [salesmanExpenses, setSalesmanExpenses] = useState<SalesmanExpenseItem[]>([]);
+  const [salesmanReceipts, setSalesmanReceipts] = useState<SalesmanReceipt[]>([]);
+  const [salesmanVisits, setSalesmanVisits] = useState<SalesmanVisit[]>([]);
+  const [salesmanAttendance, setSalesmanAttendance] = useState<SalesmanAttendance[]>([]);
+  const [salesmanTargets, setSalesmanTargets] = useState<SalesmanTarget[]>([]);
+  const [salesmanDayCloses, setSalesmanDayCloses] = useState<SalesmanDayClose[]>([]);
+  const [utilInitialTab, setUtilInitialTab] = useState<'attendance' | 'sync'>('attendance');
+  const [delivInitialView, setDelivInitialView] = useState<'deliveries' | 'beat'>('deliveries');
+  const [collectPrefillCustomer, setCollectPrefillCustomer] = useState<string>('');
+  const [billingInvoices, setBillingInvoices] = useState<BillingInvoice[]>([]);
+  const [billingCustomers, setBillingCustomers] = useState<BillingCustomer[]>([]);
+  const [deliveryAssignments, setDeliveryAssignments] = useState<DeliveryAssignment[]>([]);
+  const [appNotifications, setAppNotifications] = useState<AppNotification[]>([]);
+  const [salesmanLocations, setSalesmanLocations] = useState<SalesmanLocation[]>([]);
+  const [liveGpsOn, setLiveGpsOn] = useState(false);
+  const lastLiveSentRef = useRef<{ ms: number; lat: number; lng: number }>({
+    ms: 0,
+    lat: 0,
+    lng: 0,
+  });
+  const gpsDeniedRef = useRef(false);
+  const [gmpQuotaExceeded, setGmpQuotaExceeded] = useState(false);
+  const seenNotifIdsRef = useRef<Set<string> | null>(null);
+  const tabHistoryRef = useRef<TabId[]>([]);
 
   // On-demand loaded older history (merged with live 500-most-recent listeners)
   const [archWhEntries, setArchWhEntries] = useState<Entry[]>([]);
@@ -270,7 +477,9 @@ export function App() {
   const [initializingCloud, setInitializingCloud] = useState(false);
 
   const [tab, setTab] = useState<TabId>('day');
-  const [scope, setScope] = useState<ViewScope>('warehouse');
+  const tabRef = useRef<TabId>(tab);
+  tabRef.current = tab;
+  const [scope, setScope] = useState<ViewScope>('combined');
   const [date, setDate] = useState<string>(() => todayISO());
   const [draft, setDraft] = useState<EntryDraft>(() => emptyDraft('warehouse'));
   const [theme, setTheme] = useState<ThemeMode>(() => {
@@ -351,6 +560,13 @@ export function App() {
     setStaffList([]);
     setAvatarMap({});
     setSalesmanExpenses([]);
+    setSalesmanReceipts([]);
+    setSalesmanVisits([]);
+    setSalesmanAttendance([]);
+    setSalesmanTargets([]);
+    setSalesmanDayCloses([]);
+    setBillingCustomers([]);
+    setCollectPrefillCustomer('');
     setArchWhEntries([]);
     setArchShopEntries([]);
     setArchWhCollections([]);
@@ -359,8 +575,9 @@ export function App() {
     setArchShopExpenses([]);
     setArchSalesmanExpenses([]);
     setLoadedRangeLabel(null);
+    tabHistoryRef.current = [];
     setTab('day');
-    setScope('warehouse');
+    setScope('combined');
     setDraft(emptyDraft('warehouse'));
   }, []);
 
@@ -384,15 +601,25 @@ export function App() {
         if (resolved === 'shop_staff') {
           setScope('shop');
           setDraft(emptyDraft('shop'));
-          setTab((cur) => (ADMIN_ONLY_TABS.includes(cur) ? 'day' : cur));
+          setTab((cur) =>
+            ADMIN_ONLY_TABS.includes(cur) || SALESMAN_ONLY_TABS.includes(cur)
+              ? 'day'
+              : cur
+          );
         } else if (resolved === 'warehouse_staff') {
           setScope('warehouse');
           setDraft(emptyDraft('warehouse'));
-          setTab((cur) => (ADMIN_ONLY_TABS.includes(cur) ? 'day' : cur));
+          setTab((cur) =>
+            ADMIN_ONLY_TABS.includes(cur) || SALESMAN_ONLY_TABS.includes(cur)
+              ? 'day'
+              : cur
+          );
         } else if (resolved === 'salesman' && profile) {
           setScope(profile.assignedSheet);
           setDraft({ ...emptyDraft(profile.assignedSheet), rep: profile.repName });
-          setTab((cur) => (ADMIN_ONLY_TABS.includes(cur) ? 'day' : cur));
+          setTab((cur) => (isSalesmanTabAllowed(cur, profile) ? cur : firstAllowedSalesmanTab(profile)));
+        } else if (resolved === 'admin') {
+          setTab((cur) => (SALESMAN_ONLY_TABS.includes(cur) ? 'day' : cur));
         }
       } catch (err) {
         const info = extractFirestoreError(err);
@@ -465,13 +692,189 @@ export function App() {
         reportCloudError(err, 'Cloud sync');
       },
     });
-    return unsub;
+    const unsubInv = subscribeBillingInvoices(setBillingInvoices, (err) => {
+      if (signingOutRef.current || !auth.currentUser) return;
+      reportCloudError(err, 'Billing sync');
+    });
+    const unsubCust = subscribeBillingCustomers(setBillingCustomers, (err) => {
+      if (signingOutRef.current || !auth.currentUser) return;
+      reportCloudError(err, 'Billing customers sync');
+    });
+    const unsubAssign = subscribeDeliveryAssignments(
+      { isAdmin: true },
+      setDeliveryAssignments,
+      (err) => {
+        if (signingOutRef.current || !auth.currentUser) return;
+        reportCloudError(err, 'Delivery assignments sync');
+      }
+    );
+    const unsubLoc = subscribeSalesmanLocations(
+      { isAdmin: true },
+      setSalesmanLocations,
+      (err) => {
+        if (signingOutRef.current || !auth.currentUser) return;
+        reportCloudError(err, 'Salesman locations sync');
+      }
+    );
+    const unsubTargets = subscribeSalesmanTargets(null, setSalesmanTargets, (err) => {
+      if (signingOutRef.current || !auth.currentUser) return;
+      reportCloudError(err, 'Targets sync');
+    });
+    return () => {
+      unsub();
+      unsubInv();
+      unsubCust();
+      unsubAssign();
+      unsubLoc();
+      unsubTargets();
+    };
   }, [authReady, uid, userRole, reportCloudError]);
+
+  // Lazy Admin live subscription for Field Review (only when tab === 'field_review' to keep reads low)
+  useEffect(() => {
+    if (!authReady || !uid || userRole !== 'admin' || tab !== 'field_review') return;
+    const unsubReceipts = subscribeSalesmanReceipts(null, setSalesmanReceipts, (err) => {
+      if (signingOutRef.current || !auth.currentUser) return;
+      reportCloudError(err, 'Receipts review sync');
+    });
+    const unsubVisits = subscribeSalesmanVisits(null, setSalesmanVisits, (err) => {
+      if (signingOutRef.current || !auth.currentUser) return;
+      reportCloudError(err, 'Visits review sync');
+    });
+    const unsubAttendance = subscribeSalesmanAttendance(null, setSalesmanAttendance, (err) => {
+      if (signingOutRef.current || !auth.currentUser) return;
+      reportCloudError(err, 'Attendance review sync');
+    });
+    const unsubDayCloses = subscribeSalesmanDayCloses(null, setSalesmanDayCloses, (err) => {
+      if (signingOutRef.current || !auth.currentUser) return;
+      reportCloudError(err, 'Day close review sync');
+    });
+    return () => {
+      unsubReceipts();
+      unsubVisits();
+      unsubAttendance();
+      unsubDayCloses();
+    };
+  }, [authReady, uid, userRole, tab, reportCloudError]);
 
   // Dual-source Salesman layer subscription (Salesman ONLY — own entries across BOTH WH & Shop + own expenses)
   const salesmanSheet = userProfile?.assignedSheet || 'warehouse';
   const salesmanRepName = (userProfile?.repName || '').trim();
   const userEmailForAvatar = user?.email || '';
+
+  const pendingDeliveryCount = useMemo(
+    () => deliveryAssignments.filter((a) => a.status !== 'completed').length,
+    [deliveryAssignments]
+  );
+
+  const hasEnRouteDelivery = useMemo(
+    () => deliveryAssignments.some((a) => a.status === 'en_route' && a.gpsEnabled !== false),
+    [deliveryAssignments]
+  );
+
+  // Automatically start/resume Live GPS whenever an en_route delivery has GPS enabled by Admin,
+  // and stop it automatically when Admin turns GPS OFF or all assigned deliveries are completed.
+  useEffect(() => {
+    if (userRole !== 'salesman') return;
+    if (hasEnRouteDelivery && !liveGpsOn && !gpsDeniedRef.current) {
+      setLiveGpsOn(true);
+      return;
+    }
+    if (!hasEnRouteDelivery && liveGpsOn) {
+      setLiveGpsOn(false);
+      gpsDeniedRef.current = false;
+    }
+  }, [userRole, hasEnRouteDelivery, liveGpsOn]);
+
+  const handleSalesmanShareLocation = useCallback(
+    async (
+      coords: { lat: number; lng: number; accuracy: number },
+      opts?: { notifyAdmin?: boolean; note?: string }
+    ) => {
+      if (!user || !user.email) return;
+      try {
+        await updateSalesmanLocationInCloud({
+          email: user.email,
+          rep: salesmanRepName,
+          name: userProfile?.name || user.displayName || salesmanRepName || 'Salesman',
+          lat: coords.lat,
+          lng: coords.lng,
+          accuracy: coords.accuracy,
+          note: opts?.note,
+          status: hasEnRouteDelivery ? 'en_route' : 'active',
+          uid: user.uid,
+          notifyAdmin: opts?.notifyAdmin,
+        });
+      } catch (err) {
+        reportCloudError(err, 'Share location');
+      }
+    },
+    [user, salesmanRepName, userProfile?.name, hasEnRouteDelivery, reportCloudError]
+  );
+
+  const shareLocationRef = useRef(handleSalesmanShareLocation);
+  shareLocationRef.current = handleSalesmanShareLocation;
+
+  // Keep throttled Live GPS active across tabs while liveGpsOn is true
+  useEffect(() => {
+    if (!liveGpsOn || userRole !== 'salesman') return;
+    if (typeof navigator === 'undefined' || !navigator.geolocation) {
+      showToast('GPS is not supported on this device');
+      gpsDeniedRef.current = true;
+      setLiveGpsOn(false);
+      return;
+    }
+    const haversineMeters = (lat1: number, lng1: number, lat2: number, lng2: number) => {
+      const R = 6371000;
+      const toRad = (v: number) => (v * Math.PI) / 180;
+      const dLat = toRad(lat2 - lat1);
+      const dLng = toRad(lng2 - lng1);
+      const a =
+        Math.sin(dLat / 2) ** 2 +
+        Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLng / 2) ** 2;
+      return 2 * R * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+    };
+    const watchId = navigator.geolocation.watchPosition(
+      (pos) => {
+        gpsDeniedRef.current = false;
+        const now = Date.now();
+        const prev = lastLiveSentRef.current;
+        const dist = prev.ms
+          ? haversineMeters(prev.lat, prev.lng, pos.coords.latitude, pos.coords.longitude)
+          : 9999;
+        if (now - prev.ms >= 45000 || dist >= 60) {
+          lastLiveSentRef.current = {
+            ms: now,
+            lat: pos.coords.latitude,
+            lng: pos.coords.longitude,
+          };
+          void shareLocationRef.current(
+            {
+              lat: pos.coords.latitude,
+              lng: pos.coords.longitude,
+              accuracy: pos.coords.accuracy || 0,
+            },
+            {
+              notifyAdmin: prev.ms === 0 && !hasEnRouteDelivery,
+              note: hasEnRouteDelivery ? 'Live delivery tracking' : 'Live GPS active',
+            }
+          );
+        }
+      },
+      (err) => {
+        // Only stop tracking if user explicitly denied permission; keep retrying on weak signal/timeouts
+        if (err.code === 1) {
+          gpsDeniedRef.current = true;
+          showToast('Allow location permission in browser settings for live delivery tracking');
+          setLiveGpsOn(false);
+        }
+      },
+      { enableHighAccuracy: true, maximumAge: 15000, timeout: 15000 }
+    );
+    return () => {
+      navigator.geolocation.clearWatch(watchId);
+    };
+  }, [liveGpsOn, userRole, hasEnRouteDelivery, showToast]);
   useEffect(() => {
     if (!authReady || !uid || userRole !== 'salesman' || !userEmailForAvatar) return;
     const unsub = subscribeSalesmanLayer(salesmanRepName, userEmailForAvatar, {
@@ -491,8 +894,118 @@ export function App() {
         reportCloudError(err, 'Salesman sync');
       },
     });
-    return unsub;
+    const unsubAssign = subscribeDeliveryAssignments(
+      { isAdmin: false, email: userEmailForAvatar },
+      setDeliveryAssignments,
+      (err) => {
+        if (signingOutRef.current || !auth.currentUser) return;
+        reportCloudError(err, 'Deliveries sync');
+      }
+    );
+    const unsubLoc = subscribeSalesmanLocations(
+      { isAdmin: false, email: userEmailForAvatar },
+      setSalesmanLocations,
+      (err) => {
+        if (signingOutRef.current || !auth.currentUser) return;
+        reportCloudError(err, 'Location sync');
+      }
+    );
+    const unsubCust = subscribeBillingCustomers(setBillingCustomers, (err) => {
+      if (signingOutRef.current || !auth.currentUser) return;
+      reportCloudError(err, 'Customers sync');
+    });
+    const unsubReceipts = subscribeSalesmanReceipts(
+      userEmailForAvatar,
+      setSalesmanReceipts,
+      (err) => {
+        if (signingOutRef.current || !auth.currentUser) return;
+        reportCloudError(err, 'Receipts sync');
+      }
+    );
+    const unsubVisits = subscribeSalesmanVisits(
+      userEmailForAvatar,
+      setSalesmanVisits,
+      (err) => {
+        if (signingOutRef.current || !auth.currentUser) return;
+        reportCloudError(err, 'Visits sync');
+      }
+    );
+    const unsubAttendance = subscribeSalesmanAttendance(
+      userEmailForAvatar,
+      setSalesmanAttendance,
+      (err) => {
+        if (signingOutRef.current || !auth.currentUser) return;
+        reportCloudError(err, 'Attendance sync');
+      }
+    );
+    const unsubTargets = subscribeSalesmanTargets(
+      userEmailForAvatar,
+      setSalesmanTargets,
+      (err) => {
+        if (signingOutRef.current || !auth.currentUser) return;
+        reportCloudError(err, 'Targets sync');
+      }
+    );
+    const unsubDayCloses = subscribeSalesmanDayCloses(
+      userEmailForAvatar,
+      setSalesmanDayCloses,
+      (err) => {
+        if (signingOutRef.current || !auth.currentUser) return;
+        reportCloudError(err, 'Day close sync');
+      }
+    );
+    return () => {
+      unsub();
+      unsubAssign();
+      unsubLoc();
+      unsubCust();
+      unsubReceipts();
+      unsubVisits();
+      unsubAttendance();
+      unsubTargets();
+      unsubDayCloses();
+    };
   }, [authReady, uid, userRole, salesmanRepName, userEmailForAvatar, reportCloudError]);
+
+  // Real-time notifications listener for Admin & Salesman
+  useEffect(() => {
+    if (!authReady || !uid || (userRole !== 'admin' && userRole !== 'salesman')) {
+      setAppNotifications([]);
+      seenNotifIdsRef.current = null;
+      return;
+    }
+    if (userRole === 'salesman' && !userEmailForAvatar) return;
+
+    const unsub = subscribeAppNotifications(
+      { isAdmin: userRole === 'admin', email: userEmailForAvatar },
+      (items) => {
+        setAppNotifications(items);
+        if (seenNotifIdsRef.current === null) {
+          seenNotifIdsRef.current = new Set(items.map((n) => n.id || '').filter(Boolean));
+          return;
+        }
+        const prev = seenNotifIdsRef.current;
+        const freshUnread = items.filter((n) => n.id && !n.read && !prev.has(n.id));
+        freshUnread.forEach((n) => {
+          showToast(`${n.title}: ${n.message}`);
+          showBrowserNotification(n.title, n.message);
+        });
+        seenNotifIdsRef.current = new Set(items.map((n) => n.id || '').filter(Boolean));
+      },
+      (err) => {
+        if (signingOutRef.current || !auth.currentUser) return;
+        reportCloudError(err, 'Notifications sync');
+      }
+    );
+    return unsub;
+  }, [authReady, uid, userRole, userEmailForAvatar, reportCloudError, showToast]);
+
+  // Global listener for Google Maps quota exceeded event (Demo Key protection)
+  useEffect(() => {
+    const onQuota = () => setGmpQuotaExceeded(true);
+    window.addEventListener('gmp-quota-exceeded', onQuota);
+    return () => window.removeEventListener('gmp-quota-exceeded', onQuota);
+  }, []);
 
   // Own profile avatar live listener for staff/salesman accounts (Admin gets all via subscribeAdminLayer)
   useEffect(() => {
@@ -511,14 +1024,16 @@ export function App() {
     return unsub;
   }, [authReady, uid, userRole, userEmailForAvatar]);
 
-  // Own staff_access profile live listener for salesmen so Admin toggling Stock ON/OFF applies instantly
+  // Own staff_access profile live listener for salesmen so Admin page permission toggles apply instantly
   useEffect(() => {
     if (!authReady || !uid || userRole !== 'salesman' || !userEmailForAvatar) return;
     const unsub = subscribeOwnStaffProfile(userEmailForAvatar, (profile) => {
       if (profile) {
         setUserProfile(profile);
-        if (profile.role === 'salesman' && profile.canViewStock === false) {
-          setTab((curr) => (curr === 'stock' ? 'day' : curr));
+        if (profile.role === 'salesman') {
+          setTab((curr) =>
+            isSalesmanTabAllowed(curr, profile) ? curr : firstAllowedSalesmanTab(profile)
+          );
         }
       }
     });
@@ -717,7 +1232,7 @@ export function App() {
     } else if (resolved === 'salesman' && profile) {
       setScope(profile.assignedSheet);
       setDraft({ ...emptyDraft(profile.assignedSheet), rep: profile.repName });
-      setTab('day');
+      setTab(firstAllowedSalesmanTab(profile));
     }
   };
 
@@ -755,10 +1270,90 @@ export function App() {
     }
   };
 
+  const pushTabHistory = useCallback((fromTab: TabId, nextTab: TabId) => {
+    if (fromTab === nextTab) return;
+    const stack = tabHistoryRef.current;
+    if (stack[stack.length - 1] !== fromTab) {
+      stack.push(fromTab);
+      if (stack.length > 30) stack.shift();
+    }
+    try {
+      window.history.pushState({ dorarTab: nextTab }, '');
+    } catch {
+      // Ignore history push errors inside restricted frames
+    }
+  }, []);
+
+  const canRoleVisitTab = useCallback(
+    (target: TabId): boolean => {
+      if (!userRole) return false;
+      const isRestricted =
+        userRole === 'shop_staff' || userRole === 'warehouse_staff' || userRole === 'salesman';
+      if (isRestricted && ADMIN_ONLY_TABS.includes(target)) return false;
+      if (SALESMAN_ONLY_TABS.includes(target) && userRole !== 'salesman') return false;
+      if (userRole === 'salesman' && !isSalesmanTabAllowed(target, userProfile)) return false;
+      return true;
+    },
+    [userRole, userProfile]
+  );
+
+  const getFallbackBackTab = useCallback(
+    (current: TabId): TabId => {
+      if (userRole === 'admin' && ADMIN_HUB_SUBPAGES.has(current)) return 'hub';
+      if (userRole === 'salesman') return firstAllowedSalesmanTab(userProfile);
+      return 'day';
+    },
+    [userRole, userProfile]
+  );
+
+  const resolveBackTarget = useCallback((): TabId => {
+    const current = tabRef.current;
+    const stack = tabHistoryRef.current;
+    for (let i = stack.length - 1; i >= 0; i--) {
+      const candidate = stack[i];
+      if (candidate !== current && canRoleVisitTab(candidate)) {
+        return candidate;
+      }
+    }
+    return getFallbackBackTab(current);
+  }, [canRoleVisitTab, getFallbackBackTab]);
+
+  const goBack = useCallback(() => {
+    const current = tabRef.current;
+    const stack = tabHistoryRef.current;
+    while (stack.length > 0) {
+      const candidate = stack.pop()!;
+      if (candidate !== current && canRoleVisitTab(candidate)) {
+        setTab(candidate);
+        window.scrollTo({ top: 0, behavior: 'auto' });
+        return;
+      }
+    }
+    const fallback = getFallbackBackTab(current);
+    if (fallback !== current) {
+      setTab(fallback);
+      window.scrollTo({ top: 0, behavior: 'auto' });
+    }
+  }, [canRoleVisitTab, getFallbackBackTab]);
+
+  // Sync browser / Android hardware Back button with in-app tab history
+  useEffect(() => {
+    if (!user || !userRole) return;
+    const onPopState = () => {
+      const current = tabRef.current;
+      const home = userRole === 'salesman' ? firstAllowedSalesmanTab(userProfile) : 'day';
+      if (current !== home) {
+        goBack();
+      }
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, [user, userRole, userProfile, goBack]);
+
   const switchTab = (next: TabId) => {
+    if (!canRoleVisitTab(next)) return;
     const isRestricted =
       userRole === 'shop_staff' || userRole === 'warehouse_staff' || userRole === 'salesman';
-    if (isRestricted && ADMIN_ONLY_TABS.includes(next)) return;
     if (next === 'add' && (draft.editIndex === null || isRestricted)) {
       const targetSheet: SheetId =
         userRole === 'shop_staff'
@@ -781,6 +1376,7 @@ export function App() {
         });
       }
     }
+    if (next !== tab) pushTabHistory(tab, next);
     setTab(next);
     window.scrollTo({ top: 0, behavior: 'auto' });
   };
@@ -922,6 +1518,10 @@ export function App() {
       showToast('You can only edit your own bills');
       return;
     }
+    if (userRole === 'salesman' && userProfile?.canAddSale !== true) {
+      showToast('New Sale page is turned off by Admin');
+      return;
+    }
     setDate(entry.d);
     const autoAmt = calcEntryTotal(sheetData.P, entry.q);
     const hasCustomAmt = Number(entry.amt) > 0 && Math.abs(Number(entry.amt) - autoAmt) > 0.01;
@@ -941,6 +1541,7 @@ export function App() {
       payNote: entry.payNote || '',
       editIndex: index,
     });
+    pushTabHistory(tab, 'add');
     setTab('add');
     window.scrollTo({ top: 0, behavior: 'auto' });
   };
@@ -1021,6 +1622,111 @@ export function App() {
       );
     } catch (err) {
       reportCloudError(err, 'Delete entry');
+    }
+  };
+
+  const handleSaveBillingInvoice = async (
+    invoice: Omit<BillingInvoice, 'id' | 'createdAtMs'>,
+    options?: { existingId?: string; prevSheet?: SheetId; existingEntryId?: string }
+  ) => {
+    if (!user || userRole !== 'admin') return null;
+    try {
+      const saved = await saveBillingInvoiceInCloud(invoice, user.uid, options);
+      const assignedEmail = resolveSalesmanEmail(staffList, invoice.rep);
+      const prevAssignment = options?.existingId
+        ? deliveryAssignments.find((a) => a.invoiceId === options.existingId)
+        : undefined;
+      if (assignedEmail) {
+        try {
+          await syncAssignmentForInvoice({
+            invoiceId: saved.id,
+            invoice: { ...invoice, entryId: saved.entryId, invoiceNo: saved.invoiceNo },
+            assignedEmail,
+            prevEmail: prevAssignment?.assignedEmail || null,
+            uid: user.uid,
+            isReassign: Boolean(
+              prevAssignment && prevAssignment.assignedEmail !== assignedEmail
+            ),
+          });
+        } catch {
+          // Non-fatal: invoice already saved
+        }
+      }
+      showToast(
+        options?.existingId
+          ? `Invoice ${saved.invoiceNo} updated & stock synced`
+          : assignedEmail
+          ? `Invoice ${saved.invoiceNo} saved & ${invoice.rep} notified`
+          : `Invoice ${saved.invoiceNo} saved & synced to stock`
+      );
+      return saved;
+    } catch (err) {
+      reportCloudError(err, 'Save invoice');
+      return null;
+    }
+  };
+
+  const handleReassignInvoice = async (invoice: BillingInvoice, nextRep: string) => {
+    if (!user || userRole !== 'admin' || !invoice.id) return;
+    try {
+      const nextEmail = resolveSalesmanEmail(staffList, nextRep);
+      const prevAssign = deliveryAssignments.find((a) => a.invoiceId === invoice.id);
+      await reassignInvoiceSalesmanInCloud({
+        invoice,
+        nextRep,
+        nextEmail,
+        prevEmail: prevAssign?.assignedEmail || null,
+        uid: user.uid,
+      });
+      showToast(
+        nextEmail
+          ? `Reassigned ${invoice.invoiceNo} to ${nextRep} · Notification sent`
+          : `Reassigned ${invoice.invoiceNo} to ${nextRep}`
+      );
+    } catch (err) {
+      reportCloudError(err, 'Reassign invoice');
+    }
+  };
+
+  const handleToggleAssignmentGps = async (
+    assignment: DeliveryAssignment,
+    enabled: boolean
+  ) => {
+    if (!user || userRole !== 'admin') return;
+    const assignId = assignment.id || assignment.invoiceId;
+    if (!assignId) return;
+    try {
+      await setAssignmentGpsEnabledInCloud(assignId, enabled);
+      showToast(
+        `${assignment.invoiceNo}: GPS tracking turned ${enabled ? 'ON' : 'OFF'}`
+      );
+    } catch (err) {
+      reportCloudError(err, 'Toggle GPS');
+    }
+  };
+
+  const handleDeleteBillingInvoice = async (invoice: BillingInvoice) => {
+    if (!user || userRole !== 'admin') return;
+    try {
+      await deleteBillingInvoiceInCloud(invoice);
+      if (invoice.id) await deleteDeliveryAssignmentInCloud(invoice.id);
+      showToast(`Invoice ${invoice.invoiceNo} deleted`);
+    } catch (err) {
+      reportCloudError(err, 'Delete invoice');
+    }
+  };
+
+  const handleAddBillingCustomer = async (
+    customer: Omit<BillingCustomer, 'id' | 'createdAtMs'>
+  ) => {
+    if (!user || (userRole !== 'admin' && userRole !== 'salesman')) return null;
+    try {
+      const created = await addBillingCustomerInCloud(customer, user.uid);
+      showToast(`Customer "${created.name}" saved`);
+      return created;
+    } catch (err) {
+      reportCloudError(err, 'Add customer');
+      return null;
     }
   };
 
@@ -1231,10 +1937,11 @@ export function App() {
     }
   };
 
-  const handleRenameProduct = (index: number, group: string, size: string) => {
+  const handleRenameProduct = (index: number, group: string, size: string, scheme?: string) => {
     if (userRole !== 'admin') return;
     const cleanG = group.trim().toUpperCase().slice(0, 60);
     const cleanS = size.trim().slice(0, 60);
+    const cleanScheme = typeof scheme === 'string' ? scheme.trim().slice(0, 80) : undefined;
     if (!cleanG || !cleanS) {
       showToast('Enter both brand and size');
       return;
@@ -1251,21 +1958,29 @@ export function App() {
       showToast(`${cleanG} ${cleanS} already exists`);
       return;
     }
+    const updateItem = (p: Product, i: number): Product => {
+      if (i !== index) return p;
+      const next: Product = { g: cleanG, s: cleanS, o: p.o, p: p.p };
+      if (p.hidden) next.hidden = true;
+      const finalScheme = cleanScheme !== undefined ? cleanScheme : p.scheme;
+      if (finalScheme) next.scheme = finalScheme;
+      return next;
+    };
     if (prevWh.P[index]) {
-      const nextP = prevWh.P.map((p, i) => (i === index ? { ...p, g: cleanG, s: cleanS } : p));
+      const nextP = prevWh.P.map(updateItem);
       const nextCfg = { ...prevWh, P: nextP };
       whConfigRef.current = nextCfg;
       setWhConfig(nextCfg);
       scheduleConfigSave('warehouse', { P: nextP, R: prevWh.R, sb: prevWh.sb });
     }
     if (prevShop.P[index]) {
-      const nextP = prevShop.P.map((p, i) => (i === index ? { ...p, g: cleanG, s: cleanS } : p));
+      const nextP = prevShop.P.map(updateItem);
       const nextCfg = { ...prevShop, P: nextP };
       shopConfigRef.current = nextCfg;
       setShopConfig(nextCfg);
       scheduleConfigSave('shop', { P: nextP, R: prevShop.R, sb: prevShop.sb });
     }
-    showToast(`Renamed to ${cleanG} ${cleanS} · Synced to both`);
+    showToast(`Updated ${cleanG} ${cleanS} · Synced to both`);
   };
 
   const handleToggleHideProduct = (index: number, hide: boolean) => {
@@ -1276,6 +1991,7 @@ export function App() {
     const patchItem = (p: Product, i: number): Product => {
       if (i !== index) return p;
       const next: Product = { g: p.g, s: p.s, o: p.o, p: p.p };
+      if (p.scheme) next.scheme = p.scheme;
       if (hide) next.hidden = true;
       return next;
     };
@@ -1427,7 +2143,7 @@ export function App() {
     name: string,
     repName?: string,
     assignedSheet?: SheetId,
-    canViewStock?: boolean
+    pageFlags?: Partial<Record<SalesmanPageKey, boolean>>
   ) => {
     if (!user || userRole !== 'admin') return;
     let finalRep = repName?.trim();
@@ -1441,7 +2157,7 @@ export function App() {
       if (exactMatch) finalRep = exactMatch.trim();
     }
     try {
-      await upsertStaffAccess(email, role, name, user.uid, finalRep, assignedSheet, canViewStock);
+      await upsertStaffAccess(email, role, name, user.uid, finalRep, assignedSheet, pageFlags);
       const roleLabel =
         role === 'admin'
           ? 'Main Admin'
@@ -1456,15 +2172,31 @@ export function App() {
     }
   };
 
-  const handleToggleSalesmanStock = async (email: string, canViewStock: boolean) => {
+  const handleToggleSalesmanPage = async (
+    email: string,
+    pageKey: SalesmanPageKey,
+    enabled: boolean
+  ) => {
     if (!user || userRole !== 'admin') return;
     try {
-      await setSalesmanStockVisibility(email, canViewStock, user.uid);
+      await setSalesmanPageAccess(email, pageKey, enabled, user.uid);
       showToast(
-        `${email}: Stock page ${canViewStock ? 'shown' : 'hidden'}`
+        `${email}: ${SALESMAN_PAGE_LABEL[pageKey]} page ${enabled ? 'shown' : 'hidden'}`
       );
     } catch (err) {
-      reportCloudError(err, 'Stock access');
+      reportCloudError(err, 'Page access');
+    }
+  };
+
+  const handleSaveSalesmanTarget = async (
+    item: Omit<SalesmanTarget, 'id' | 'updatedAtMs'>
+  ) => {
+    if (!user || userRole !== 'admin') return;
+    try {
+      await upsertSalesmanTargetInCloud(item, user.uid);
+      showToast(`Target saved for ${item.rep} (${item.month})`);
+    } catch (err) {
+      reportCloudError(err, 'Save target');
     }
   };
 
@@ -1527,11 +2259,6 @@ export function App() {
     }
   };
 
-  const quickToggleTheme = () => {
-    const isDarkNow = document.documentElement.classList.contains('dark');
-    setTheme(isDarkNow ? 'light' : 'dark');
-  };
-
   if (!authReady) {
     return (
       <div className="min-h-screen bg-[#eef4f1] dark:bg-[#0a0c0a] flex flex-col items-center justify-center gap-3">
@@ -1567,18 +2294,42 @@ export function App() {
   const isWarehouseOnly = userRole === 'warehouse_staff';
   const isSalesman = userRole === 'salesman';
   const isRestrictedStaff = isShopOnly || isWarehouseOnly || isSalesman;
+  const salesmanCanViewSales = !isSalesman || userProfile?.canViewSales !== false;
+  const salesmanCanViewDeliveries = !isSalesman || userProfile?.canViewDeliveries !== false;
+  const salesmanCanAddSale = !isSalesman || userProfile?.canAddSale === true;
   const salesmanCanViewStock = !isSalesman || userProfile?.canViewStock !== false;
+  const salesmanCanViewExpenses = !isSalesman || userProfile?.canViewExpenses !== false;
+  const salesmanCanViewCustomers = !isSalesman || userProfile?.canViewCustomers !== false;
+  const salesmanCanViewCollections = !isSalesman || userProfile?.canViewCollections !== false;
+  const salesmanCanViewReports = !isSalesman || userProfile?.canViewReports !== false;
+  const salesmanCanViewUtilities = !isSalesman || userProfile?.canViewUtilities !== false;
+  const salesmanCombinedEntries = [...state.E, ...state.shop.E].sort((a, b) =>
+    b.d.localeCompare(a.d)
+  );
+  const salesmanTodayCollectionsTotal = Math.round(
+    salesmanReceipts
+      .filter((r) => r.d === date)
+      .reduce((sum, r) => sum + (Number(r.amt) || 0), 0) * 100
+  ) / 100;
+  const salesmanMonthTarget =
+    salesmanTargets.find((tg) => tg.month === date.slice(0, 7)) || null;
+  const salesmanTodayAttendance =
+    salesmanAttendance.find((a) => a.d === date) || null;
   const currentUserAvatar = user.email ? avatarMap[normalizeEmail(user.email)] : undefined;
   const staffNavItems = isSalesman
-    ? salesmanCanViewStock
-      ? SALESMAN_NAV_ITEMS
-      : SALESMAN_NAV_ITEMS.filter((item) => item.id !== 'stock')
+    ? SALESMAN_NAV_ITEMS.filter((item) => isSalesmanTabAllowed(item.id, userProfile))
     : isShopOnly
     ? SHOP_NAV_ITEMS
     : WAREHOUSE_STAFF_NAV_ITEMS;
+  const mobileBottomStaffItems = isSalesman
+    ? staffNavItems.filter((item) => SALESMAN_MOBILE_BOTTOM_IDS.has(item.id))
+    : staffNavItems;
+  const mobileRestrictedCols =
+    MOBILE_GRID_COLS[mobileBottomStaffItems.length] || 'grid-cols-4';
   const tabTitle: Record<TabId, string> = isSalesman
     ? {
         day: t('my_sales'),
+        billing: t('my_sales'),
         stock: t('stock'),
         add: t('new_sale'),
         collect: t('my_sales'),
@@ -1590,53 +2341,88 @@ export function App() {
         ghadheer: t('my_sales'),
         packing: t('my_sales'),
         reports: t('my_sales'),
+        live_locations: t('my_sales'),
+        field_review: t('my_sales'),
+        deliveries: t('deliveries'),
+        my_expenses: t('my_expenses'),
+        sm_customers: 'Customers',
+        sm_collections: 'Collections',
+        sm_reports: 'Reports / EOD',
+        sm_utilities: 'Attendance & Sync',
         more: t('account'),
       }
     : isShopOnly
     ? {
         day: t('shop'),
+        billing: t('shop'),
         stock: t('shop_stock'),
         add: t('add_entry'),
         collect: t('shop'),
         hub: t('shop'),
         salesmen: t('shop'),
+        field_review: t('shop'),
+        live_locations: t('shop'),
+        deliveries: t('shop'),
         clients: t('shop'),
         advances: t('shop'),
         expenses: t('shop'),
         ghadheer: t('shop'),
         packing: t('shop'),
         reports: t('shop'),
+        my_expenses: t('shop'),
+        sm_customers: t('shop'),
+        sm_collections: t('shop'),
+        sm_reports: t('shop'),
+        sm_utilities: t('shop'),
         more: t('account'),
       }
     : isWarehouseOnly
     ? {
         day: t('warehouse'),
+        billing: t('warehouse'),
         stock: t('wh_stock'),
         add: t('add_entry'),
         collect: t('warehouse'),
         hub: t('warehouse'),
         salesmen: t('warehouse'),
+        field_review: t('warehouse'),
+        live_locations: t('warehouse'),
+        deliveries: t('warehouse'),
         clients: t('warehouse'),
         advances: t('warehouse'),
         expenses: t('warehouse'),
         ghadheer: t('warehouse'),
         packing: t('warehouse'),
         reports: t('warehouse'),
+        my_expenses: t('warehouse'),
+        sm_customers: t('warehouse'),
+        sm_collections: t('warehouse'),
+        sm_reports: t('warehouse'),
+        sm_utilities: t('warehouse'),
         more: t('account'),
       }
     : {
         day: t('dashboard'),
+        billing: t('billing'),
         stock: t('stock'),
-        add: t('new_entry'),
+        add: t('add_entry'),
         collect: t('collection'),
         hub: t('ledgers'),
         salesmen: t('salesmen_daily'),
+        field_review: 'Field Review',
+        live_locations: t('live_locations'),
+        deliveries: t('deliveries'),
         clients: t('client_balance'),
         advances: t('emp_advances'),
         expenses: t('expenses'),
         ghadheer: t('ghadheer'),
         packing: t('packing_loading'),
         reports: t('pending_reports'),
+        my_expenses: t('expenses'),
+        sm_customers: t('dashboard'),
+        sm_collections: t('dashboard'),
+        sm_reports: t('dashboard'),
+        sm_utilities: t('dashboard'),
         more: t('more'),
       };
 
@@ -1664,7 +2450,7 @@ export function App() {
             className="w-10 h-10 shrink-0 shadow-xs"
             alt="Dorar Warehouse logo"
           />
-          <div className="min-w-0">
+          <div className="min-w-0 flex-1">
             <div className="text-base font-bold tracking-tight text-[#141A17] dark:text-white truncate">
               {isSalesman ? 'Dorar Salesman' : isShopOnly ? 'Dorar Shop' : 'Dorar Warehouse'}
             </div>
@@ -1678,6 +2464,31 @@ export function App() {
                 : t('wh_shop_ledgers')}
             </div>
           </div>
+          {(userRole === 'admin' || userRole === 'salesman') && (
+            <NotificationBell
+              compact
+              notifications={appNotifications}
+              onMarkRead={markNotificationReadInCloud}
+              onMarkAllRead={() => markAllNotificationsReadInCloud(appNotifications)}
+              onDelete={deleteNotificationInCloud}
+              onSelectNotification={(n) => {
+                if (userRole === 'admin') {
+                  if (n.type === 'location_updated' || n.type === 'delivery_started') {
+                    switchTab('live_locations');
+                  } else if (n.type === 'delivery_completed') {
+                    switchTab('billing');
+                  }
+                } else {
+                  switchTab(
+                    salesmanCanViewDeliveries
+                      ? 'deliveries'
+                      : firstAllowedSalesmanTab(userProfile)
+                  );
+                }
+              }}
+              onToast={showToast}
+            />
+          )}
         </div>
 
         <nav className="flex-1 p-3 space-y-4 overflow-y-auto" aria-label="Main navigation">
@@ -1697,14 +2508,26 @@ export function App() {
                     }`}
                   >
                     <Icon className="w-5 h-5 shrink-0" />
-                    <span>
+                    <span className="flex-1 text-left">
                       {isSalesman
                         ? id === 'day'
                           ? t('my_sales')
+                          : id === 'deliveries'
+                          ? t('deliveries')
                           : id === 'add'
                           ? t('new_sale')
                           : id === 'stock'
                           ? t('stock')
+                          : id === 'my_expenses'
+                          ? t('expenses')
+                          : id === 'sm_customers'
+                          ? 'Customers'
+                          : id === 'sm_collections'
+                          ? 'Collections'
+                          : id === 'sm_reports'
+                          ? 'Reports / EOD'
+                          : id === 'sm_utilities'
+                          ? 'Attendance & Sync'
                           : t('account')
                         : id === 'day'
                         ? isShopOnly
@@ -1720,6 +2543,17 @@ export function App() {
                         ? t('account')
                         : label}
                     </span>
+                    {isSalesman && id === 'deliveries' && pendingDeliveryCount > 0 && (
+                      <span
+                        className={`px-1.5 py-0.5 rounded-full text-[10px] font-num font-bold leading-none ${
+                          active
+                            ? 'bg-[#0a0c0a] text-[#c8ff4d]'
+                            : 'bg-amber-400 text-[#0a0c0a]'
+                        }`}
+                      >
+                        {pendingDeliveryCount}
+                      </span>
+                    )}
                   </button>
                 );
               })}
@@ -1737,8 +2571,10 @@ export function App() {
                       ? t('dashboard')
                       : id === 'stock'
                       ? t('stock_and_total')
+                      : id === 'billing'
+                      ? t('billing')
                       : id === 'add'
-                      ? t('new_entry')
+                      ? t('add_entry')
                       : label;
                   return (
                     <button
@@ -1769,6 +2605,10 @@ export function App() {
                       ? t('accounts_hub')
                       : id === 'salesmen'
                       ? t('salesmen_daily')
+                      : id === 'field_review'
+                      ? 'Field Review'
+                      : id === 'live_locations'
+                      ? t('live_locations')
                       : id === 'collect'
                       ? t('collection')
                       : id === 'reports'
@@ -1879,17 +2719,6 @@ export function App() {
             </div>
           </div>
 
-          <LanguageSwitcher variant="sidebar" />
-          <button
-            type="button"
-            onClick={quickToggleTheme}
-            className="w-full min-h-[38px] px-3 py-1.5 rounded-xl border border-[#cfddd6] dark:border-[#26322c] text-xs font-semibold text-slate-700 dark:text-slate-300 flex items-center justify-center gap-2 hover:bg-[#eef4f1] dark:hover:bg-[#222c27] transition-colors"
-          >
-            <Sun className="w-4 h-4 hidden dark:block" />
-            <Moon className="w-4 h-4 block dark:hidden" />
-            <span className="dark:hidden">{t('switch_dark')}</span>
-            <span className="hidden dark:inline">{t('switch_light')}</span>
-          </button>
           <button
             type="button"
             onClick={() => void handleSignOut()}
@@ -1904,34 +2733,70 @@ export function App() {
       {/* Mobile Top App Bar */}
       <header className="lg:hidden sticky top-0 z-30 pt-safe bg-white/95 dark:bg-[#0f1512]/90 backdrop-blur-md border-b border-[#cfddd6]/80 dark:border-[#26322c]">
         <div className="h-14 px-3 flex items-center justify-between gap-2">
-          <button
-            type="button"
-            onClick={() => switchTab(tab === 'more' ? 'day' : 'more')}
-            aria-label="Open menu and settings"
-            className="min-h-[44px] px-1.5 flex items-center gap-2 rounded-xl hover:bg-[#e2ece7] dark:hover:bg-[#222c27] transition-colors shrink-0"
-          >
-            <BrandLogo
-              variant="badge"
-              className="w-8 h-8 shrink-0 shadow-xs"
-              alt="Dorar logo"
-            />
-            <span className="text-base font-bold tracking-tight text-[#141A17] dark:text-white truncate max-w-[140px]">
-              {tabTitle[tab]}
-            </span>
-          </button>
-
-          <div className="flex items-center gap-1 shrink-0">
-            <LanguageSwitcher variant="compact" />
-            <PWAInstallButton variant="compact" />
+          {tab !== (isSalesman ? firstAllowedSalesmanTab(userProfile) : 'day') ? (
             <button
               type="button"
-              onClick={quickToggleTheme}
-              aria-label="Toggle color theme"
-              className="min-h-[44px] min-w-[40px] flex items-center justify-center rounded-xl text-slate-600 dark:text-slate-300 hover:bg-[#e2ece7] dark:hover:bg-[#222c27] transition-colors"
+              onClick={goBack}
+              aria-label={`Back to ${tabTitle[resolveBackTarget()]}`}
+              className="min-h-[44px] ps-1 pe-2.5 flex items-center gap-2 rounded-xl hover:bg-[#e2ece7] dark:hover:bg-[#222c27] transition-colors shrink-0 min-w-0"
             >
-              <Sun className="w-5 h-5 hidden dark:block" />
-              <Moon className="w-5 h-5 block dark:hidden" />
+              <span className="w-9 h-9 rounded-xl bg-[#eef4f1] dark:bg-[#1c2420] border border-[#cfddd6] dark:border-[#314139] text-[#141A17] dark:text-[#c8ff4d] flex items-center justify-center shrink-0">
+                <ArrowLeft className="w-4 h-4 rtl:rotate-180" />
+              </span>
+              <span className="min-w-0 text-start">
+                <span className="block text-base font-bold tracking-tight text-[#141A17] dark:text-white truncate max-w-[160px] leading-tight">
+                  {tabTitle[tab]}
+                </span>
+                <span className="block text-[10px] font-semibold text-slate-500 dark:text-slate-400 truncate max-w-[160px] leading-tight">
+                  ← {tabTitle[resolveBackTarget()]}
+                </span>
+              </span>
             </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => switchTab('more')}
+              aria-label="Open menu and settings"
+              className="min-h-[44px] px-1.5 flex items-center gap-2 rounded-xl hover:bg-[#e2ece7] dark:hover:bg-[#222c27] transition-colors shrink-0"
+            >
+              <BrandLogo
+                variant="badge"
+                className="w-8 h-8 shrink-0 shadow-xs"
+                alt="Dorar logo"
+              />
+              <span className="text-base font-bold tracking-tight text-[#141A17] dark:text-white truncate max-w-[140px]">
+                {tabTitle[tab]}
+              </span>
+            </button>
+          )}
+
+          <div className="flex items-center gap-1 shrink-0">
+            {(userRole === 'admin' || userRole === 'salesman') && (
+              <NotificationBell
+                compact
+                notifications={appNotifications}
+                onMarkRead={markNotificationReadInCloud}
+                onMarkAllRead={() => markAllNotificationsReadInCloud(appNotifications)}
+                onDelete={deleteNotificationInCloud}
+                onSelectNotification={(n) => {
+                  if (userRole === 'admin') {
+                    if (n.type === 'location_updated' || n.type === 'delivery_started') {
+                      switchTab('live_locations');
+                    } else if (n.type === 'delivery_completed') {
+                      switchTab('billing');
+                    }
+                  } else {
+                    switchTab(
+                      salesmanCanViewDeliveries
+                        ? 'deliveries'
+                        : firstAllowedSalesmanTab(userProfile)
+                    );
+                  }
+                }}
+                onToast={showToast}
+              />
+            )}
+            <PWAInstallButton variant="compact" />
             <button
               type="button"
               onClick={() => void handleSignOut()}
@@ -1948,6 +2813,35 @@ export function App() {
       {/* Main Content Area */}
       <main className="relative z-10 flex-1 lg:ps-64 pb-[calc(80px+env(safe-area-inset-bottom,0px))] lg:pb-10">
         <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-3 sm:py-6 space-y-4">
+          {tab !== (isSalesman ? firstAllowedSalesmanTab(userProfile) : 'day') &&
+            !PAGES_WITH_OWN_BACK.has(tab) && (
+              <div className="hidden lg:flex items-center">
+                <button
+                  type="button"
+                  onClick={goBack}
+                  className="min-h-[36px] px-3 py-1.5 rounded-xl bg-white dark:bg-[#141A17] border border-[#cfddd6] dark:border-[#26322c] hover:border-[#a8e328] text-xs font-bold text-[#141A17] dark:text-slate-200 inline-flex items-center gap-1.5 transition-colors"
+                >
+                  <ArrowLeft className="w-3.5 h-3.5 rtl:rotate-180" />
+                  <span>Back to {tabTitle[resolveBackTarget()]}</span>
+                </button>
+              </div>
+            )}
+          {gmpQuotaExceeded && (
+            <div className="bg-amber-50 border border-amber-200 text-amber-900 px-4 py-2.5 text-xs md:text-sm text-center sticky top-0 z-50 shadow-sm rounded-xl">
+              <span>
+                Google Maps Platform quota reached. If you are the app owner, visit{' '}
+                <a
+                  href="https://developers.google.com/maps/ai/ai-studio?utm_campaign=gmp_mcp_codeassist_v1_aistudio#quota_exceeded_errors"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="underline font-semibold text-amber-950 hover:text-amber-800"
+                >
+                  maps developer site
+                </a>{' '}
+                for instructions to update your account.
+              </span>
+            </div>
+          )}
           {cloudNotice && (
             <div
               role="alert"
@@ -2010,7 +2904,7 @@ export function App() {
             </section>
           )}
 
-          {tab === 'day' && isSalesman && (
+          {tab === 'day' && isSalesman && salesmanCanViewSales && (
             <SalesmanView
               state={state}
               defaultSheet={salesmanSheet}
@@ -2021,11 +2915,29 @@ export function App() {
               date={date}
               onDateChange={setDate}
               expenses={mergedSalesmanExpenses}
+              pendingDeliveriesCount={pendingDeliveryCount}
+              todayCollectionsTotal={salesmanTodayCollectionsTotal}
+              monthlyTarget={salesmanMonthTarget}
+              todayAttendance={salesmanTodayAttendance}
+              allowedPages={{
+                deliveries: salesmanCanViewDeliveries,
+                customers: salesmanCanViewCustomers,
+                collections: salesmanCanViewCollections,
+                reports: salesmanCanViewReports,
+                utilities: salesmanCanViewUtilities,
+                expenses: salesmanCanViewExpenses,
+              }}
+              onNavigate={(nextTab, utilTab, delivTab) => {
+                if (utilTab) setUtilInitialTab(utilTab);
+                if (delivTab) setDelivInitialView(delivTab);
+                switchTab(nextTab);
+              }}
               onAddNewEntry={(preferredSheet) => {
                 setDraft({
                   ...emptyDraft(preferredSheet || salesmanSheet),
                   rep: salesmanRepName,
                 });
+                pushTabHistory(tab, 'add');
                 setTab('add');
                 window.scrollTo({ top: 0, behavior: 'auto' });
               }}
@@ -2074,6 +2986,210 @@ export function App() {
                 }
               }}
               onEditEntry={handleEditEntry}
+              onOpenExpenses={() => {
+                if (salesmanCanViewExpenses) switchTab('my_expenses');
+              }}
+              onToast={showToast}
+            />
+          )}
+
+          {tab === 'deliveries' && isSalesman && salesmanCanViewDeliveries && (
+            <SalesmanDeliveriesView
+              key={delivInitialView}
+              assignments={deliveryAssignments}
+              customers={billingCustomers}
+              visits={salesmanVisits}
+              repName={salesmanRepName}
+              userEmail={user.email || ''}
+              date={date}
+              initialView={delivInitialView}
+              onAddVisit={async (item) => {
+                if (!user) return;
+                try {
+                  await addSalesmanVisitInCloud(item, user.uid);
+                  showToast(`Visit logged · ${item.customer}`);
+                } catch (err) {
+                  reportCloudError(err, 'Visit log');
+                }
+              }}
+              onQuickCollect={(customerName) => {
+                setCollectPrefillCustomer(customerName);
+                switchTab('sm_collections');
+              }}
+              onStartDelivery={async (assignment, coords) => {
+                if (!user) return;
+                try {
+                  gpsDeniedRef.current = false;
+                  await startDeliveryInCloud({
+                    assignment,
+                    coords,
+                    uid: user.uid,
+                    salesmanName: userProfile?.name || salesmanRepName || user.displayName || 'Salesman',
+                  });
+                  if (assignment.gpsEnabled !== false) {
+                    setLiveGpsOn(true);
+                  }
+                } catch (err) {
+                  reportCloudError(err, 'Start delivery');
+                }
+              }}
+              onCompleteDelivery={async (assignment, note, coords, settlement) => {
+                if (!user) return;
+                try {
+                  await completeDeliveryInCloud({
+                    assignment,
+                    note,
+                    coords,
+                    settlement,
+                    uid: user.uid,
+                    salesmanName: userProfile?.name || salesmanRepName || user.displayName || 'Salesman',
+                  });
+                  const otherGpsEnRoute = deliveryAssignments.some(
+                    (a) =>
+                      a.invoiceId !== assignment.invoiceId &&
+                      a.status === 'en_route' &&
+                      a.gpsEnabled !== false
+                  );
+                  if (!otherGpsEnRoute) setLiveGpsOn(false);
+                  showToast(`Delivery ${assignment.invoiceNo} saved · Editable for 10 min`);
+                } catch (err) {
+                  reportCloudError(err, 'Complete delivery');
+                }
+              }}
+              onUpdateDeliverySettlement={async (assignment, note, settlement) => {
+                if (!user) return;
+                try {
+                  await updateDeliverySettlementInCloud({
+                    assignment,
+                    note,
+                    settlement,
+                  });
+                  showToast(`Updated ${assignment.invoiceNo} payment / invoice`);
+                } catch (err) {
+                  reportCloudError(err, 'Update delivery settlement');
+                }
+              }}
+              onToast={showToast}
+            />
+          )}
+
+          {tab === 'sm_customers' && isSalesman && salesmanCanViewCustomers && (
+            <SalesmanCustomersView
+              customers={billingCustomers}
+              repName={salesmanRepName}
+              entries={salesmanCombinedEntries}
+              receipts={salesmanReceipts}
+              onAddCustomer={async (item) => {
+                await handleAddBillingCustomer(item);
+              }}
+              onLogVisit={() => {
+                setDelivInitialView('beat');
+                switchTab('deliveries');
+              }}
+              onRecordPayment={(customerName) => {
+                setCollectPrefillCustomer(customerName);
+                switchTab('sm_collections');
+              }}
+              onToast={showToast}
+            />
+          )}
+
+          {tab === 'sm_collections' && isSalesman && salesmanCanViewCollections && (
+            <SalesmanCollectionsView
+              defaultSheet={salesmanSheet}
+              repName={salesmanRepName}
+              userEmail={user.email || ''}
+              date={date}
+              onDateChange={setDate}
+              customers={billingCustomers}
+              receipts={salesmanReceipts}
+              prefillCustomer={collectPrefillCustomer}
+              onAddReceipt={async (item) => {
+                if (!user) return;
+                try {
+                  const saved = await addSalesmanReceiptInCloud(item, user.uid);
+                  setCollectPrefillCustomer('');
+                  showToast(`Receipt saved · ${fmtSAR(saved.amt)}`);
+                  return saved;
+                } catch (err) {
+                  reportCloudError(err, 'Save receipt');
+                }
+              }}
+              onDeleteReceipt={async (id) => {
+                try {
+                  await deleteSalesmanReceiptInCloud(id);
+                  showToast('Receipt deleted');
+                } catch (err) {
+                  reportCloudError(err, 'Delete receipt');
+                }
+              }}
+              onToast={showToast}
+            />
+          )}
+
+          {tab === 'sm_reports' && isSalesman && salesmanCanViewReports && (
+            <SalesmanReportsView
+              repName={salesmanRepName}
+              userEmail={user.email || ''}
+              date={date}
+              onDateChange={setDate}
+              entries={salesmanCombinedEntries}
+              receipts={salesmanReceipts}
+              expenses={mergedSalesmanExpenses}
+              targets={salesmanTargets}
+              dayCloses={salesmanDayCloses}
+              onCloseDay={async (item) => {
+                if (!user) return;
+                try {
+                  await saveSalesmanDayCloseInCloud(item, user.uid);
+                  showToast(`Day closed · ${item.d}`);
+                } catch (err) {
+                  reportCloudError(err, 'Close day');
+                }
+              }}
+              onToast={showToast}
+            />
+          )}
+
+          {tab === 'sm_utilities' && isSalesman && salesmanCanViewUtilities && (
+            <SalesmanUtilitiesView
+              key={utilInitialTab}
+              repName={salesmanRepName}
+              userEmail={user.email || ''}
+              date={date}
+              attendance={salesmanAttendance}
+              initialTab={utilInitialTab}
+              onCheckIn={async (item) => {
+                if (!user) return;
+                try {
+                  await checkInAttendanceInCloud(item, user.uid);
+                  showToast('Shift started · Checked In');
+                } catch (err) {
+                  reportCloudError(err, 'Check in');
+                }
+              }}
+              onCheckOut={async (docId, coords) => {
+                try {
+                  await checkOutAttendanceInCloud(docId, coords);
+                  showToast('Shift ended · Checked Out');
+                } catch (err) {
+                  reportCloudError(err, 'Check out');
+                }
+              }}
+              onOpenAccount={() => switchTab('more')}
+              onToast={showToast}
+            />
+          )}
+
+          {tab === 'my_expenses' && isSalesman && salesmanCanViewExpenses && (
+            <SalesmanExpensesView
+              defaultSheet={salesmanSheet}
+              repName={salesmanRepName}
+              userEmail={user.email || ''}
+              displayName={userProfile?.name || user.displayName || undefined}
+              date={date}
+              onDateChange={setDate}
+              expenses={mergedSalesmanExpenses}
               onAddExpense={handleAddSalesmanExpense}
               onDeleteExpense={handleDeleteSalesmanExpense}
               onToast={showToast}
@@ -2118,6 +3234,7 @@ export function App() {
                     ? 'warehouse'
                     : targetSheet;
                   setDraft(emptyDraft(allowedSheet));
+                  pushTabHistory(tab, 'add');
                   setTab('add');
                   window.scrollTo({ top: 0, behavior: 'auto' });
                 }}
@@ -2133,7 +3250,53 @@ export function App() {
             </>
           )}
 
-          {tab === 'add' && (
+          {tab === 'billing' && userRole === 'admin' && (
+            <BillingView
+              state={state}
+              invoices={billingInvoices}
+              customers={billingCustomers}
+              date={date}
+              onDateChange={setDate}
+              onSaveInvoice={handleSaveBillingInvoice}
+              onDeleteInvoice={handleDeleteBillingInvoice}
+              onAddCustomer={handleAddBillingCustomer}
+              onAddProduct={(targetSheet, product, openings) =>
+                void handleAddProduct(targetSheet, product, openings)
+              }
+              staffList={staffList}
+              assignments={deliveryAssignments}
+              onReassignInvoice={handleReassignInvoice}
+              onToggleGps={handleToggleAssignmentGps}
+              onOpenLiveMap={() => switchTab('live_locations')}
+              onOpenAddEntry={() => switchTab('add')}
+              onToast={showToast}
+            />
+          )}
+
+          {tab === 'live_locations' && userRole === 'admin' && (
+            <SalesmanMapView
+              locations={salesmanLocations}
+              assignments={deliveryAssignments}
+              staffList={staffList}
+              avatarMap={avatarMap}
+              onBack={goBack}
+              onOpenBilling={() => switchTab('billing')}
+            />
+          )}
+
+          {tab === 'field_review' && userRole === 'admin' && (
+            <AdminFieldReviewView
+              date={date}
+              onDateChange={setDate}
+              attendance={salesmanAttendance}
+              visits={salesmanVisits}
+              receipts={salesmanReceipts}
+              dayCloses={salesmanDayCloses}
+              onBack={goBack}
+            />
+          )}
+
+          {tab === 'add' && (!isSalesman || salesmanCanAddSale) && (
             <AddEntryView
               state={state}
               userRole={userRole}
@@ -2217,13 +3380,18 @@ export function App() {
               date={date}
               currentUid={user?.uid}
               onDateChange={setDate}
-              onBack={() => switchTab('hub')}
+              onBack={goBack}
+              onEditEntry={handleEditEntry}
               onUpdatePayment={(sheet, idx, patch) => void handleUpdatePayment(sheet, idx, patch)}
               onAddExpense={handleAddSalesmanExpense}
               onDeleteExpense={handleDeleteSalesmanExpense}
               onMergeGroup={handleMergeDuplicateGroup}
               onMergeAllExact={handleMergeAllExactDuplicates}
               onGoStaffSetup={() => switchTab('more')}
+              locations={salesmanLocations}
+              assignments={deliveryAssignments}
+              onToggleGps={handleToggleAssignmentGps}
+              onOpenLiveMap={() => switchTab('live_locations')}
               onToast={showToast}
             />
           )}
@@ -2231,7 +3399,7 @@ export function App() {
           {tab === 'clients' && userRole === 'admin' && (
             <ClientBalanceView
               uid={user.uid}
-              onBack={() => switchTab('hub')}
+              onBack={goBack}
               onToast={showToast}
               onFatalError={(err) => reportCloudError(err, 'Client balance')}
             />
@@ -2240,7 +3408,7 @@ export function App() {
           {tab === 'advances' && userRole === 'admin' && (
             <EmpAdvanceView
               uid={user.uid}
-              onBack={() => switchTab('hub')}
+              onBack={goBack}
               onToast={showToast}
               onFatalError={(err) => reportCloudError(err, 'Employee advances')}
             />
@@ -2249,7 +3417,7 @@ export function App() {
           {tab === 'expenses' && userRole === 'admin' && (
             <ExpensesView
               uid={user.uid}
-              onBack={() => switchTab('hub')}
+              onBack={goBack}
               onToast={showToast}
               onFatalError={(err) => reportCloudError(err, 'Expenses')}
             />
@@ -2262,7 +3430,7 @@ export function App() {
               onPushToStock={async (sheet, entry) => {
                 await addEntryToCloud(sheet, entry, user.uid);
               }}
-              onBack={() => switchTab('hub')}
+              onBack={goBack}
               onToast={showToast}
               onFatalError={(err) => reportCloudError(err, 'Ghadheer ledger')}
             />
@@ -2271,7 +3439,7 @@ export function App() {
           {tab === 'packing' && userRole === 'admin' && (
             <PackingLoadingView
               uid={user.uid}
-              onBack={() => switchTab('hub')}
+              onBack={goBack}
               onToast={showToast}
               onFatalError={(err) => reportCloudError(err, 'Packing & loading')}
             />
@@ -2281,7 +3449,7 @@ export function App() {
             <ReportsView
               state={state}
               date={date}
-              onBack={() => switchTab('hub')}
+              onBack={goBack}
               onUpdatePayment={(sheet, idx, patch) => void handleUpdatePayment(sheet, idx, patch)}
               onLoadDateRange={(from, to) => handleLoadDateRange(from, to)}
               onClearLoadedHistory={handleClearLoadedHistory}
@@ -2306,7 +3474,9 @@ export function App() {
               onThemeChange={setTheme}
               onSignOut={() => void handleSignOut()}
               onAddStaff={handleAddStaff}
-              onToggleSalesmanStock={handleToggleSalesmanStock}
+              onToggleSalesmanPage={handleToggleSalesmanPage}
+              salesmanTargets={salesmanTargets}
+              onSaveSalesmanTarget={handleSaveSalesmanTarget}
               onRemoveStaff={handleRemoveStaff}
               onExportFullBackup={async () => {
                 if (!user || userRole !== 'admin') return null;
@@ -2361,25 +3531,47 @@ export function App() {
         className="lg:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 dark:bg-[#0f1512]/92 backdrop-blur-md border-t border-[#cfddd6] dark:border-[#26322c] pb-safe"
       >
         {isRestrictedStaff ? (
-          <div
-            className={`grid ${
-              salesmanCanViewStock ? 'grid-cols-4' : 'grid-cols-3'
-            } items-center h-[64px]`}
-          >
-            <button
-              type="button"
-              onClick={() => switchTab('day')}
-              className={`flex flex-col items-center justify-center min-h-[44px] transition-colors ${
-                tab === 'day'
-                  ? 'text-[#141A17] dark:text-[#c8ff4d] font-bold'
-                  : 'text-slate-400 dark:text-slate-500 font-medium'
-              }`}
-            >
-              <LayoutGrid className="w-5 h-5" />
-              <span className="mt-0.5 text-[10px] leading-none tracking-tight whitespace-nowrap">
-                {isSalesman ? t('my_sales') : isShopOnly ? t('shop') : t('warehouse')}
-              </span>
-            </button>
+          <div className={`grid ${mobileRestrictedCols} items-center h-[64px]`}>
+            {(!isSalesman || salesmanCanViewSales) && (
+              <button
+                type="button"
+                onClick={() => switchTab('day')}
+                className={`flex flex-col items-center justify-center min-h-[44px] transition-colors ${
+                  tab === 'day'
+                    ? 'text-[#141A17] dark:text-[#c8ff4d] font-bold'
+                    : 'text-slate-400 dark:text-slate-500 font-medium'
+                }`}
+              >
+                <LayoutGrid className="w-5 h-5" />
+                <span className="mt-0.5 text-[9.5px] leading-none tracking-tight whitespace-nowrap">
+                  {isSalesman ? t('my_sales') : isShopOnly ? t('shop') : t('warehouse')}
+                </span>
+              </button>
+            )}
+
+            {isSalesman && salesmanCanViewDeliveries && (
+              <button
+                type="button"
+                onClick={() => switchTab('deliveries')}
+                className={`relative flex flex-col items-center justify-center min-h-[44px] transition-colors ${
+                  tab === 'deliveries'
+                    ? 'text-[#141A17] dark:text-[#c8ff4d] font-bold'
+                    : 'text-slate-400 dark:text-slate-500 font-medium'
+                }`}
+              >
+                <div className="relative">
+                  <Truck className="w-5 h-5" />
+                  {pendingDeliveryCount > 0 && (
+                    <span className="absolute -top-1.5 -right-2 min-w-[16px] h-4 px-1 rounded-full bg-amber-400 text-[#0a0c0a] text-[9px] font-num font-bold flex items-center justify-center leading-none">
+                      {pendingDeliveryCount}
+                    </span>
+                  )}
+                </div>
+                <span className="mt-0.5 text-[9.5px] leading-none tracking-tight whitespace-nowrap">
+                  {t('deliveries')}
+                </span>
+              </button>
+            )}
 
             {salesmanCanViewStock && (
               <button
@@ -2392,26 +3584,45 @@ export function App() {
                 }`}
               >
                 <Package className="w-5 h-5" />
-                <span className="mt-0.5 text-[10px] leading-none tracking-tight whitespace-nowrap">
+                <span className="mt-0.5 text-[9.5px] leading-none tracking-tight whitespace-nowrap">
                   {t('stock')}
                 </span>
               </button>
             )}
 
-            <div className="flex items-center justify-center">
+            {(!isSalesman || salesmanCanAddSale) && (
+              <div className="flex items-center justify-center">
+                <button
+                  type="button"
+                  onClick={() => switchTab('add')}
+                  aria-label={isSalesman ? t('new_sale') : t('add_entry')}
+                  className={`w-12 h-12 rounded-2xl flex items-center justify-center shadow-lg transition-transform active:scale-95 ${
+                    tab === 'add'
+                      ? 'bg-[#c8ff4d] text-[#0a0c0a] ring-4 ring-[#a8e328]/20'
+                      : 'bg-[#c8ff4d] text-[#0a0c0a]'
+                  }`}
+                >
+                  <Plus className="w-6 h-6 stroke-[2.5]" />
+                </button>
+              </div>
+            )}
+
+            {isSalesman && salesmanCanViewExpenses && (
               <button
                 type="button"
-                onClick={() => switchTab('add')}
-                aria-label={isSalesman ? t('new_sale') : t('add_entry')}
-                className={`w-12 h-12 rounded-2xl flex items-center justify-center shadow-lg transition-transform active:scale-95 ${
-                  tab === 'add'
-                    ? 'bg-[#c8ff4d] text-[#0a0c0a] ring-4 ring-[#a8e328]/20'
-                    : 'bg-[#c8ff4d] text-[#0a0c0a]'
+                onClick={() => switchTab('my_expenses')}
+                className={`flex flex-col items-center justify-center min-h-[44px] transition-colors ${
+                  tab === 'my_expenses'
+                    ? 'text-[#141A17] dark:text-[#c8ff4d] font-bold'
+                    : 'text-slate-400 dark:text-slate-500 font-medium'
                 }`}
               >
-                <Plus className="w-6 h-6 stroke-[2.5]" />
+                <Receipt className="w-5 h-5" />
+                <span className="mt-0.5 text-[10px] leading-none tracking-tight whitespace-nowrap">
+                  {t('expenses')}
+                </span>
               </button>
-            </div>
+            )}
 
             <button
               type="button"
@@ -2472,15 +3683,15 @@ export function App() {
             <div className="flex items-center justify-center">
               <button
                 type="button"
-                onClick={() => switchTab('add')}
-                aria-label={t('new_entry')}
+                onClick={() => switchTab('billing')}
+                aria-label={t('billing')}
                 className={`w-12 h-12 rounded-2xl flex items-center justify-center shadow-lg transition-transform active:scale-95 ${
-                  tab === 'add'
+                  tab === 'billing'
                     ? 'bg-[#c8ff4d] text-[#0a0c0a] ring-4 ring-[#a8e328]/20'
                     : 'bg-[#c8ff4d] text-[#0a0c0a]'
                 }`}
               >
-                <Plus className="w-6 h-6 stroke-[2.5]" />
+                <FileText className="w-5 h-5 stroke-[2.2]" />
               </button>
             </div>
 

@@ -1,7 +1,7 @@
 import React, { createContext, useContext, useEffect, useMemo, useState } from 'react';
 import { Globe } from 'lucide-react';
 
-export type Lang = 'en' | 'ml' | 'ar';
+export type Lang = 'en' | 'ml' | 'ar' | 'hi' | 'ur';
 
 const LANG_KEY = 'dorar_lang';
 
@@ -9,6 +9,8 @@ export const LANG_OPTIONS: { id: Lang; label: string; short: string; dir: 'ltr' 
   { id: 'en', label: 'English', short: 'EN', dir: 'ltr' },
   { id: 'ml', label: 'മലയാളം', short: 'മല', dir: 'ltr' },
   { id: 'ar', label: 'العربية', short: 'ع', dir: 'rtl' },
+  { id: 'hi', label: 'हिन्दी', short: 'हि', dir: 'ltr' },
+  { id: 'ur', label: 'اردو', short: 'ار', dir: 'rtl' },
 ];
 
 const EN = {
@@ -289,6 +291,20 @@ const EN = {
   staff_gmail_placeholder: 'Staff Gmail (e.g. staff@gmail.com)',
   display_name_placeholder: 'Display Name (optional)',
   entries_count: 'entries',
+  my_expenses: 'My Expenses',
+  selected_day: 'Selected Day',
+  this_month: 'This Month',
+  day_total: 'Day Total',
+  month_total: 'Month Total',
+  no_expenses_month: 'No expenses logged for',
+  billing: 'Billing',
+  billing_subtitle: 'Create Tax Invoices with VAT, PO/DN refs & split payment — synced to stock.',
+  invoices: 'Invoices',
+  new_invoice: 'New Invoice',
+  live_locations: 'Live Locations',
+  live_locations_desc: 'Real-time salesman GPS pins & delivery check-ins.',
+  live_map: 'Live Map',
+  deliveries: 'Deliveries',
 };
 
 export type TranslationKey = keyof typeof EN;
@@ -571,6 +587,20 @@ const ML: Record<TranslationKey, string> = {
   staff_gmail_placeholder: 'സ്റ്റാഫ് Gmail (ഉദാ: staff@gmail.com)',
   display_name_placeholder: 'പേര് (ഐച്ഛികം)',
   entries_count: 'എൻട്രികൾ',
+  my_expenses: 'എന്റെ ചെലവുകൾ',
+  selected_day: 'തിരഞ്ഞെടുത്ത ദിവസം',
+  this_month: 'ഈ മാസം',
+  day_total: 'ദിവസത്തെ ആകെ',
+  month_total: 'മാസത്തെ ആകെ',
+  no_expenses_month: 'ഈ മാസം ചെലവുകൾ ഇല്ല:',
+  billing: 'ബില്ലിംഗ്',
+  billing_subtitle: 'VAT, PO/DN റഫറൻസ്, Cash/Bank/Credit സ്പ്ലിറ്റ് സഹിതം ടാക്സ് ഇൻവോയ്സ്.',
+  invoices: 'ഇൻവോയ്സുകൾ',
+  new_invoice: 'പുതിയ ബിൽ',
+  live_locations: 'ലൈവ് ലൊക്കേഷൻ',
+  live_locations_desc: 'സെയിൽസ്മാന്റെ GPS ലൊക്കേഷനും ഡെലിവറി വിവരങ്ങളും.',
+  live_map: 'മാപ്പ്',
+  deliveries: 'ഡെലിവറികൾ',
 };
 
 const AR: Record<TranslationKey, string> = {
@@ -851,12 +881,616 @@ const AR: Record<TranslationKey, string> = {
   staff_gmail_placeholder: 'بريد الموظف (مثل staff@gmail.com)',
   display_name_placeholder: 'الاسم الظاهر (اختياري)',
   entries_count: 'إدخالات',
+  my_expenses: 'مصاريفـي',
+  selected_day: 'اليوم المحدد',
+  this_month: 'هذا الشهر',
+  day_total: 'إجمالي اليوم',
+  month_total: 'إجمالي الشهر',
+  no_expenses_month: 'لا توجد مصاريف في',
+  billing: 'الفواتير',
+  billing_subtitle: 'إنشاء فواتير ضريبية مع الضريبة والمراجع والدفع المقسم.',
+  invoices: 'السجل',
+  new_invoice: 'فاتورة جديدة',
+  live_locations: 'المواقع المباشرة',
+  live_locations_desc: 'مواقع المندوبين عبر GPS وتأكيدات التسليم.',
+  live_map: 'الخريطة',
+  deliveries: 'التوصيلات',
+};
+
+const HI: Record<TranslationKey, string> = {
+  // Navigation & Roles
+  my_sales: 'मेरी सेल',
+  new_sale: 'नई सेल',
+  edit_sale: 'सेल बदलें',
+  new_return: 'नया रिटर्न',
+  new_entry: 'नई एंट्री',
+  add_entry: 'एंट्री जोड़ें',
+  stock: 'स्टॉक',
+  account: 'अकाउंट',
+  tools_staff: 'टूल्स व स्टाफ',
+  dashboard: 'डैशबोर्ड',
+  warehouse: 'गोदाम',
+  shop: 'दुकान',
+  all: 'सभी',
+  today: 'आज',
+  wh: 'गोदाम',
+  sign_out: 'साइन आउट',
+  switch_dark: 'डार्क मोड',
+  switch_light: 'लाइट मोड',
+  language: 'भाषा',
+  appearance: 'थीम',
+  auto: 'ऑटो',
+  light: 'लाइट',
+  dark: 'डार्क',
+  account_settings: 'अकाउंट व सेटिंग्स',
+  tools_permissions: 'टूल्स, परमिशन व बैकअप',
+  salesman_mode: 'सेल्समैन मोड',
+  main_admin: 'मेन एडमिन',
+  shop_staff: 'दुकान स्टाफ',
+  wh_staff: 'गोदाम स्टाफ',
+
+  // Common Actions
+  add: 'जोड़ें',
+  edit: 'बदलें',
+  save: 'सेव',
+  save_sale: 'सेल सेव करें',
+  update_sale: 'सेल अपडेट करें',
+  update_entry: 'एंट्री अपडेट करें',
+  save_expense: 'खर्च सेव करें',
+  saving: 'सेव हो रहा है...',
+  share: 'शेयर',
+  close: 'बंद करें',
+  cancel: 'रद्द करें',
+  delete: 'हटाएं',
+  clear: 'साफ़ करें',
+
+  // Salesman Dashboard (My Sales)
+  daily_sales_route: 'दैनिक सेल व रूट',
+  wh_and_shop: 'गोदाम व दुकान',
+  shop_only: 'सिर्फ़ दुकान',
+  wh_only: 'सिर्फ़ गोदाम',
+  total_qty_sold_today: 'आज की कुल बिक्री',
+  returns_brought_back: 'वापस आए रिटर्न',
+  cash_paid: 'नकद',
+  transfer: 'ट्रांसफर',
+  pending: 'बकाया',
+  paid: 'जमा',
+  expenses: 'खर्च',
+  sales: 'सेल',
+  returns: 'रिटर्न',
+  add_expense: 'खर्च जोड़ें',
+  expense: 'खर्च',
+  search_client: 'ग्राहक का नाम खोजें...',
+  no_sales_today: 'कोई सेल नहीं:',
+  no_returns_today: 'कोई रिटर्न नहीं:',
+  no_expenses_today: 'कोई खर्च नहीं:',
+  no_matching_bills: 'कोई मिलता बिल नहीं मिला।',
+  show_all_bills: 'सभी बिल दिखाएं',
+  amount_sar: 'रकम (SAR)',
+  note_optional: 'नोट (वैकल्पिक, जैसे पेट्रोल पंप)',
+  admin_only: 'सिर्फ़ एडमिन',
+  admin_only_after_save: 'सेव के बाद सिर्फ़ एडमिन',
+  qty: 'मात्रा',
+  tray: 'ट्रे',
+  carton: 'कार्टन',
+  items: 'आइटम',
+  item: 'आइटम',
+  duplicate_q: 'डुप्लीकेट?',
+
+  // New Sale / Add Entry
+  entry_date: 'तारीख़',
+  sales_rep: 'सेल्स प्रतिनिधि',
+  sales_person: 'सेल्स पर्सन',
+  client_name: 'ग्राहक का नाम',
+  brand: 'ब्रांड',
+  size: 'साइज़',
+  payment_status: 'पेमेंट स्थिति',
+  bill_price_total: 'बिल कीमत / कुल (SAR)',
+  custom_total: 'कस्टम कुल (SAR)',
+  return_unit: 'रिटर्न यूनिट',
+  quick_add_return: 'जल्दी रिटर्न जोड़ें',
+  edit_return: 'रिटर्न बदलें',
+  save_return: 'रिटर्न सेव करें',
+  update_return: 'रिटर्न अपडेट करें',
+  sale_short: 'सेल',
+  ret_short: 'रिटर्न',
+  loose_short: 'लूज़',
+  broken_short: 'खराब',
+
+  // Stock View
+  total_available_stock: 'कुल उपलब्ध स्टॉक',
+  shop_available_stock: 'दुकान का स्टॉक',
+  wh_available_stock: 'गोदाम का स्टॉक',
+  live_qty: 'लाइव मात्रा',
+  brands: 'ब्रांड',
+  low_stock: 'कम स्टॉक',
+  short: 'कम',
+  today_price: 'भाव',
+  search_brand_size: 'ब्रांड या साइज़ खोजें...',
+  cards: 'कार्ड',
+  table: 'टेबल',
+  all_brands: 'सभी ब्रांड',
+  no_stock_match: 'कोई आइटम नहीं मिला।',
+  reset_filters: 'फ़िल्टर रीसेट करें',
+  total_both: 'कुल (दोनों)',
+
+  // Login & Access Pending
+  field_app_subtitle: 'फील्ड ऐप · दम्माम संचालन',
+  login_hero_title: 'हर कार्टन, हर सेल, लाइव ट्रैक।',
+  login_hero_desc: 'गोदाम, दुकान और खातों को जोड़ने वाला तेज़ मोबाइल रजिस्टर ताकि ऑनलाइन या ऑफलाइन स्टॉक सही रहे।',
+  role_scoped_access: 'रोल के अनुसार एक्सेस',
+  works_offline: 'ऑफलाइन काम करता है',
+  live_ledgers_5: '5 लाइव खाते',
+  dorar_wh_shop: 'दोरार गोदाम व दुकान',
+  sign_in_workspace: 'वर्कस्पेस में साइन इन करें',
+  choose_google_account: 'अपना Google अकाउंट चुनें',
+  admin_short: 'एडमिन',
+  full_access: 'पूरा एक्सेस',
+  shop_tab: 'दुकान टैब',
+  wh_tab: 'गोदाम टैब',
+  signing_in: 'साइन इन हो रहा है...',
+  continue_google: 'Google के साथ जारी रखें',
+  open_new_tab_signin: 'साइन इन के लिए नए टैब में खोलें',
+  access_not_granted: 'अभी एक्सेस नहीं मिला है',
+  signed_in_as: 'साइन इन अकाउंट',
+  access_pending_desc: 'मेन एडमिन से Staff Permissions में अपना ईमेल जुड़वाएं, फिर Refresh Access दबाएं।',
+  checking: 'जांच हो रही है...',
+  refresh_access: 'एक्सेस रिफ्रेश करें',
+  switch_account: 'अकाउंट बदलें',
+
+  // Admin & Staff Navigation
+  home: 'होम',
+  ledgers: 'खाते',
+  profile: 'प्रोफ़ाइल',
+  more: 'और',
+  inventory: 'इन्वेंटरी',
+  accounts_ops: 'अकाउंट व काम',
+  system: 'सिस्टम',
+  stock_and_total: 'स्टॉक व कुल',
+  accounts_hub: 'अकाउंट्स हब',
+  salesmen_daily: 'सेल्समैन डेली',
+  collection: 'कलेक्शन',
+  pending_reports: 'बकाया व रिपोर्ट',
+  client_balance: 'ग्राहक बकाया',
+  emp_advances: 'स्टाफ एडवांस',
+  ghadheer_ledger: 'ग़दीर खाता',
+  ghadheer: 'ग़दीर',
+  packing_loading: 'पैकिंग व लोडिंग',
+  shop_stock: 'दुकान स्टॉक',
+  wh_stock: 'गोदाम स्टॉक',
+  total_stock: 'कुल स्टॉक',
+  shop_entry_mode: 'दुकान एंट्री मोड',
+  wh_entry_mode: 'गोदाम एंट्री मोड',
+  wh_shop_ledgers: 'गोदाम, दुकान व खाते',
+  dismiss: 'बंद करें',
+  init_cloud_title: 'क्लाउड गोदाम व दुकान शुरू करें',
+  init_cloud_desc: 'शुरुआती 37 प्रोडक्ट और खाता Firebase में लोड करें ताकि सभी डिवाइस व स्टाफ सिंक रहें।',
+  sync_device_data: 'डिवाइस डेटा क्लाउड में सिंक करें',
+  load_original_sheet: 'मूल शीट लोड करें',
+  syncing: 'सिंक हो रहा है...',
+  loading: 'लोड हो रहा है...',
+  review_merge: 'देखें व मर्ज करें',
+
+  // Returns & Bill Cards
+  return_type: 'रिटर्न प्रकार',
+  price_optional: 'कीमत (वैकल्पिक)',
+  type_or_tap_client: 'ग्राहक नाम लिखें या चुनें',
+  no_items_loaded: 'अभी कोई आइटम लोड नहीं है।',
+  other: 'अन्य',
+  bal: 'बकाया',
+  note: 'नोट',
+  client_label: 'ग्राहक',
+  cash_label: 'नकद',
+
+  // Accounts Hub
+  admin_only_5_registers: 'सिर्फ़ एडमिन · 5 लाइव रजिस्टर',
+  accounts_hub_desc: 'हर रजिस्टर अलग स्क्रीन और क्लाउड कलेक्शन में चलता है, दुकान व गोदाम स्टाफ से पूरी तरह अलग।',
+  daily_collection: 'दैनिक कलेक्शन',
+  all_ledgers: 'सभी खाते',
+  sheets_count: 'शीट',
+  salesmen_daily_desc: 'हर सेल्समैन की सेल, मात्रा, नकद, खर्च व हैंडओवर।',
+  field_team: 'फील्ड टीम',
+  pending_reports_desc: 'सभी बकाया बिल, सेल्समैन कुल व मासिक रिपोर्ट।',
+  follow_ups: 'फॉलो-अप',
+  client_balance_desc: 'ग्राहक बकाया, जगह व भुगतान स्थिति।',
+  receivables: 'लेने हैं',
+  emp_advances_title: 'कर्मचारी एडवांस',
+  emp_advances_desc: 'स्टाफ वेतन एडवांस, वापसी व ट्रांसफर जानकारी।',
+  staff_payroll: 'स्टाफ वेतन',
+  total_expenses: 'कुल खर्च',
+  total_expenses_desc: 'गाड़ी, लोडिंग, डीज़ल, पैकिंग व अन्य खर्च।',
+  spend_log: 'खर्च लॉग',
+  ghadheer_payments: 'ग़दीर भुगतान',
+  ghadheer_desc: 'सप्लायर बिल, रिटर्न, ड्राइवर व बैंक ट्रांसफर।',
+  supplier: 'सप्लायर',
+  packing_desc: 'दैनिक पैकिंग व मुन्ना लोडिंग गिनती।',
+  operations: 'संचालन',
+
+  // Admin Tools & Staff Permissions (MoreView)
+  admin_tools_subtitle: 'सेल्समैन, दुकान व गोदाम स्टाफ परमिशन, Excel एक्सपोर्ट, क्लाउड बैकअप व नाम',
+  shop_staff_subtitle: 'दुकान स्टाफ अकाउंट, ऐप इंस्टॉल व थीम',
+  wh_staff_subtitle: 'गोदाम स्टाफ अकाउंट, ऐप इंस्टॉल व थीम',
+  staff_permissions: 'स्टाफ परमिशन',
+  staff_permissions_desc: 'सेल्समैन को अपना लॉगिन मिलता है। दुकान/गोदाम स्टाफ अपना स्टॉक देखते हैं व एंट्री जोड़ते हैं।',
+  assign: 'दें',
+  grant: 'अनुमति दें',
+  revoke: 'हटाएं',
+  photo: 'फ़ोटो',
+  upload_photo: 'फ़ोटो अपलोड करें',
+  change_photo: 'फ़ोटो बदलें',
+  delete_photo: 'फ़ोटो हटाएं',
+  fitting: 'सेट हो रहा है...',
+  auto_fits_circle: 'गोल फ्रेम में ऑटो फिट',
+  stock_page_access: 'इस सेल्समैन के लिए स्टॉक पेज एक्सेस',
+  can_view_live_qty: 'लाइव मात्रा व कीमत देख सकते हैं',
+  stock_tab_hidden: 'स्टॉक टैब छिपा है',
+  show_stock: 'स्टॉक दिखाएं',
+  hide_stock: 'स्टॉक छिपाएं',
+  stock_on: 'स्टॉक चालू',
+  stock_off: 'स्टॉक बंद',
+  default_sheet_label: 'डिफ़ॉल्ट शीट (गोदाम / दुकान बदल सकते हैं)',
+  linked_rep_label: 'जुड़ा हुआ सेल्स प्रतिनिधि नाम *',
+  select_sales_rep: 'सेल्स प्रतिनिधि चुनें...',
+  type_new_rep: '+ नया नाम लिखें...',
+  list_label: 'सूची',
+  export_csv_title: 'Excel में एक्सपोर्ट (CSV)',
+  export_csv_desc: 'शीट चुनें या कुल स्टॉक डाउनलोड करें।',
+  entries: 'एंट्रियां',
+  backup_restore: 'बैकअप व रीस्टोर',
+  save_backup_json: 'बैकअप सेव (.json)',
+  restore_backup: 'बैकअप रीस्टोर',
+  load_older_history: 'पुराना रिकॉर्ड लोड करें (तारीख़)',
+  load_older_history_desc: 'लाइव सिंक आखिरी 500 रिकॉर्ड रखता है। पुराने महीनों के लिए यहाँ से लोड करें।',
+  from_date: 'इस तारीख़ से',
+  to_date: 'इस तारीख़ तक',
+  load_history_range: 'रिकॉर्ड लोड करें',
+  clear_loaded: 'लोड किया साफ़ करें',
+  sales_rep_names: 'सेल्समैन के नाम',
+  sales_rep_names_desc: 'गोदाम या दुकान के लिए त्वरित नाम सूची।',
+  reset_register_data: 'रजिस्टर डेटा रीसेट करें',
+  reset_register_desc: 'मूल गोदाम शीट पर वापस जाएं और जोड़े गए रिकॉर्ड साफ़ करें।',
+  reset_original_btn: 'मूल शीट डेटा पर रीसेट करें',
+  primary_owner: 'मुख्य मालिक · मेन एडमिन',
+  role_salesman_opt: 'सेल्समैन (अपना पेज)',
+  role_shop_opt: 'सिर्फ़ दुकान',
+  role_wh_opt: 'सिर्फ़ गोदाम',
+  role_admin_opt: 'मेन एडमिन',
+
+  // Admin Day & Ledger Views
+  back: 'वापस',
+  day_register: 'दैनिक रजिस्टर',
+  daily_activity: 'दैनिक गतिविधि',
+  all_ledgers_btn: 'सभी खाते',
+  stock_in: 'स्टॉक इन',
+  add_bill: 'बिल जोड़ें',
+  search: 'खोजें',
+  filter: 'फ़िल्टर',
+  total: 'कुल',
+  balance: 'बकाया',
+  status: 'स्थिति',
+  records: 'रिकॉर्ड',
+  no_records: 'कोई रिकॉर्ड नहीं मिला।',
+  packing_empty: 'दैनिक पैकिंग शीट खाली है',
+  munna_empty: 'मुन्ना लोडिंग शीट खाली है',
+  staff_gmail_placeholder: 'स्टाफ Gmail (जैसे staff@gmail.com)',
+  display_name_placeholder: 'नाम (वैकल्पिक)',
+  entries_count: 'एंट्रियां',
+  my_expenses: 'मेरे खर्च',
+  selected_day: 'चुना हुआ दिन',
+  this_month: 'इस महीने',
+  day_total: 'आज का कुल',
+  month_total: 'महीने का कुल',
+  no_expenses_month: 'इस महीने कोई खर्च नहीं:',
+  billing: 'बिलिंग',
+  billing_subtitle: 'VAT, PO/DN और Cash/Bank/Credit पेमेंट के साथ टैक्स इनवॉइस बनाएं।',
+  invoices: 'इनवॉइस',
+  new_invoice: 'नया बिल',
+  live_locations: 'लाइव लोकेशन',
+  live_locations_desc: 'सेल्समैन की GPS लोकेशन और डिलीवरी चेक-इन।',
+  live_map: 'मैप',
+  deliveries: 'डिलीवरी',
+};
+
+const UR: Record<TranslationKey, string> = {
+  // Navigation & Roles
+  my_sales: 'میری سیل',
+  new_sale: 'نئی سیل',
+  edit_sale: 'سیل ترمیم',
+  new_return: 'نئی واپسی',
+  new_entry: 'نئی انٹری',
+  add_entry: 'انٹری شامل کریں',
+  stock: 'اسٹاک',
+  account: 'اکاؤنٹ',
+  tools_staff: 'ٹولز اور اسٹاف',
+  dashboard: 'ڈیش بورڈ',
+  warehouse: 'گودام',
+  shop: 'دکان',
+  all: 'سب',
+  today: 'آج',
+  wh: 'گودام',
+  sign_out: 'سائن آؤٹ',
+  switch_dark: 'ڈارک موڈ',
+  switch_light: 'لائٹ موڈ',
+  language: 'زبان',
+  appearance: 'تھیم',
+  auto: 'آٹو',
+  light: 'لائٹ',
+  dark: 'ڈارک',
+  account_settings: 'اکاؤنٹ اور سیٹنگز',
+  tools_permissions: 'ٹولز، اجازتیں اور بیک اپ',
+  salesman_mode: 'سیلزمین موڈ',
+  main_admin: 'مین ایڈمن',
+  shop_staff: 'دکان اسٹاف',
+  wh_staff: 'گودام اسٹاف',
+
+  // Common Actions
+  add: 'شامل کریں',
+  edit: 'ترمیم',
+  save: 'محفوظ کریں',
+  save_sale: 'سیل محفوظ کریں',
+  update_sale: 'سیل اپڈیٹ کریں',
+  update_entry: 'انٹری اپڈیٹ کریں',
+  save_expense: 'خرچ محفوظ کریں',
+  saving: 'محفوظ ہو رہا ہے...',
+  share: 'شیئر',
+  close: 'بند کریں',
+  cancel: 'منسوخ',
+  delete: 'حذف کریں',
+  clear: 'صاف کریں',
+
+  // Salesman Dashboard (My Sales)
+  daily_sales_route: 'روزانہ سیل اور روٹ',
+  wh_and_shop: 'گودام اور دکان',
+  shop_only: 'صرف دکان',
+  wh_only: 'صرف گودام',
+  total_qty_sold_today: 'آج کی کل فروخت',
+  returns_brought_back: 'واپس آئے ریٹرن',
+  cash_paid: 'نقد',
+  transfer: 'ٹرانسفر',
+  pending: 'باقی',
+  paid: 'ادا شدہ',
+  expenses: 'اخراجات',
+  sales: 'سیل',
+  returns: 'واپسی',
+  add_expense: 'خرچ شامل کریں',
+  expense: 'خرچ',
+  search_client: 'گاہک کا نام تلاش کریں...',
+  no_sales_today: 'کوئی سیل نہیں:',
+  no_returns_today: 'کوئی واپسی نہیں:',
+  no_expenses_today: 'کوئی خرچ نہیں:',
+  no_matching_bills: 'کوئی مطابق بل نہیں ملا۔',
+  show_all_bills: 'تمام بل دکھائیں',
+  amount_sar: 'رقم (SAR)',
+  note_optional: 'نوٹ (اختیاری، مثلاً پیٹرول پمپ)',
+  admin_only: 'صرف ایڈمن',
+  admin_only_after_save: 'محفوظ کے بعد صرف ایڈمن',
+  qty: 'تعداد',
+  tray: 'ٹرے',
+  carton: 'کارٹن',
+  items: 'آئٹمز',
+  item: 'آئٹم',
+  duplicate_q: 'ڈپلیکیٹ؟',
+
+  // New Sale / Add Entry
+  entry_date: 'تاریخ',
+  sales_rep: 'سیلز نمائندہ',
+  sales_person: 'سیلز پرسن',
+  client_name: 'گاہک کا نام',
+  brand: 'برانڈ',
+  size: 'سائز',
+  payment_status: 'ادائیگی کی حالت',
+  bill_price_total: 'بل قیمت / کل (SAR)',
+  custom_total: 'مخصوص کل (SAR)',
+  return_unit: 'واپسی یونٹ',
+  quick_add_return: 'فوری واپسی شامل کریں',
+  edit_return: 'واپسی ترمیم',
+  save_return: 'واپسی محفوظ کریں',
+  update_return: 'واپسی اپڈیٹ کریں',
+  sale_short: 'سیل',
+  ret_short: 'واپسی',
+  loose_short: 'کھلا',
+  broken_short: 'خراب',
+
+  // Stock View
+  total_available_stock: 'کل دستیاب اسٹاک',
+  shop_available_stock: 'دکان کا اسٹاک',
+  wh_available_stock: 'گودام کا اسٹاک',
+  live_qty: 'موجودہ تعداد',
+  brands: 'برانڈز',
+  low_stock: 'کم اسٹاک',
+  short: 'کمی',
+  today_price: 'قیمت',
+  search_brand_size: 'برانڈ یا سائز تلاش کریں...',
+  cards: 'کارڈز',
+  table: 'ٹیبل',
+  all_brands: 'تمام برانڈز',
+  no_stock_match: 'کوئی آئٹم نہیں ملا۔',
+  reset_filters: 'فلٹر صاف کریں',
+  total_both: 'کل (دونوں)',
+
+  // Login & Access Pending
+  field_app_subtitle: 'فیلڈ ایپ · دمام آپریشنز',
+  login_hero_title: 'ہر کارٹن، ہر سیل، لائیو ٹریک۔',
+  login_hero_desc: 'گودام، دکان اور اکاؤنٹس کو جوڑنے والا تیز موبائل رجسٹر تاکہ آن لائن یا آف لائن اسٹاک درست رہے۔',
+  role_scoped_access: 'رول کے مطابق رسائی',
+  works_offline: 'آف لائن بھی چلتا ہے',
+  live_ledgers_5: '5 لائیو کھاتے',
+  dorar_wh_shop: 'درر گودام اور دکان',
+  sign_in_workspace: 'ورک اسپیس میں سائن ان کریں',
+  choose_google_account: 'اپنا Google اکاؤنٹ منتخب کریں',
+  admin_short: 'ایڈمن',
+  full_access: 'مکمل رسائی',
+  shop_tab: 'دکان ٹیب',
+  wh_tab: 'گودام ٹیب',
+  signing_in: 'سائن ان ہو رہا ہے...',
+  continue_google: 'Google کے ساتھ جاری رکھیں',
+  open_new_tab_signin: 'سائن ان کے لیے نئے ٹیب میں کھولیں',
+  access_not_granted: 'ابھی رسائی نہیں ملی',
+  signed_in_as: 'سائن ان اکاؤنٹ',
+  access_pending_desc: 'مین ایڈمن سے Staff Permissions میں اپنا ای میل شامل کروائیں، پھر Refresh Access دبائیں۔',
+  checking: 'چیک ہو رہا ہے...',
+  refresh_access: 'رسائی تازہ کریں',
+  switch_account: 'اکاؤنٹ تبدیل کریں',
+
+  // Admin & Staff Navigation
+  home: 'ہوم',
+  ledgers: 'کھاتے',
+  profile: 'پروفائل',
+  more: 'مزید',
+  inventory: 'انوینٹری',
+  accounts_ops: 'اکاؤنٹس اور کام',
+  system: 'سسٹم',
+  stock_and_total: 'اسٹاک اور کل',
+  accounts_hub: 'اکاؤنٹس ہب',
+  salesmen_daily: 'سیلزمین ڈیلی',
+  collection: 'وصولی',
+  pending_reports: 'باقی اور رپورٹس',
+  client_balance: 'گاہک بقایا',
+  emp_advances: 'اسٹاف ایڈوانس',
+  ghadheer_ledger: 'غدیر کھاتہ',
+  ghadheer: 'غدیر',
+  packing_loading: 'پیکنگ اور لوڈنگ',
+  shop_stock: 'دکان اسٹاک',
+  wh_stock: 'گودام اسٹاک',
+  total_stock: 'کل اسٹاک',
+  shop_entry_mode: 'دکان انٹری موڈ',
+  wh_entry_mode: 'گودام انٹری موڈ',
+  wh_shop_ledgers: 'گودام، دکان اور کھاتے',
+  dismiss: 'بند کریں',
+  init_cloud_title: 'کلاؤڈ گودام اور دکان شروع کریں',
+  init_cloud_desc: 'ابتدائی 37 پروڈکٹس اور کھاتہ Firebase میں لوڈ کریں تاکہ تمام ڈیوائسز اور اسٹاف سنک رہیں۔',
+  sync_device_data: 'ڈیوائس ڈیٹا کلاؤڈ میں سنک کریں',
+  load_original_sheet: 'اصل شیٹ لوڈ کریں',
+  syncing: 'سنک ہو رہا ہے...',
+  loading: 'لوڈ ہو رہا ہے...',
+  review_merge: 'جائزہ اور ضم کریں',
+
+  // Returns & Bill Cards
+  return_type: 'واپسی کی قسم',
+  price_optional: 'قیمت (اختیاری)',
+  type_or_tap_client: 'گاہک کا نام لکھیں یا منتخب کریں',
+  no_items_loaded: 'ابھی کوئی آئٹم لوڈ نہیں ہے۔',
+  other: 'دیگر',
+  bal: 'باقی',
+  note: 'نوٹ',
+  client_label: 'گاہک',
+  cash_label: 'نقد',
+
+  // Accounts Hub
+  admin_only_5_registers: 'صرف ایڈمن · 5 لائیو رجسٹر',
+  accounts_hub_desc: 'ہر رجسٹر الگ اسکرین اور کلاؤڈ کلیکشن میں چلتا ہے، دکان اور گودام اسٹاف سے بالکل الگ۔',
+  daily_collection: 'روزانہ وصولی',
+  all_ledgers: 'تمام کھاتے',
+  sheets_count: 'شیٹس',
+  salesmen_daily_desc: 'ہر سیلزمین کی سیل، تعداد، نقد، اخراجات اور ہینڈ اوور۔',
+  field_team: 'فیلڈ ٹیم',
+  pending_reports_desc: 'تمام باقی بل، سیلزمین کل اور ماہانہ رپورٹ۔',
+  follow_ups: 'فالو اپ',
+  client_balance_desc: 'گاہک بقایا، مقام اور ادائیگی کی حالت۔',
+  receivables: 'وصول طلب',
+  emp_advances_title: 'ملازمین ایڈوانس',
+  emp_advances_desc: 'اسٹاف تنخواہ ایڈوانس، ادائیگی اور ٹرانسفر تفصیل۔',
+  staff_payroll: 'اسٹاف تنخواہ',
+  total_expenses: 'کل اخراجات',
+  total_expenses_desc: 'گاڑی، لوڈنگ، ڈیزل، پیکنگ اور دیگر اخراجات۔',
+  spend_log: 'اخراجات ریکارڈ',
+  ghadheer_payments: 'غدیر ادائیگیاں',
+  ghadheer_desc: 'سپلائر بل، واپسی، ڈرائیور اور بینک ٹرانسفر۔',
+  supplier: 'سپلائر',
+  packing_desc: 'روزانہ پیکنگ اور منا لوڈنگ گنتی۔',
+  operations: 'آپریشنز',
+
+  // Admin Tools & Staff Permissions (MoreView)
+  admin_tools_subtitle: 'سیلزمین، دکان اور گودام اسٹاف کی اجازتیں، Excel ایکسپورٹ، کلاؤڈ بیک اپ اور نام',
+  shop_staff_subtitle: 'دکان اسٹاف اکاؤنٹ، ایپ انسٹال اور تھیم',
+  wh_staff_subtitle: 'گودام اسٹاف اکاؤنٹ، ایپ انسٹال اور تھیم',
+  staff_permissions: 'اسٹاف کی اجازتیں',
+  staff_permissions_desc: 'سیلزمین کو اپنا لاگ ان ملتا ہے۔ دکان/گودام اسٹاف اپنا اسٹاک دیکھتے ہیں اور انٹری شامل کرتے ہیں۔',
+  assign: 'مقرر کریں',
+  grant: 'اجازت دیں',
+  revoke: 'ہٹائیں',
+  photo: 'تصویر',
+  upload_photo: 'تصویر اپ لوڈ کریں',
+  change_photo: 'تصویر بدلیں',
+  delete_photo: 'تصویر حذف کریں',
+  fitting: 'سیٹ ہو رہا ہے...',
+  auto_fits_circle: 'گول فریم میں آٹو فٹ',
+  stock_page_access: 'اس سیلزمین کے لیے اسٹاک پیج رسائی',
+  can_view_live_qty: 'لائیو تعداد اور قیمت دیکھ سکتے ہیں',
+  stock_tab_hidden: 'اسٹاک ٹیب چھپا ہوا ہے',
+  show_stock: 'اسٹاک دکھائیں',
+  hide_stock: 'اسٹاک چھپائیں',
+  stock_on: 'اسٹاک آن',
+  stock_off: 'اسٹاک آف',
+  default_sheet_label: 'ڈیفالٹ شیٹ (گودام / دکان بدل سکتے ہیں)',
+  linked_rep_label: 'منسلک سیلز نمائندہ نام *',
+  select_sales_rep: 'سیلز نمائندہ منتخب کریں...',
+  type_new_rep: '+ نیا نام لکھیں...',
+  list_label: 'فہرست',
+  export_csv_title: 'Excel ایکسپورٹ (CSV)',
+  export_csv_desc: 'شیٹ منتخب کریں یا کل اسٹاک ڈاؤن لوڈ کریں۔',
+  entries: 'انٹریاں',
+  backup_restore: 'بیک اپ اور بحالی',
+  save_backup_json: 'بیک اپ محفوظ (.json)',
+  restore_backup: 'بیک اپ بحال کریں',
+  load_older_history: 'پرانا ریکارڈ لوڈ کریں (تاریخ)',
+  load_older_history_desc: 'لائیو سنک آخری 500 ریکارڈ رکھتا ہے۔ پرانے مہینوں کے لیے یہاں سے لوڈ کریں۔',
+  from_date: 'اس تاریخ سے',
+  to_date: 'اس تاریخ تک',
+  load_history_range: 'ریکارڈ لوڈ کریں',
+  clear_loaded: 'لوڈ شدہ صاف کریں',
+  sales_rep_names: 'سیلزمین کے نام',
+  sales_rep_names_desc: 'گودام یا دکان کے لیے فوری نام فہرست۔',
+  reset_register_data: 'رجسٹر ڈیٹا ری سیٹ کریں',
+  reset_register_desc: 'اصل گودام شیٹ پر واپس جائیں اور شامل کردہ ریکارڈ صاف کریں۔',
+  reset_original_btn: 'اصل شیٹ ڈیٹا پر ری سیٹ کریں',
+  primary_owner: 'اصل مالک · مین ایڈمن',
+  role_salesman_opt: 'سیلزمین (اپنا صفحہ)',
+  role_shop_opt: 'صرف دکان',
+  role_wh_opt: 'صرف گودام',
+  role_admin_opt: 'مین ایڈمن',
+
+  // Admin Day & Ledger Views
+  back: 'واپس',
+  day_register: 'روزانہ رجسٹر',
+  daily_activity: 'روزانہ سرگرمی',
+  all_ledgers_btn: 'تمام کھاتے',
+  stock_in: 'اسٹاک ان',
+  add_bill: 'بل شامل کریں',
+  search: 'تلاش',
+  filter: 'فلٹر',
+  total: 'کل',
+  balance: 'باقی',
+  status: 'حالت',
+  records: 'ریکارڈز',
+  no_records: 'کوئی ریکارڈ نہیں ملا۔',
+  packing_empty: 'روزانہ پیکنگ شیٹ خالی ہے',
+  munna_empty: 'منا لوڈنگ شیٹ خالی ہے',
+  staff_gmail_placeholder: 'اسٹاف Gmail (مثلاً staff@gmail.com)',
+  display_name_placeholder: 'نام (اختیاری)',
+  entries_count: 'انٹریاں',
+  my_expenses: 'میرے اخراجات',
+  selected_day: 'منتخب دن',
+  this_month: 'اس مہینے',
+  day_total: 'آج کا کل',
+  month_total: 'مہینے کا کل',
+  no_expenses_month: 'اس مہینے کوئی خرچ نہیں:',
+  billing: 'بلنگ',
+  billing_subtitle: 'VAT، PO/DN اور Cash/Bank/Credit ادائیگی کے ساتھ ٹیکس انوائس بنائیں۔',
+  invoices: 'انوائسز',
+  new_invoice: 'نیا بل',
+  live_locations: 'لائیو لوکیشن',
+  live_locations_desc: 'سیلز مین کی GPS لوکیشن اور ڈیلیوری چیک اِن۔',
+  live_map: 'میپ',
+  deliveries: 'ڈیلیوریز',
 };
 
 const TRANSLATIONS: Record<Lang, Record<TranslationKey, string>> = {
   en: EN,
   ml: ML,
   ar: AR,
+  hi: HI,
+  ur: UR,
 };
 
 interface I18nContextValue {
@@ -876,7 +1510,7 @@ const I18nContext = createContext<I18nContextValue>({
 function readStoredLang(): Lang {
   try {
     const raw = localStorage.getItem(LANG_KEY);
-    if (raw === 'en' || raw === 'ml' || raw === 'ar') return raw;
+    if (raw === 'en' || raw === 'ml' || raw === 'ar' || raw === 'hi' || raw === 'ur') return raw;
   } catch {
     // Ignore storage errors in private frames
   }
@@ -892,8 +1526,9 @@ export const LanguageProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     } catch {
       // Ignore storage errors
     }
+    const isRTL = lang === 'ar' || lang === 'ur';
     document.documentElement.lang = lang;
-    document.documentElement.dir = lang === 'ar' ? 'rtl' : 'ltr';
+    document.documentElement.dir = isRTL ? 'rtl' : 'ltr';
   }, [lang]);
 
   const value = useMemo<I18nContextValue>(
@@ -901,7 +1536,7 @@ export const LanguageProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       lang,
       setLang: setLangState,
       t: (key) => TRANSLATIONS[lang]?.[key] ?? EN[key],
-      isRTL: lang === 'ar',
+      isRTL: lang === 'ar' || lang === 'ur',
     }),
     [lang]
   );
@@ -921,20 +1556,31 @@ export const LanguageSwitcher: React.FC<LanguageSwitcherProps> = ({ variant = 'c
   const { lang, setLang, t } = useI18n();
 
   if (variant === 'compact') {
-    const nextIdx = (LANG_OPTIONS.findIndex((o) => o.id === lang) + 1) % LANG_OPTIONS.length;
     const current = LANG_OPTIONS.find((o) => o.id === lang) || LANG_OPTIONS[0];
-    const next = LANG_OPTIONS[nextIdx];
     return (
-      <button
-        type="button"
-        onClick={() => setLang(next.id)}
-        aria-label={`${t('language')}: ${current.label}. Switch to ${next.label}`}
+      <div
+        className="relative inline-flex items-center justify-center gap-1 min-h-[40px] px-2.5 rounded-xl bg-[#eef4f1] dark:bg-[#1c2420] border border-[#cfddd6] dark:border-[#314139] text-[11px] font-bold text-[#0e7562] dark:text-[#c8ff4d] hover:bg-[#e2ece7] dark:hover:bg-[#26322c] transition-colors shrink-0 focus-within:ring-2 focus-within:ring-[#c8ff4d]/40"
         title={`${t('language')}: ${current.label}`}
-        className="min-h-[40px] px-2.5 rounded-xl bg-[#eef4f1] dark:bg-[#1c2420] border border-[#cfddd6] dark:border-[#314139] text-[11px] font-bold text-[#0e7562] dark:text-[#c8ff4d] flex items-center gap-1 hover:bg-[#e2ece7] dark:hover:bg-[#26322c] transition-colors shrink-0"
       >
-        <Globe className="w-3.5 h-3.5 shrink-0" />
-        <span>{current.short}</span>
-      </button>
+        <Globe className="w-3.5 h-3.5 shrink-0 pointer-events-none" />
+        <span className="pointer-events-none leading-none">{current.short}</span>
+        <select
+          value={lang}
+          onChange={(e) => setLang(e.target.value as Lang)}
+          aria-label={`${t('language')}: ${current.label}`}
+          className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
+        >
+          {LANG_OPTIONS.map((opt) => (
+            <option
+              key={opt.id}
+              value={opt.id}
+              className="bg-white dark:bg-[#141A17] text-[#141A17] dark:text-white"
+            >
+              {opt.label}
+            </option>
+          ))}
+        </select>
+      </div>
     );
   }
 
@@ -945,7 +1591,7 @@ export const LanguageSwitcher: React.FC<LanguageSwitcherProps> = ({ variant = 'c
           <Globe className="w-3 h-3" />
           <span>{t('language')}</span>
         </div>
-        <div className="grid grid-cols-3 gap-1 p-1 rounded-xl bg-[#e2ece7] dark:bg-[#1c2420]">
+        <div className="grid grid-cols-5 gap-1 p-1 rounded-xl bg-[#e2ece7] dark:bg-[#1c2420]">
           {LANG_OPTIONS.map((opt) => {
             const active = lang === opt.id;
             return (
@@ -953,7 +1599,9 @@ export const LanguageSwitcher: React.FC<LanguageSwitcherProps> = ({ variant = 'c
                 key={opt.id}
                 type="button"
                 onClick={() => setLang(opt.id)}
-                className={`min-h-[32px] px-1 rounded-lg text-[11px] font-bold transition-all ${
+                title={opt.label}
+                aria-label={opt.label}
+                className={`min-h-[32px] px-0.5 rounded-lg text-[10px] font-bold transition-all ${
                   active
                     ? 'bg-white dark:bg-[#0a0c0a] text-[#0e7562] dark:text-[#c8ff4d] shadow-xs'
                     : 'text-slate-600 dark:text-slate-400 hover:text-[#141A17] dark:hover:text-white'
@@ -974,7 +1622,7 @@ export const LanguageSwitcher: React.FC<LanguageSwitcherProps> = ({ variant = 'c
         <Globe className="w-4 h-4 text-[#0e7562] dark:text-[#c8ff4d]" />
         <span>{t('language')}</span>
       </h2>
-      <div className="grid grid-cols-3 gap-1.5 bg-[#e2ece7] dark:bg-[#1c2420] p-1 rounded-xl">
+      <div className="flex flex-wrap gap-1.5 bg-[#e2ece7] dark:bg-[#1c2420] p-1 rounded-xl">
         {LANG_OPTIONS.map((opt) => {
           const active = lang === opt.id;
           return (
@@ -982,7 +1630,7 @@ export const LanguageSwitcher: React.FC<LanguageSwitcherProps> = ({ variant = 'c
               key={opt.id}
               type="button"
               onClick={() => setLang(opt.id)}
-              className={`min-h-[42px] px-2 py-2 rounded-lg text-xs font-bold transition-all ${
+              className={`flex-1 min-w-[84px] min-h-[42px] px-2.5 py-2 rounded-lg text-xs font-bold transition-all ${
                 active
                   ? 'bg-white dark:bg-[#0a0c0a] text-[#0e7562] dark:text-[#c8ff4d] shadow-xs'
                   : 'text-slate-600 dark:text-slate-400 hover:text-[#141A17] dark:hover:text-slate-200'

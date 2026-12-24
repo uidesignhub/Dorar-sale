@@ -2,6 +2,7 @@ export type EntryType = 'sale' | 'in' | 'ret' | 'loose' | 'broken' | 'xfer';
 
 export type TabId =
   | 'day'
+  | 'billing'
   | 'add'
   | 'stock'
   | 'collect'
@@ -13,6 +14,14 @@ export type TabId =
   | 'packing'
   | 'reports'
   | 'salesmen'
+  | 'live_locations'
+  | 'field_review'
+  | 'deliveries'
+  | 'my_expenses'
+  | 'sm_customers'
+  | 'sm_collections'
+  | 'sm_reports'
+  | 'sm_utilities'
   | 'more';
 
 export type SheetId = 'warehouse' | 'shop';
@@ -23,6 +32,17 @@ export type ThemeMode = 'system' | 'light' | 'dark';
 
 export type UserRole = 'admin' | 'shop_staff' | 'warehouse_staff' | 'salesman';
 
+export type SalesmanPageKey =
+  | 'canViewSales'
+  | 'canViewDeliveries'
+  | 'canAddSale'
+  | 'canViewStock'
+  | 'canViewExpenses'
+  | 'canViewCustomers'
+  | 'canViewCollections'
+  | 'canViewReports'
+  | 'canViewUtilities';
+
 export interface StaffMember {
   email: string;
   role: UserRole;
@@ -31,8 +51,16 @@ export interface StaffMember {
   repName?: string;
   /** Assigned sheet ('warehouse' | 'shop') for salesman accounts */
   assignedSheet?: SheetId;
-  /** Admin-controlled flag: whether salesman can view Stock page (defaults to true) */
+  /** Admin-controlled flags: which pages a salesman can access (all default to true) */
+  canViewSales?: boolean;
+  canViewDeliveries?: boolean;
+  canAddSale?: boolean;
   canViewStock?: boolean;
+  canViewExpenses?: boolean;
+  canViewCustomers?: boolean;
+  canViewCollections?: boolean;
+  canViewReports?: boolean;
+  canViewUtilities?: boolean;
 }
 
 export interface StaffProfile {
@@ -40,7 +68,15 @@ export interface StaffProfile {
   name: string;
   repName: string;
   assignedSheet: SheetId;
+  canViewSales?: boolean;
+  canViewDeliveries?: boolean;
+  canAddSale?: boolean;
   canViewStock?: boolean;
+  canViewExpenses?: boolean;
+  canViewCustomers?: boolean;
+  canViewCollections?: boolean;
+  canViewReports?: boolean;
+  canViewUtilities?: boolean;
 }
 
 export type ReturnUnit = 'tray' | 'carton';
@@ -69,6 +105,7 @@ export interface SalesmanExpenseItem {
   category: SalesmanExpenseCategory;
   note: string;
   amt: number;
+  receiptData?: string;
   createdAtMs?: number;
 }
 
@@ -85,6 +122,8 @@ export interface Product {
   p?: number;
   /** Optional archive flag to hide discontinued items without breaking entry indices */
   hidden?: boolean;
+  /** Optional active scheme / offer label (e.g. "Buy 10 Get 1") */
+  scheme?: string;
 }
 
 export interface Entry {
@@ -176,4 +215,215 @@ export interface EntryDraft {
   payNote: string;
   /** When editing an existing entry, stores its index in that sheet's E */
   editIndex: number | null;
+}
+
+export interface BillingLineItem {
+  productIdx: number;
+  name: string;
+  barcode?: string;
+  unit?: string;
+  unitFactor?: number;
+  qty: number;
+  rate: number;
+  amount: number;
+}
+
+export interface BillingCustomer {
+  id?: string;
+  name: string;
+  phone: string;
+  vatNo: string;
+  address: string;
+  area?: string;
+  beatDay?: string;
+  beatOrder?: number;
+  creditLimit?: number;
+  lat?: number;
+  lng?: number;
+  assignedRep?: string;
+  createdAtMs?: number;
+}
+
+export interface BillingInvoice {
+  id?: string;
+  invoiceNo: string;
+  d: string;
+  company: string;
+  sheet: SheetId;
+  customer: string;
+  customerPhone?: string;
+  customerVatNo?: string;
+  rep: string;
+  reference?: string;
+  bankDetails?: string;
+  ourRefNo?: string;
+  poRefNo?: string;
+  poDate?: string;
+  deliveryNoteNo?: string;
+  deliveryNoteDate?: string;
+  items: BillingLineItem[];
+  totalAmount: number;
+  offer: number;
+  discountIncVat: number;
+  vatPercent: number;
+  vatAmount: number;
+  netAmount: number;
+  roundOff: number;
+  payable: number;
+  cashAmt: number;
+  bankAmt: number;
+  creditAmt: number;
+  tenderedCash: number;
+  changeAmt: number;
+  notes?: string;
+  entryId: string;
+  createdAtMs?: number;
+}
+
+export type DeliveryStatus = 'assigned' | 'en_route' | 'completed';
+
+export interface DeliveryAssignment {
+  id?: string;
+  invoiceId: string;
+  invoiceNo: string;
+  d: string;
+  sheet: SheetId;
+  customer: string;
+  customerPhone?: string;
+  rep: string;
+  assignedEmail: string;
+  totalQty: number;
+  payable: number;
+  itemsSummary: string;
+  status: DeliveryStatus;
+  gpsEnabled?: boolean;
+  assignedAtMs?: number;
+  startedAtMs?: number;
+  completedAtMs?: number;
+  completionNote?: string;
+  completedLat?: number;
+  completedLng?: number;
+  paidAmt?: number;
+  transferAmt?: number;
+  pendingAmt?: number;
+  invoiceProofData?: string;
+  /** Server timestamp (ms) when settlement/completion was first saved (starts 10-min edit lock) */
+  settlementSavedAtMs?: number;
+}
+
+export type NotificationType =
+  | 'invoice_assigned'
+  | 'invoice_reassigned'
+  | 'delivery_started'
+  | 'delivery_completed'
+  | 'location_updated';
+
+export interface AppNotification {
+  id?: string;
+  targetRole: 'admin' | 'salesman';
+  targetEmail: string;
+  title: string;
+  message: string;
+  type: NotificationType;
+  refId: string;
+  read: boolean;
+  createdAtMs?: number;
+}
+
+export interface SalesmanLocation {
+  id?: string;
+  email: string;
+  rep: string;
+  name: string;
+  lat: number;
+  lng: number;
+  accuracy: number;
+  note: string;
+  status: 'active' | 'en_route' | 'delivery_complete';
+  updatedAtMs?: number;
+}
+
+export type ReceiptPaymentMode = 'cash' | 'upi' | 'cheque' | 'transfer';
+
+export interface SalesmanReceipt {
+  id?: string;
+  receiptNo: string;
+  d: string;
+  rep: string;
+  email: string;
+  sheet: SheetId;
+  customer: string;
+  mode: ReceiptPaymentMode;
+  amt: number;
+  refNo: string;
+  chequeDate?: string;
+  note: string;
+  createdAtMs?: number;
+}
+
+export type VisitOutcome =
+  | 'order_taken'
+  | 'payment_only'
+  | 'shop_closed'
+  | 'sufficient_stock'
+  | 'owner_unavailable'
+  | 'price_issue'
+  | 'other';
+
+export interface SalesmanVisit {
+  id?: string;
+  d: string;
+  rep: string;
+  email: string;
+  customer: string;
+  outcome: VisitOutcome;
+  note: string;
+  lat?: number;
+  lng?: number;
+  createdAtMs?: number;
+}
+
+export interface SalesmanAttendance {
+  id?: string;
+  d: string;
+  rep: string;
+  email: string;
+  checkInAtMs: number;
+  checkInLat?: number;
+  checkInLng?: number;
+  checkInSelfie?: string;
+  checkOutAtMs?: number;
+  checkOutLat?: number;
+  checkOutLng?: number;
+  note: string;
+  createdAtMs?: number;
+}
+
+export interface SalesmanTarget {
+  id?: string;
+  email: string;
+  rep: string;
+  month: string; // YYYY-MM
+  targetAmt: number;
+  incentivePct: number;
+  updatedAtMs?: number;
+}
+
+export interface SalesmanDayClose {
+  id?: string;
+  d: string;
+  rep: string;
+  email: string;
+  totalBilled: number;
+  totalReturns: number;
+  cashCollected: number;
+  digitalCollected: number;
+  chequeCollected: number;
+  totalExpenses: number;
+  expectedCash: number;
+  physicalCash: number;
+  physicalCheque: number;
+  variance: number;
+  note: string;
+  closedAtMs: number;
 }

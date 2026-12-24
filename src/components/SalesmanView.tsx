@@ -1,20 +1,22 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
-  Check,
-  ChevronLeft,
-  ChevronRight,
+  BarChart3,
   Clock,
   Landmark,
   Lock,
   Package,
   Pencil,
   Plus,
+  Printer,
   Receipt,
   RotateCcw,
+  Route,
   Search,
   Share2,
-  Trash2,
+  Store,
+  Target,
+  Truck,
   Wallet,
   X,
 } from 'lucide-react';
@@ -27,21 +29,29 @@ import {
   getProductGroups,
   productName,
   sumQty,
-  todayISO,
 } from '../data/seed';
 import { findDayDuplicateGroups } from '../lib/duplicateMerge';
 import { useI18n } from '../lib/i18n';
 import { shareTextSummary } from '../lib/shareSummary';
-import { SALESMAN_EXPENSE_CATEGORIES } from '../lib/validation';
+import {
+  formatEscPosReceipt,
+  getConnectedPrinterName,
+  loadPrinterSettings,
+  openPrintableReceiptWindow,
+  sendEscPosText,
+} from '../lib/thermalPrinter';
 import {
   Entry,
   Product,
   ReturnUnit,
-  SalesmanExpenseCategory,
+  SalesmanAttendance,
   SalesmanExpenseItem,
+  SalesmanTarget,
   SheetId,
+  TabId,
   WarehouseState,
 } from '../types/warehouse';
+import { DatePickerBar } from './DatePickerBar';
 import { ProfileAvatar } from './ProfileAvatar';
 
 interface SalesmanViewProps {
@@ -54,12 +64,28 @@ interface SalesmanViewProps {
   date: string;
   onDateChange: (d: string) => void;
   expenses: SalesmanExpenseItem[];
+  pendingDeliveriesCount?: number;
+  todayCollectionsTotal?: number;
+  monthlyTarget?: SalesmanTarget | null;
+  todayAttendance?: SalesmanAttendance | null;
+  allowedPages?: {
+    deliveries: boolean;
+    customers: boolean;
+    collections: boolean;
+    reports: boolean;
+    utilities: boolean;
+    expenses?: boolean;
+  };
+  onNavigate?: (
+    tab: TabId,
+    utilTab?: 'attendance' | 'sync',
+    delivTab?: 'deliveries' | 'beat'
+  ) => void;
   onAddNewEntry: (preferredSheet?: SheetId) => void;
   onSaveSale?: (sheet: SheetId, entry: Entry, editEntryId?: string) => Promise<void>;
   onSaveReturn: (sheet: SheetId, entry: Entry, editEntryId?: string) => Promise<void>;
   onEditEntry: (sheet: SheetId, index: number) => void;
-  onAddExpense: (item: Omit<SalesmanExpenseItem, 'id' | 'createdAtMs'>) => Promise<void>;
-  onDeleteExpense: (expenseId: string) => Promise<void>;
+  onOpenExpenses: () => void;
   onToast: (msg: string) => void;
 }
 
@@ -71,12 +97,6 @@ interface CombinedBill {
   total: number;
   qty: number;
   isDuplicate: boolean;
-}
-
-function shiftISO(iso: string, days: number): string {
-  const dt = new Date(`${iso}T12:00:00`);
-  dt.setDate(dt.getDate() + days);
-  return dt.toISOString().slice(0, 10);
 }
 
 function billItemsText(entry: Entry, products: Product[]): string {
@@ -102,24 +122,23 @@ export const SalesmanView: React.FC<SalesmanViewProps> = ({
   date,
   onDateChange,
   expenses,
+  pendingDeliveriesCount = 0,
+  todayCollectionsTotal = 0,
+  monthlyTarget = null,
+  todayAttendance = null,
+  allowedPages,
+  onNavigate,
   onAddNewEntry,
   onSaveReturn,
   onEditEntry,
-  onAddExpense,
-  onDeleteExpense,
+  onOpenExpenses,
   onToast,
 }) => {
   const { t } = useI18n();
-  const [sourceFilter, setSourceFilter] = useState<'all' | SheetId>('all');
+  const sourceFilter: 'all' | SheetId = 'all';
   const [billFilter, setBillFilter] = useState<'all' | 'cash' | 'transfer' | 'pending'>('all');
   const [billSearch, setBillSearch] = useState('');
   const [showReturnForm, setShowReturnForm] = useState(false);
-  const [showExpenseModal, setShowExpenseModal] = useState(false);
-  const [expCategory, setExpCategory] = useState<SalesmanExpenseCategory>('Vehicle Work');
-  const [expSheet, setExpSheet] = useState<SheetId>(defaultSheet);
-  const [expAmt, setExpAmt] = useState('');
-  const [expNote, setExpNote] = useState('');
-  const [savingExp, setSavingExp] = useState(false);
 
   // Simple inline Return form state
   const [retSheet, setRetSheet] = useState<SheetId>(defaultSheet);
@@ -131,6 +150,8 @@ export const SalesmanView: React.FC<SalesmanViewProps> = ({
   const [retUnit, setRetUnit] = useState<ReturnUnit>('tray');
   const [retQty, setRetQty] = useState('');
   const [retPrice, setRetPrice] = useState('');
+  const [retReason, setRetReason] = useState<'Damaged' | 'Expired' | 'Shortage' | 'Other' | ''>('');
+  const [retResolution, setRetResolution] = useState<'Credit Note' | 'Replacement' | ''>('');
   const [retEditId, setRetEditId] = useState<string | null>(null);
   const [savingRet, setSavingRet] = useState(false);
 
@@ -303,6 +324,23 @@ export const SalesmanView: React.FC<SalesmanViewProps> = ({
     };
   }, [visibleBills, dayExpenses]);
 
+  const monthKey = date.slice(0, 7);
+  const monthlyAchieved = useMemo(() => {
+    let sum = 0;
+    const addSheet = (sheetData: { P: Product[]; E: Entry[] }) => {
+      for (const e of sheetData.E) {
+        if (e.t !== 'sale' || e.d.slice(0, 7) !== monthKey) continue;
+        sum += Number(e.amt) > 0 ? Number(e.amt) : calcEntryTotal(sheetData.P, e.q);
+      }
+    };
+    addSheet(state);
+    addSheet(state.shop);
+    return Math.round(sum * 100) / 100;
+  }, [state, monthKey]);
+
+  const targetAmt = Number(monthlyTarget?.targetAmt) || 0;
+  const targetPct = targetAmt > 0 ? Math.min(100, Math.round((monthlyAchieved / targetAmt) * 100)) : 0;
+
   const handleShareDayReport = () => {
     const scopeLabel =
       sourceFilter === 'all'
@@ -384,6 +422,40 @@ export const SalesmanView: React.FC<SalesmanViewProps> = ({
     void shareTextSummary('Bill Details', text, onToast);
   };
 
+  const handlePrintBill = async (bill: CombinedBill) => {
+    const { entry, products, sheet, total } = bill;
+    const settings = loadPrinterSettings();
+    const lines = Object.entries(entry.q)
+      .filter(([, q]) => Number(q) > 0)
+      .map(([k, q]) => ({ left: `${productName(products, k)}`, right: `x${q}` }));
+    const receiptText = formatEscPosReceipt({
+      title: settings.headerTitle,
+      subtitle: `${sheet === 'shop' ? 'Shop' : 'Warehouse'} · ${entry.d}`,
+      paperWidth: settings.paperWidth,
+      lines: [
+        { left: 'Client', right: entry.cl || 'Walk-in' },
+        { left: 'Rep', right: entry.rep || repName },
+        { left: 'Type', right: ENTRY_LABEL[entry.t] },
+        ...lines,
+        ...(entry.t === 'sale'
+          ? [{ left: 'TOTAL', right: fmtSAR(total) }]
+          : []),
+      ],
+      footer: entry.t === 'sale' ? `Payment: ${entry.payStatus || 'pending'}` : 'Thank you!',
+    });
+    const connected = getConnectedPrinterName();
+    if (connected) {
+      try {
+        await sendEscPosText(receiptText);
+        onToast(`Printed on ${connected}`);
+        return;
+      } catch (err) {
+        onToast(err instanceof Error ? err.message : 'Bluetooth print failed');
+      }
+    }
+    openPrintableReceiptWindow(`Bill ${entry.d}`, receiptText);
+  };
+
   const activeRetSheet: SheetId =
     retEditId ? retSheet : sourceFilter === 'all' ? retSheet : sourceFilter;
   const retSheetData = activeRetSheet === 'shop' ? state.shop : state;
@@ -417,6 +489,8 @@ export const SalesmanView: React.FC<SalesmanViewProps> = ({
     setRetClient('');
     setRetQty('');
     setRetPrice('');
+    setRetReason('');
+    setRetResolution('');
     setRetEditId(null);
     setShowReturnForm(false);
   };
@@ -443,11 +517,17 @@ export const SalesmanView: React.FC<SalesmanViewProps> = ({
     }
     setSavingRet(true);
     try {
+      // Keep non-sale payNote strictly empty to match Firestore rules; append tag to cl safely
+      const metaTag = [retReason, retResolution].filter(Boolean).join(' · ');
+      const baseClient = retClient.trim();
+      const combinedClient = metaTag
+        ? `${baseClient ? `${baseClient} ` : ''}[${metaTag}]`.slice(0, 160)
+        : baseClient;
       const nextEntry: Entry = {
         t: 'ret',
         d: retDate || date,
         rep: repName.trim(),
-        cl: retClient.trim(),
+        cl: combinedClient,
         q: { [retEffectiveProductIdx]: qtyNum },
         retUnit,
         amt: Number.isFinite(priceNum) && priceNum > 0 ? Math.round(priceNum * 100) / 100 : 0,
@@ -469,36 +549,6 @@ export const SalesmanView: React.FC<SalesmanViewProps> = ({
     const cur = Number(retQty) || 0;
     const next = Math.max(0, Math.round((cur + delta) * 100) / 100);
     setRetQty(next > 0 ? String(next) : '');
-  };
-
-  const handleExpenseSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const num = Number(expAmt);
-    if (!Number.isFinite(num) || num <= 0) {
-      onToast('Enter a valid expense amount');
-      return;
-    }
-    if (!repName.trim()) {
-      onToast('Ask Admin to assign your Rep Name first');
-      return;
-    }
-    setSavingExp(true);
-    try {
-      await onAddExpense({
-        d: date,
-        rep: repName.trim(),
-        email: userEmail,
-        sheet: sourceFilter === 'all' ? expSheet : sourceFilter,
-        category: expCategory,
-        note: expNote.trim(),
-        amt: Math.round(num * 100) / 100,
-      });
-      setExpAmt('');
-      setExpNote('');
-      setShowExpenseModal(false);
-    } finally {
-      setSavingExp(false);
-    }
   };
 
   const scrollToSection = (id: string) => {
@@ -650,11 +700,21 @@ export const SalesmanView: React.FC<SalesmanViewProps> = ({
             </button>
             <button
               type="button"
+              onClick={() => void handlePrintBill(bill)}
+              aria-label="Print receipt"
+              title="Print receipt"
+              className="min-h-[34px] min-w-[34px] rounded-lg bg-[#eef4f1] dark:bg-[#1c2420] border border-[#cfddd6] dark:border-[#314139] text-slate-700 dark:text-slate-200 flex items-center justify-center hover:border-[#c8ff4d]/60 transition-colors"
+            >
+              <Printer className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
               onClick={() => handleShareBill(bill)}
-              className="min-h-[34px] px-2.5 rounded-lg bg-[#e6fbf5] dark:bg-[#162c22] text-[11px] font-bold text-[#0e7562] dark:text-[#2de2c4] flex items-center gap-1"
+              aria-label={t('share')}
+              title={t('share')}
+              className="min-h-[34px] min-w-[34px] rounded-lg bg-[#e6fbf5] dark:bg-[#162c22] text-[#0e7562] dark:text-[#2de2c4] flex items-center justify-center hover:bg-[#d2f5eb] dark:hover:bg-[#1d3a2c] transition-colors"
             >
               <Share2 className="w-3.5 h-3.5" />
-              <span>{t('share')}</span>
             </button>
           </div>
         </div>
@@ -699,19 +759,12 @@ export const SalesmanView: React.FC<SalesmanViewProps> = ({
         <div className="flex items-center gap-2 shrink-0">
           <button
             type="button"
-            onClick={() => setShowExpenseModal(true)}
-            className="min-h-[42px] px-3 py-2 rounded-xl bg-rose-100 hover:bg-rose-200/80 dark:bg-rose-950/70 dark:hover:bg-rose-900/60 border border-rose-200 dark:border-rose-900/60 text-xs font-bold text-rose-800 dark:text-rose-200 flex items-center gap-1 transition-colors"
-          >
-            <Plus className="w-4 h-4 stroke-[2.5]" />
-            <span>{t('expense')}</span>
-          </button>
-          <button
-            type="button"
             onClick={handleShareDayReport}
-            className="min-h-[42px] px-3.5 py-2 rounded-xl border border-[#cfddd6] dark:border-[#314139] bg-white dark:bg-[#141A17] text-xs font-bold text-[#0e7562] dark:text-[#2de2c4] flex items-center gap-1.5 hover:bg-[#eef4f1] dark:hover:bg-[#1c2420]"
+            aria-label={t('share')}
+            title={t('share')}
+            className="min-h-[42px] min-w-[42px] rounded-xl border border-[#cfddd6] dark:border-[#314139] bg-white dark:bg-[#141A17] text-[#0e7562] dark:text-[#2de2c4] flex items-center justify-center hover:bg-[#eef4f1] dark:hover:bg-[#1c2420] transition-colors"
           >
             <Share2 className="w-4 h-4" />
-            <span>{t('share')}</span>
           </button>
         </div>
       </div>
@@ -742,60 +795,12 @@ export const SalesmanView: React.FC<SalesmanViewProps> = ({
         </div>
       )}
 
-      {/* Date & Source Filter Strip — clean mobile layout */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
-        <div className="bg-white dark:bg-[#141A17] border border-[#cfddd6] dark:border-[#26322c] rounded-2xl p-1 flex items-center gap-1 w-full sm:w-auto">
-          <button
-            type="button"
-            onClick={() => onDateChange(shiftISO(date, -1))}
-            aria-label="Previous day"
-            className="min-h-[38px] min-w-[38px] rounded-xl flex items-center justify-center text-slate-600 dark:text-slate-300 hover:bg-[#eef4f1] dark:hover:bg-[#1c2420] shrink-0"
-          >
-            <ChevronLeft className="w-4 h-4" />
-          </button>
-          <input
-            type="date"
-            value={date}
-            onChange={(e) => e.target.value && onDateChange(e.target.value)}
-            aria-label="Report date"
-            className="flex-1 min-w-0 min-h-[38px] px-2.5 rounded-xl bg-[#eef4f1] dark:bg-[#1c2420] border border-[#cfddd6] dark:border-[#314139] text-center text-sm font-num font-bold text-[#141A17] dark:text-white"
-          />
-          <button
-            type="button"
-            onClick={() => onDateChange(shiftISO(date, 1))}
-            aria-label="Next day"
-            className="min-h-[38px] min-w-[38px] rounded-xl flex items-center justify-center text-slate-600 dark:text-slate-300 hover:bg-[#eef4f1] dark:hover:bg-[#1c2420] shrink-0"
-          >
-            <ChevronRight className="w-4 h-4" />
-          </button>
-          {date !== todayISO() && (
-            <button
-              type="button"
-              onClick={() => onDateChange(todayISO())}
-              className="min-h-[38px] px-2.5 rounded-xl bg-[#e6fbf5] dark:bg-[#162c22] text-xs font-bold text-[#0e7562] dark:text-[#2de2c4] shrink-0"
-            >
-              {t('today')}
-            </button>
-          )}
-        </div>
-
-        <div className="grid grid-cols-3 gap-1 p-1 rounded-2xl bg-[#e2ece7] dark:bg-[#1c2420] w-full sm:w-auto">
-          {(['all', 'warehouse', 'shop'] as const).map((s) => (
-            <button
-              key={s}
-              type="button"
-              onClick={() => setSourceFilter(s)}
-              className={`min-h-[38px] px-3 rounded-xl text-xs font-bold transition-all ${
-                sourceFilter === s
-                  ? 'bg-white dark:bg-[#0a0c0a] text-[#0e7562] dark:text-[#c8ff4d] shadow-xs'
-                  : 'text-slate-600 dark:text-slate-400'
-              }`}
-            >
-              {s === 'all' ? t('all') : s === 'warehouse' ? t('wh') : t('shop')}
-            </button>
-          ))}
-        </div>
-      </div>
+      {/* Redesigned Full-Width Date Picker */}
+      <DatePickerBar
+        date={date}
+        onChange={onDateChange}
+        ariaLabel="Report date"
+      />
 
       {/* Hero Summary Card — Qty Sold Highlighted (Collection is Admin Only) */}
       <section className="relative overflow-hidden bg-gradient-to-b from-[#133126] via-[#1c2420] to-[#0a0c0a] border border-[#2de2c4]/25 text-white rounded-[28px] p-5 space-y-4 shadow-lg shadow-black/25">
@@ -925,7 +930,7 @@ export const SalesmanView: React.FC<SalesmanViewProps> = ({
 
           <button
             type="button"
-            onClick={() => scrollToSection('expenses-section')}
+            onClick={onOpenExpenses}
             className="text-left rounded-2xl p-3 border transition-all flex flex-col justify-between h-full bg-rose-500/10 border-rose-400/20 hover:bg-rose-500/15"
           >
             <div className="text-[11px] text-rose-200 flex items-center gap-1">
@@ -942,7 +947,136 @@ export const SalesmanView: React.FC<SalesmanViewProps> = ({
             </div>
           </button>
         </div>
+
+        {/* Monthly Target Progress + Shift & Pending Visits Strip */}
+        {(targetAmt > 0 || todayCollectionsTotal > 0 || pendingDeliveriesCount > 0 || todayAttendance) && (
+          <div className="relative pt-3 border-t border-white/10 space-y-2.5">
+            {targetAmt > 0 && (
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between text-[11px]">
+                  <span className="flex items-center gap-1.5 font-semibold text-slate-200">
+                    <Target className="w-3.5 h-3.5 text-[#c8ff4d]" />
+                    <span>Monthly Target ({monthKey})</span>
+                  </span>
+                  <span className="font-num font-bold text-[#c8ff4d]">
+                    {fmtSAR(monthlyAchieved)} / {fmtSAR(targetAmt)} ({targetPct}%)
+                  </span>
+                </div>
+                <div className="h-2 rounded-full bg-white/10 overflow-hidden">
+                  <div
+                    className="h-full rounded-full bg-gradient-to-r from-[#2de2c4] to-[#c8ff4d] transition-all"
+                    style={{ width: `${targetPct}%` }}
+                  />
+                </div>
+              </div>
+            )}
+
+            <div className="flex flex-wrap items-center gap-2 text-[11px]">
+              {todayCollectionsTotal > 0 && (
+                <span className="px-2.5 py-1 rounded-xl bg-emerald-500/15 border border-emerald-400/30 text-emerald-200 font-num font-semibold">
+                  Receipts Today: {fmtSAR(todayCollectionsTotal)}
+                </span>
+              )}
+              {pendingDeliveriesCount > 0 && (
+                <span className="px-2.5 py-1 rounded-xl bg-amber-500/15 border border-amber-400/30 text-amber-200 font-semibold">
+                  {pendingDeliveriesCount} Pending {pendingDeliveriesCount === 1 ? 'Delivery' : 'Deliveries'}
+                </span>
+              )}
+              <span
+                className={`px-2.5 py-1 rounded-xl border font-semibold ${
+                  todayAttendance && !todayAttendance.checkOutAtMs
+                    ? 'bg-[#2de2c4]/15 border-[#2de2c4]/30 text-[#2de2c4]'
+                    : todayAttendance?.checkOutAtMs
+                    ? 'bg-white/10 border-white/15 text-slate-300'
+                    : 'bg-white/5 border-white/10 text-slate-300'
+                }`}
+              >
+                {todayAttendance && !todayAttendance.checkOutAtMs
+                  ? 'Shift Active · Checked In'
+                  : todayAttendance?.checkOutAtMs
+                  ? 'Shift Completed'
+                  : 'Not Checked In'}
+              </span>
+            </div>
+          </div>
+        )}
       </section>
+
+      {/* Quick Field Operations Hub (mobile/tablet only — desktop uses sidebar) */}
+      {onNavigate && (
+        <section className="lg:hidden grid grid-cols-3 sm:grid-cols-5 gap-2">
+          {(allowedPages?.deliveries !== false) && (
+            <button
+              type="button"
+              onClick={() => onNavigate('deliveries', undefined, 'beat')}
+              className="rounded-2xl bg-white dark:bg-[#141A17] border border-[#cfddd6] dark:border-[#26322c] hover:border-[#a8e328] p-2.5 flex flex-col items-center justify-center gap-1.5 text-center transition-colors"
+            >
+              <span className="w-8 h-8 rounded-xl bg-amber-100 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 flex items-center justify-center">
+                <Route className="w-4 h-4" />
+              </span>
+              <span className="text-[11px] font-bold text-[#141A17] dark:text-white leading-tight">
+                Beat Plan
+              </span>
+            </button>
+          )}
+          {(allowedPages?.customers !== false) && (
+            <button
+              type="button"
+              onClick={() => onNavigate('sm_customers')}
+              className="rounded-2xl bg-white dark:bg-[#141A17] border border-[#cfddd6] dark:border-[#26322c] hover:border-[#a8e328] p-2.5 flex flex-col items-center justify-center gap-1.5 text-center transition-colors"
+            >
+              <span className="w-8 h-8 rounded-xl bg-sky-100 dark:bg-sky-950/60 text-sky-700 dark:text-sky-300 flex items-center justify-center">
+                <Store className="w-4 h-4" />
+              </span>
+              <span className="text-[11px] font-bold text-[#141A17] dark:text-white leading-tight">
+                Customers
+              </span>
+            </button>
+          )}
+          {(allowedPages?.collections !== false) && (
+            <button
+              type="button"
+              onClick={() => onNavigate('sm_collections')}
+              className="rounded-2xl bg-white dark:bg-[#141A17] border border-[#cfddd6] dark:border-[#26322c] hover:border-[#a8e328] p-2.5 flex flex-col items-center justify-center gap-1.5 text-center transition-colors"
+            >
+              <span className="w-8 h-8 rounded-xl bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 flex items-center justify-center">
+                <Wallet className="w-4 h-4" />
+              </span>
+              <span className="text-[11px] font-bold text-[#141A17] dark:text-white leading-tight">
+                Collections
+              </span>
+            </button>
+          )}
+          {(allowedPages?.reports !== false) && (
+            <button
+              type="button"
+              onClick={() => onNavigate('sm_reports')}
+              className="rounded-2xl bg-white dark:bg-[#141A17] border border-[#cfddd6] dark:border-[#26322c] hover:border-[#a8e328] p-2.5 flex flex-col items-center justify-center gap-1.5 text-center transition-colors"
+            >
+              <span className="w-8 h-8 rounded-xl bg-violet-100 dark:bg-violet-950/60 text-violet-700 dark:text-violet-300 flex items-center justify-center">
+                <BarChart3 className="w-4 h-4" />
+              </span>
+              <span className="text-[11px] font-bold text-[#141A17] dark:text-white leading-tight">
+                Reports / EOD
+              </span>
+            </button>
+          )}
+          {(allowedPages?.utilities !== false) && (
+            <button
+              type="button"
+              onClick={() => onNavigate('sm_utilities', 'attendance')}
+              className="rounded-2xl bg-white dark:bg-[#141A17] border border-[#cfddd6] dark:border-[#26322c] hover:border-[#a8e328] p-2.5 flex flex-col items-center justify-center gap-1.5 text-center transition-colors"
+            >
+              <span className="w-8 h-8 rounded-xl bg-teal-100 dark:bg-teal-950/60 text-teal-700 dark:text-teal-300 flex items-center justify-center">
+                <Clock className="w-4 h-4" />
+              </span>
+              <span className="text-[11px] font-bold text-[#141A17] dark:text-white leading-tight">
+                Attendance / Sync
+              </span>
+            </button>
+          )}
+        </section>
+      )}
 
       {/* Section 1: Sales List */}
       <section id="sales-section" className="scroll-mt-4 space-y-3">
@@ -1133,55 +1267,62 @@ export const SalesmanView: React.FC<SalesmanViewProps> = ({
         </div>
 
         {(showReturnForm || retEditId) && (
-          <form
-            id="quick-return-form"
-            onSubmit={(e) => void handleQuickReturnSubmit(e)}
-            className={`bg-white dark:bg-[#141A17] border rounded-2xl p-4 space-y-3.5 transition-colors ${
-              retEditId
-                ? 'border-violet-500 ring-2 ring-violet-400/30'
-                : 'border-violet-200 dark:border-violet-900/60'
-            }`}
+          <div
+            className="fixed inset-0 z-50 bg-black/60 backdrop-blur-[2px] flex items-end sm:items-center justify-center p-2.5 sm:p-4"
+            role="dialog"
+            aria-modal="true"
+            aria-label={retEditId ? t('edit_return') : t('quick_add_return')}
+            onClick={resetReturnForm}
           >
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <RotateCcw className="w-4 h-4 text-violet-600 dark:text-violet-400" />
-                <span className="text-sm font-bold text-[#141A17] dark:text-white">
-                  {retEditId ? t('edit_return') : t('quick_add_return')}
-                </span>
-              </div>
-              <div className="flex items-center gap-1.5">
-                {!retEditId && sourceFilter === 'all' && (
-                  <div className="grid grid-cols-2 gap-1 p-0.5 rounded-xl bg-[#e2ece7] dark:bg-[#1c2420]">
-                    {(['warehouse', 'shop'] as SheetId[]).map((s) => (
-                      <button
-                        key={s}
-                        type="button"
-                        onClick={() => {
-                          setRetSheet(s);
-                          setRetProductIdx('');
-                        }}
-                        className={`px-2.5 py-1 rounded-lg text-[11px] font-bold ${
-                          activeRetSheet === s
-                            ? 'bg-white dark:bg-[#0a0c0a] text-[#0e7562] dark:text-[#c8ff4d]'
-                            : 'text-slate-500 dark:text-slate-400'
-                        }`}
-                      >
-                        {s === 'shop' ? t('shop') : t('wh')}
-                      </button>
-                    ))}
-                  </div>
-                )}
-                {retEditId && (
+            <form
+              id="quick-return-form"
+              onSubmit={(e) => void handleQuickReturnSubmit(e)}
+              onClick={(e) => e.stopPropagation()}
+              className={`w-full max-w-lg max-h-[90vh] overflow-y-auto bg-white dark:bg-[#141A17] border rounded-3xl p-4 sm:p-5 space-y-3.5 shadow-2xl ${
+                retEditId
+                  ? 'border-violet-500 ring-2 ring-violet-400/30'
+                  : 'border-violet-200 dark:border-violet-900/60'
+              }`}
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <RotateCcw className="w-4 h-4 text-violet-600 dark:text-violet-400" />
+                  <span className="text-sm font-bold text-[#141A17] dark:text-white">
+                    {retEditId ? t('edit_return') : t('quick_add_return')}
+                  </span>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  {!retEditId && sourceFilter === 'all' && (
+                    <div className="grid grid-cols-2 gap-1 p-0.5 rounded-xl bg-[#e2ece7] dark:bg-[#1c2420]">
+                      {(['warehouse', 'shop'] as SheetId[]).map((s) => (
+                        <button
+                          key={s}
+                          type="button"
+                          onClick={() => {
+                            setRetSheet(s);
+                            setRetProductIdx('');
+                          }}
+                          className={`px-2.5 py-1 rounded-lg text-[11px] font-bold ${
+                            activeRetSheet === s
+                              ? 'bg-white dark:bg-[#0a0c0a] text-[#0e7562] dark:text-[#c8ff4d]'
+                              : 'text-slate-500 dark:text-slate-400'
+                          }`}
+                        >
+                          {s === 'shop' ? t('shop') : t('wh')}
+                        </button>
+                      ))}
+                    </div>
+                  )}
                   <button
                     type="button"
                     onClick={resetReturnForm}
-                    className="min-h-[32px] px-2.5 rounded-lg border border-[#cfddd6] dark:border-[#314139] text-[11px] font-bold text-slate-600 dark:text-slate-300"
+                    aria-label={t('close')}
+                    className="min-h-[34px] min-w-[34px] rounded-xl bg-[#eef4f1] dark:bg-[#1c2420] text-slate-600 dark:text-slate-300 flex items-center justify-center"
                   >
-                    {t('cancel')}
+                    <X className="w-4 h-4" />
                   </button>
-                )}
+                </div>
               </div>
-            </div>
 
             {/* 1. Date & Client Name */}
             <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5">
@@ -1390,6 +1531,52 @@ export const SalesmanView: React.FC<SalesmanViewProps> = ({
               </div>
             </div>
 
+            {/* Optional Return Reason & Resolution */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <div>
+                <div className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 mb-1">
+                  Reason (optional)
+                </div>
+                <div className="flex flex-wrap gap-1">
+                  {(['Expired', 'Damaged', 'Shortage', 'Other'] as const).map((r) => (
+                    <button
+                      key={r}
+                      type="button"
+                      onClick={() => setRetReason((prev) => (prev === r ? '' : r))}
+                      className={`min-h-[32px] px-2.5 rounded-lg text-[11px] font-bold border ${
+                        retReason === r
+                          ? 'bg-rose-500 border-rose-500 text-white'
+                          : 'bg-[#eef4f1] dark:bg-[#1c2420] border-[#cfddd6] dark:border-[#314139] text-slate-600 dark:text-slate-300'
+                      }`}
+                    >
+                      {r}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <div>
+                <div className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 mb-1">
+                  Resolution (optional)
+                </div>
+                <div className="flex flex-wrap gap-1">
+                  {(['Credit Note', 'Replacement'] as const).map((res) => (
+                    <button
+                      key={res}
+                      type="button"
+                      onClick={() => setRetResolution((prev) => (prev === res ? '' : res))}
+                      className={`min-h-[32px] px-2.5 rounded-lg text-[11px] font-bold border ${
+                        retResolution === res
+                          ? 'bg-violet-500 border-violet-500 text-white'
+                          : 'bg-[#eef4f1] dark:bg-[#1c2420] border-[#cfddd6] dark:border-[#314139] text-slate-600 dark:text-slate-300'
+                      }`}
+                    >
+                      {res}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-1.5 flex-wrap">
                 {[1, 5, 10, 20].map((n) => (
@@ -1418,7 +1605,8 @@ export const SalesmanView: React.FC<SalesmanViewProps> = ({
                 </span>
               </button>
             </div>
-          </form>
+            </form>
+          </div>
         )}
 
         {returnBills.length === 0 ? (
@@ -1429,202 +1617,6 @@ export const SalesmanView: React.FC<SalesmanViewProps> = ({
           <div className="space-y-2.5">{returnBills.map(renderBillCard)}</div>
         )}
       </section>
-
-      {/* Section 3: Expenses List (with collapsible Add Expense form) */}
-      <section id="expenses-section" className="scroll-mt-4 space-y-3 pt-1">
-        <div className="flex items-center justify-between gap-2 px-1">
-          <div className="flex items-center gap-2 min-w-0">
-            <span className="w-8 h-8 rounded-xl bg-rose-100 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300 flex items-center justify-center shrink-0">
-              <Receipt className="w-4 h-4" />
-            </span>
-            <div className="min-w-0">
-              <div className="flex items-center gap-2">
-                <h2 className="text-base font-bold text-[#141A17] dark:text-white tracking-tight">
-                  {t('expenses')}
-                </h2>
-                <span className="px-2 py-0.5 rounded-full bg-rose-100/80 dark:bg-rose-950/60 text-[11px] font-num font-bold text-rose-700 dark:text-rose-300">
-                  {dayExpenses.length}
-                </span>
-              </div>
-              <div className="text-[11px] font-num font-semibold text-rose-600 dark:text-rose-400">
-                {fmtSAR(metrics.expTotal)}
-              </div>
-            </div>
-          </div>
-
-          <button
-            type="button"
-            onClick={() => setShowExpenseModal(true)}
-            className="min-h-[38px] px-3 rounded-xl text-xs font-bold flex items-center gap-1 shrink-0 transition-colors bg-rose-100 dark:bg-rose-950/70 text-rose-800 dark:text-rose-200 hover:bg-rose-200/80 dark:hover:bg-rose-900/60"
-          >
-            <Plus className="w-3.5 h-3.5 stroke-[2.5]" />
-            <span>{t('add')}</span>
-          </button>
-        </div>
-
-        <div className="bg-white dark:bg-[#141A17] border border-[#cfddd6] dark:border-[#26322c] rounded-2xl divide-y divide-[#e2ece7] dark:divide-[#26322c]">
-          {dayExpenses.length === 0 ? (
-            <div className="px-4 py-5 text-center text-sm text-slate-500 dark:text-slate-400">
-              {t('no_expenses_today')} {date}.
-            </div>
-          ) : (
-            dayExpenses.map((item) => (
-              <div
-                key={item.id || `${item.d}-${item.category}-${item.amt}`}
-                className="px-4 py-3 flex items-center justify-between gap-3"
-              >
-                <div className="min-w-0">
-                  <div className="flex items-center gap-2">
-                    <span
-                      className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${
-                        item.sheet === 'shop'
-                          ? 'bg-sky-100 text-sky-800 dark:bg-sky-950/60 dark:text-sky-300'
-                          : 'bg-[#e6fbf5] text-[#0e7562] dark:bg-[#162c22] dark:text-[#2de2c4]'
-                      }`}
-                    >
-                      {item.sheet === 'shop' ? t('shop') : t('wh')}
-                    </span>
-                    <span className="text-sm font-bold text-[#141A17] dark:text-white">
-                      {item.category}
-                    </span>
-                  </div>
-                  {item.note && (
-                    <div className="text-xs text-slate-500 dark:text-slate-400 truncate mt-0.5">
-                      {item.note}
-                    </div>
-                  )}
-                </div>
-                <div className="flex items-center gap-2 shrink-0">
-                  <span className="text-sm font-num font-bold text-rose-600 dark:text-rose-400">
-                    {fmtSAR(item.amt)}
-                  </span>
-                  {item.id && (
-                    <button
-                      type="button"
-                      onClick={() => void onDeleteExpense(item.id!)}
-                      aria-label={`${t('delete')} ${item.category}`}
-                      className="min-h-[36px] min-w-[36px] rounded-lg border border-red-200 dark:border-red-900/50 text-red-600 dark:text-red-400 flex items-center justify-center hover:bg-red-50 dark:hover:bg-red-950/30"
-                    >
-                      <Trash2 className="w-4 h-4" />
-                    </button>
-                  )}
-                </div>
-              </div>
-            ))
-          )}
-        </div>
-      </section>
-
-      {/* Instant Quick Expense Popup Modal */}
-      {showExpenseModal && (
-        <div
-          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-3 sm:p-4 bg-black/60 backdrop-blur-[2px]"
-          role="dialog"
-          aria-modal="true"
-          aria-label={t('add_expense')}
-          onClick={() => setShowExpenseModal(false)}
-        >
-          <form
-            onSubmit={(e) => void handleExpenseSubmit(e)}
-            onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-md bg-white dark:bg-[#141A17] border border-rose-200 dark:border-rose-900/60 rounded-3xl p-5 space-y-4 shadow-2xl"
-          >
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2.5">
-                <span className="w-9 h-9 rounded-xl bg-rose-100 dark:bg-rose-950/70 text-rose-700 dark:text-rose-300 flex items-center justify-center shrink-0">
-                  <Receipt className="w-4 h-4" />
-                </span>
-                <div>
-                  <h3 className="text-base font-bold text-[#141A17] dark:text-white leading-tight">
-                    {t('add_expense')}
-                  </h3>
-                  <div className="text-[11px] font-num text-slate-500 dark:text-slate-400">
-                    {date}
-                  </div>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => setShowExpenseModal(false)}
-                aria-label={t('close')}
-                className="min-h-[38px] min-w-[38px] rounded-xl bg-[#eef4f1] dark:bg-[#1c2420] text-slate-600 dark:text-slate-300 flex items-center justify-center"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            {sourceFilter === 'all' && (
-              <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-[#e2ece7] dark:bg-[#1c2420]">
-                {(['warehouse', 'shop'] as SheetId[]).map((s) => (
-                  <button
-                    key={s}
-                    type="button"
-                    onClick={() => setExpSheet(s)}
-                    className={`min-h-[36px] px-3 rounded-lg text-xs font-bold transition-colors ${
-                      expSheet === s
-                        ? 'bg-white dark:bg-[#0a0c0a] text-[#0e7562] dark:text-[#c8ff4d] shadow-xs'
-                        : 'text-slate-500 dark:text-slate-400'
-                    }`}
-                  >
-                    {s === 'shop' ? t('shop') : t('warehouse')}
-                  </button>
-                ))}
-              </div>
-            )}
-
-            <div className="flex flex-wrap gap-1.5">
-              {SALESMAN_EXPENSE_CATEGORIES.map((cat) => {
-                const active = expCategory === cat;
-                return (
-                  <button
-                    key={cat}
-                    type="button"
-                    onClick={() => setExpCategory(cat)}
-                    className={`min-h-[38px] px-3 rounded-xl text-xs font-bold border transition-colors ${
-                      active
-                        ? 'bg-[#c8ff4d] border-[#a8e328] text-[#0a0c0a]'
-                        : 'bg-[#eef4f1] dark:bg-[#1c2420] border-[#cfddd6] dark:border-[#314139] text-slate-700 dark:text-slate-300'
-                    }`}
-                  >
-                    {cat}
-                  </button>
-                );
-              })}
-            </div>
-
-            <div className="space-y-2.5">
-              <input
-                type="number"
-                min="0.01"
-                step="0.01"
-                inputMode="decimal"
-                required
-                autoFocus
-                value={expAmt}
-                onChange={(e) => setExpAmt(e.target.value)}
-                placeholder={t('amount_sar')}
-                className="w-full min-h-[48px] px-3.5 rounded-xl bg-[#eef4f1] dark:bg-[#1c2420] border border-[#b4c9bf] dark:border-[#3a4f45] text-base font-num font-bold text-[#141A17] dark:text-white placeholder:font-normal placeholder:text-slate-400"
-              />
-              <input
-                type="text"
-                value={expNote}
-                onChange={(e) => setExpNote(e.target.value)}
-                placeholder={t('note_optional')}
-                className="w-full min-h-[44px] px-3.5 rounded-xl bg-[#eef4f1] dark:bg-[#1c2420] border border-[#cfddd6] dark:border-[#314139] text-sm text-[#141A17] dark:text-white placeholder:text-slate-400"
-              />
-            </div>
-
-            <button
-              type="submit"
-              disabled={savingExp || needsRepSetup}
-              className="w-full min-h-[48px] px-4 rounded-xl bg-[#c8ff4d] hover:bg-[#b6f035] disabled:opacity-60 text-[#0a0c0a] text-sm font-bold flex items-center justify-center gap-1.5"
-            >
-              <Plus className="w-4 h-4 stroke-[2.5]" />
-              <span>{savingExp ? t('saving') : t('save_expense')}</span>
-            </button>
-          </form>
-        </div>
-      )}
     </div>
   );
 };

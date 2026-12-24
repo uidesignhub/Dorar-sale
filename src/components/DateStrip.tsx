@@ -1,6 +1,8 @@
-import React, { useMemo, useRef } from 'react';
-import { Calendar, ChevronLeft, ChevronRight } from 'lucide-react';
-import { formatFullDate, formatShortDate, shiftDateISO, todayISO } from '../data/seed';
+import React, { useMemo, useState } from 'react';
+import { Calendar, ChevronDown, ChevronLeft, ChevronRight } from 'lucide-react';
+import { formatShortDate, shiftDateISO, todayISO } from '../data/seed';
+import { useI18n } from '../lib/i18n';
+import { CalendarModal, formatPickerParts } from './DatePickerBar';
 
 interface DateStripProps {
   date: string;
@@ -9,8 +11,14 @@ interface DateStripProps {
 }
 
 export const DateStrip: React.FC<DateStripProps> = ({ date, onChange, activeDates }) => {
-  const inputRef = useRef<HTMLInputElement>(null);
+  const { t, lang } = useI18n();
+  const [calendarOpen, setCalendarOpen] = useState(false);
   const today = todayISO();
+
+  const parts = useMemo(
+    () => formatPickerParts(date, lang, t('today')),
+    [date, lang, t]
+  );
 
   const stripDates = useMemo(() => {
     return [-3, -2, -1, 0, 1, 2, 3].map((offset) => shiftDateISO(date, offset));
@@ -23,61 +31,67 @@ export const DateStrip: React.FC<DateStripProps> = ({ date, onChange, activeDate
       .slice(0, 4);
   }, [activeDates]);
 
-  const openPicker = () => {
-    if (inputRef.current) {
-      if (typeof inputRef.current.showPicker === 'function') {
-        try {
-          inputRef.current.showPicker();
-          return;
-        } catch {
-          // Fallback to focus/click
-        }
-      }
-      inputRef.current.focus();
-      inputRef.current.click();
-    }
-  };
-
   return (
-    <div className="bg-white dark:bg-[#141A17] border border-[#cfddd6] dark:border-[#26322c] rounded-2xl p-3">
-      <div className="flex items-center justify-between gap-2">
+    <div className="bg-white dark:bg-[#141A17] border border-[#cfddd6] dark:border-[#26322c] rounded-2xl p-2.5 shadow-xs">
+      <div className="flex items-center justify-between gap-1.5">
         <button
           type="button"
           onClick={() => onChange(shiftDateISO(date, -1))}
           aria-label="Previous day"
-          className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl border border-[#cfddd6] dark:border-[#26322c] text-slate-700 dark:text-slate-300 hover:bg-[#eef4f1] dark:hover:bg-[#222c27] active:scale-95 transition-all shrink-0"
+          className="min-h-[42px] min-w-[42px] flex items-center justify-center rounded-xl bg-[#f4f8f6] dark:bg-[#1a221e] text-slate-600 dark:text-slate-300 hover:bg-[#e2ece7] dark:hover:bg-[#222c27] active:scale-95 transition-all shrink-0"
         >
-          <ChevronLeft className="w-5 h-5" />
+          <ChevronLeft className="w-4 h-4 rtl:rotate-180" />
         </button>
 
-        <div className="relative flex-1 flex items-center justify-center">
+        <button
+          type="button"
+          onClick={() => setCalendarOpen(true)}
+          aria-label="Select date"
+          className="flex-1 min-w-0 min-h-[44px] px-2.5 rounded-xl flex items-center justify-center gap-2.5 hover:bg-[#f4f8f6] dark:hover:bg-[#1a221e] active:scale-[0.99] transition-all cursor-pointer"
+        >
+          <span className="w-9 h-9 rounded-xl bg-[#e6fbf5] dark:bg-[#162c22] text-[#0e7562] dark:text-[#c8ff4d] flex items-center justify-center shrink-0 border border-[#8be8d5]/40 dark:border-[#2de2c4]/20">
+            <Calendar className="w-4 h-4" />
+          </span>
+          <span className="min-w-0 text-start">
+            <span className="block text-sm sm:text-base font-num font-bold tracking-tight text-[#141A17] dark:text-white leading-none truncate">
+              {parts.main}
+            </span>
+            {parts.sub && (
+              <span className="block mt-0.5 text-[11px] font-medium text-[#0e7562] dark:text-[#2de2c4] leading-none truncate">
+                {parts.sub}
+              </span>
+            )}
+          </span>
+          <ChevronDown className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+        </button>
+
+        {date !== today && (
           <button
             type="button"
-            onClick={openPicker}
-            className="min-h-[44px] px-3 py-2 rounded-xl flex items-center gap-2 text-sm font-semibold text-[#141A17] dark:text-white hover:bg-[#eef4f1] dark:hover:bg-[#222c27] transition-colors"
+            onClick={() => onChange(today)}
+            className="min-h-[42px] px-3 rounded-xl bg-[#c8ff4d] hover:bg-[#b6f035] active:scale-95 text-[#0a0c0a] text-xs font-bold whitespace-nowrap shrink-0 transition-all"
           >
-            <Calendar className="w-4 h-4 text-[#0e7562] dark:text-[#c8ff4d] shrink-0" />
-            <span className="truncate">{formatFullDate(date)}</span>
+            {formatPickerParts(today, lang).shortDay}
           </button>
-          <input
-            ref={inputRef}
-            type="date"
-            value={date}
-            onChange={(e) => e.target.value && onChange(e.target.value)}
-            aria-label="Select date"
-            className="sr-only"
-          />
-        </div>
+        )}
 
         <button
           type="button"
           onClick={() => onChange(shiftDateISO(date, 1))}
           aria-label="Next day"
-          className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl border border-[#cfddd6] dark:border-[#26322c] text-slate-700 dark:text-slate-300 hover:bg-[#eef4f1] dark:hover:bg-[#222c27] active:scale-95 transition-all shrink-0"
+          className="min-h-[42px] min-w-[42px] flex items-center justify-center rounded-xl bg-[#f4f8f6] dark:bg-[#1a221e] text-slate-600 dark:text-slate-300 hover:bg-[#e2ece7] dark:hover:bg-[#222c27] active:scale-95 transition-all shrink-0"
         >
-          <ChevronRight className="w-5 h-5" />
+          <ChevronRight className="w-4 h-4 rtl:rotate-180" />
         </button>
       </div>
+
+      <CalendarModal
+        open={calendarOpen}
+        value={date}
+        onSelect={onChange}
+        onClose={() => setCalendarOpen(false)}
+        activeDates={activeDates}
+      />
 
       {/* 7-day thumb strip */}
       <div className="mt-2.5 grid grid-cols-7 gap-1">

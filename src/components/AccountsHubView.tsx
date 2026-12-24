@@ -3,6 +3,8 @@ import {
   ArrowRight,
   Boxes,
   ChevronRight,
+  ClipboardCheck,
+  MapPin,
   Receipt,
   TrendingUp,
   Truck,
@@ -20,9 +22,12 @@ interface AccountsHubViewProps {
 interface HubCard {
   id: TabId;
   shortTag: string;
-  titleKey: TranslationKey;
-  subtitleKey: TranslationKey;
-  metaKey: TranslationKey;
+  titleKey?: TranslationKey;
+  titleFallback?: string;
+  subtitleKey?: TranslationKey;
+  subtitleFallback?: string;
+  metaKey?: TranslationKey;
+  metaFallback?: string;
   darkTile: boolean;
   Icon: React.FC<{ className?: string }>;
 }
@@ -36,6 +41,24 @@ const HUB_CARDS: HubCard[] = [
     metaKey: 'field_team',
     darkTile: true,
     Icon: UserCheck,
+  },
+  {
+    id: 'field_review',
+    shortTag: 'FR',
+    titleFallback: 'Field Review',
+    subtitleFallback: 'Attendance selfies, visits, receipts & EOD variance',
+    metaFallback: 'Field team',
+    darkTile: true,
+    Icon: ClipboardCheck,
+  },
+  {
+    id: 'live_locations',
+    shortTag: 'GPS',
+    titleKey: 'live_locations',
+    subtitleKey: 'live_locations_desc',
+    metaKey: 'field_team',
+    darkTile: true,
+    Icon: MapPin,
   },
   {
     id: 'reports',
@@ -125,20 +148,23 @@ export const AccountsHubView: React.FC<AccountsHubViewProps> = ({ onNavigate }) 
           </button>
         </div>
 
-        <div className="grid grid-cols-4 sm:grid-cols-7 gap-1.5 pt-1">
-          {HUB_CARDS.map((card) => (
-            <button
-              key={card.id}
-              type="button"
-              onClick={() => onNavigate(card.id)}
-              className="group text-start space-y-1.5"
-            >
-              <div className="h-1.5 w-full rounded-full bg-gradient-to-r from-[#c8ff4d]/80 to-[#2de2c4]/80 group-hover:from-[#c8ff4d] group-hover:to-[#2de2c4] transition-colors" />
-              <div className="text-[10px] sm:text-xs font-medium text-slate-300 group-hover:text-white truncate transition-colors">
-                {t(card.titleKey).split(' ')[0]}
-              </div>
-            </button>
-          ))}
+        <div className="grid grid-cols-3 sm:grid-cols-9 gap-1.5 pt-1">
+          {HUB_CARDS.map((card) => {
+            const label = card.titleKey ? t(card.titleKey) : card.titleFallback || '';
+            return (
+              <button
+                key={card.id}
+                type="button"
+                onClick={() => onNavigate(card.id)}
+                className="group text-start space-y-1.5"
+              >
+                <div className="h-1.5 w-full rounded-full bg-gradient-to-r from-[#c8ff4d]/80 to-[#2de2c4]/80 group-hover:from-[#c8ff4d] group-hover:to-[#2de2c4] transition-colors" />
+                <div className="text-[10px] sm:text-xs font-medium text-slate-300 group-hover:text-white truncate transition-colors">
+                  {label.split(' ')[0]}
+                </div>
+              </button>
+            );
+          })}
         </div>
       </section>
 
@@ -152,7 +178,7 @@ export const AccountsHubView: React.FC<AccountsHubViewProps> = ({ onNavigate }) 
         </div>
 
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
-          {HUB_CARDS.map(({ id, shortTag, titleKey, subtitleKey, metaKey, darkTile, Icon }) => (
+          {HUB_CARDS.map(({ id, shortTag, titleKey, titleFallback, subtitleKey, subtitleFallback, metaKey, metaFallback, darkTile, Icon }) => (
             <button
               key={id}
               type="button"
@@ -174,13 +200,13 @@ export const AccountsHubView: React.FC<AccountsHubViewProps> = ({ onNavigate }) 
 
               <div className="min-w-0 flex-1">
                 <div className="flex items-center gap-2 text-[11px] text-slate-500 dark:text-slate-400">
-                  <span>{t(metaKey)}</span>
+                  <span>{metaKey ? t(metaKey) : metaFallback || ''}</span>
                 </div>
                 <h3 className="text-base font-bold text-[#141A17] dark:text-white truncate">
-                  {t(titleKey)}
+                  {titleKey ? t(titleKey) : titleFallback || ''}
                 </h3>
                 <p className="text-xs text-slate-500 dark:text-slate-400 truncate mt-0.5">
-                  {t(subtitleKey)}
+                  {subtitleKey ? t(subtitleKey) : subtitleFallback || ''}
                 </p>
               </div>
 

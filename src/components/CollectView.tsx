@@ -394,10 +394,11 @@ export const CollectView: React.FC<CollectViewProps> = ({
               ];
               void shareTextSummary('Daily Collection', lines.join('\n'), onToast);
             }}
-            className="min-h-[38px] px-3 rounded-xl bg-[#c8ff4d] hover:bg-[#b6f035] text-[#0a0c0a] text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap"
+            aria-label="Share daily collection"
+            title="Share"
+            className="min-h-[38px] min-w-[38px] rounded-xl bg-[#c8ff4d] hover:bg-[#b6f035] text-[#0a0c0a] inline-flex items-center justify-center transition-colors shrink-0"
           >
-            <Share2 className="w-3.5 h-3.5" />
-            <span>Share</span>
+            <Share2 className="w-4 h-4" />
           </button>
         </div>
       </div>

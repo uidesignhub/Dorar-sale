@@ -19,9 +19,9 @@ export const SheetSwitcher: React.FC<SheetSwitcherProps> = ({
   const { t } = useI18n();
   const options: { id: ViewScope; label: string; Icon: React.FC<{ className?: string }> }[] = includeCombined
     ? [
+        { id: 'combined', label: combinedLabel === 'Total (Both)' ? t('total_both') : combinedLabel, Icon: Layers },
         { id: 'warehouse', label: t('warehouse'), Icon: Warehouse },
         { id: 'shop', label: t('shop'), Icon: Store },
-        { id: 'combined', label: combinedLabel === 'Total (Both)' ? t('total_both') : combinedLabel, Icon: Layers },
       ]
     : [
         { id: 'warehouse', label: t('warehouse'), Icon: Warehouse },

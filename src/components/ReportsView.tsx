@@ -334,10 +334,11 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
         <button
           type="button"
           onClick={handleShare}
-          className="min-h-[44px] px-3.5 py-2 rounded-xl bg-[#c8ff4d] hover:bg-[#b6f035] text-[#0a0c0a] text-xs sm:text-sm font-bold flex items-center gap-1.5 shrink-0 whitespace-nowrap"
+          aria-label={t('share')}
+          title={t('share')}
+          className="min-h-[44px] min-w-[44px] rounded-xl bg-[#c8ff4d] hover:bg-[#b6f035] text-[#0a0c0a] flex items-center justify-center shrink-0 transition-colors"
         >
           <Share2 className="w-4 h-4" />
-          <span>{t('share')}</span>
         </button>
       </div>
 

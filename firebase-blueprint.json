@@ -33,9 +33,41 @@
           "maxLength": 12,
           "description": "Optional assigned stock sheet for salesman accounts."
         },
+        "canViewSales": {
+          "type": "boolean",
+          "description": "Whether a salesman account can view the My Sales page (defaults to true when omitted)."
+        },
+        "canViewDeliveries": {
+          "type": "boolean",
+          "description": "Whether a salesman account can view the Deliveries page (defaults to true when omitted)."
+        },
+        "canAddSale": {
+          "type": "boolean",
+          "description": "Whether a salesman account can open New Sale and create sale entries (defaults to true when omitted)."
+        },
         "canViewStock": {
           "type": "boolean",
           "description": "Whether a salesman account can view the Stock page (defaults to true when omitted)."
+        },
+        "canViewExpenses": {
+          "type": "boolean",
+          "description": "Whether a salesman account can view the Expenses page (defaults to true when omitted)."
+        },
+        "canViewCustomers": {
+          "type": "boolean",
+          "description": "Whether a salesman account can view Customers / Outlets (defaults to true when omitted)."
+        },
+        "canViewCollections": {
+          "type": "boolean",
+          "description": "Whether a salesman account can view Collections / Receipts (defaults to true when omitted)."
+        },
+        "canViewReports": {
+          "type": "boolean",
+          "description": "Whether a salesman account can view Sales Reports, Ageing, Target & Day Close (defaults to true when omitted)."
+        },
+        "canViewUtilities": {
+          "type": "boolean",
+          "description": "Whether a salesman account can view Attendance, Sync & Printer utilities (defaults to true when omitted)."
         },
         "addedBy": {
           "type": "string",
@@ -415,11 +447,272 @@
         "category": { "type": "string", "enum": ["Vehicle Work", "Food", "Unloading", "Diesel", "Puncher", "Vehicle", "Loading", "Parking", "Other"], "maxLength": 20 },
         "note": { "type": "string", "maxLength": 160 },
         "amt": { "type": "number" },
+        "receiptData": {
+          "type": "string",
+          "minLength": 30,
+          "maxLength": 45000,
+          "pattern": "^data:image/(jpeg|webp|png);base64,[A-Za-z0-9+/=]+$"
+        },
         "createdBy": { "type": "string", "maxLength": 128 },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["d", "rep", "email", "sheet", "category", "note", "amt", "createdBy", "createdAt", "updatedAt"]
+    },
+    "BillingCustomer": {
+      "title": "BillingCustomer",
+      "description": "Customer master record for Billing, Beat Plan, and Salesman outlets.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "phone": { "type": "string", "maxLength": 40 },
+        "vatNo": { "type": "string", "maxLength": 40 },
+        "address": { "type": "string", "maxLength": 200 },
+        "area": { "type": "string", "maxLength": 80 },
+        "beatDay": { "type": "string", "maxLength": 20 },
+        "beatOrder": { "type": "number" },
+        "creditLimit": { "type": "number" },
+        "lat": { "type": "number" },
+        "lng": { "type": "number" },
+        "assignedRep": { "type": "string", "maxLength": 80 },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "phone", "vatNo", "address", "createdBy", "createdAt", "updatedAt"]
+    },
+    "BillingInvoice": {
+      "title": "BillingInvoice",
+      "description": "Admin-only Tax Invoice / Billing record synced atomically with a stock sale entry.",
+      "type": "object",
+      "properties": {
+        "invoiceNo": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "d": { "type": "string", "minLength": 10, "maxLength": 10, "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "company": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "sheet": { "type": "string", "enum": ["warehouse", "shop"], "maxLength": 12 },
+        "customer": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "customerPhone": { "type": "string", "maxLength": 40 },
+        "customerVatNo": { "type": "string", "maxLength": 40 },
+        "rep": { "type": "string", "maxLength": 80 },
+        "reference": { "type": "string", "maxLength": 120 },
+        "bankDetails": { "type": "string", "maxLength": 120 },
+        "ourRefNo": { "type": "string", "maxLength": 60 },
+        "poRefNo": { "type": "string", "maxLength": 60 },
+        "poDate": { "type": "string", "maxLength": 10 },
+        "deliveryNoteNo": { "type": "string", "maxLength": 60 },
+        "deliveryNoteDate": { "type": "string", "maxLength": 10 },
+        "items": { "type": "array", "description": "Bounded list (1..100) of invoice line items." },
+        "totalAmount": { "type": "number" },
+        "offer": { "type": "number" },
+        "discountIncVat": { "type": "number" },
+        "vatPercent": { "type": "number" },
+        "vatAmount": { "type": "number" },
+        "netAmount": { "type": "number" },
+        "roundOff": { "type": "number" },
+        "payable": { "type": "number" },
+        "cashAmt": { "type": "number" },
+        "bankAmt": { "type": "number" },
+        "creditAmt": { "type": "number" },
+        "tenderedCash": { "type": "number" },
+        "changeAmt": { "type": "number" },
+        "notes": { "type": "string", "maxLength": 300 },
+        "entryId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "invoiceNo", "d", "company", "sheet", "customer", "rep", "items",
+        "totalAmount", "offer", "discountIncVat", "vatPercent", "vatAmount",
+        "netAmount", "roundOff", "payable", "cashAmt", "bankAmt", "creditAmt",
+        "tenderedCash", "changeAmt", "entryId", "createdBy", "createdAt", "updatedAt"
+      ]
+    },
+    "DeliveryAssignment": {
+      "title": "DeliveryAssignment",
+      "description": "Lightweight invoice delivery assignment shared between Admin and the assigned Salesman.",
+      "type": "object",
+      "properties": {
+        "invoiceId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "invoiceNo": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "d": { "type": "string", "minLength": 10, "maxLength": 10, "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "sheet": { "type": "string", "enum": ["warehouse", "shop"], "maxLength": 12 },
+        "customer": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "customerPhone": { "type": "string", "maxLength": 40 },
+        "rep": { "type": "string", "maxLength": 80 },
+        "assignedEmail": { "type": "string", "maxLength": 128 },
+        "totalQty": { "type": "number" },
+        "payable": { "type": "number" },
+        "itemsSummary": { "type": "string", "maxLength": 240 },
+        "status": { "type": "string", "enum": ["assigned", "en_route", "completed"], "maxLength": 16 },
+        "gpsEnabled": { "type": "boolean", "description": "Admin-controlled per-sale live GPS tracking toggle (defaults to true when omitted)." },
+        "assignedAtMs": { "type": "number" },
+        "startedAtMs": { "type": "number" },
+        "completedAtMs": { "type": "number" },
+        "completionNote": { "type": "string", "maxLength": 240 },
+        "completedLat": { "type": "number" },
+        "completedLng": { "type": "number" },
+        "paidAmt": { "type": "number", "description": "Cash/paid amount collected by salesman on delivery." },
+        "transferAmt": { "type": "number", "description": "Bank transfer/UPI amount collected on delivery." },
+        "pendingAmt": { "type": "number", "description": "Remaining pending balance on delivery." },
+        "invoiceProofData": { "type": "string", "minLength": 30, "maxLength": 45000, "pattern": "^data:image/(jpeg|webp|png);base64,[A-Za-z0-9+/=]+$", "description": "Compressed data URL of uploaded signed invoice photo." },
+        "settlementSavedAt": { "type": "string", "format": "date-time", "description": "Immutable server timestamp when delivery settlement was first saved (10-minute salesman edit lock)." },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "invoiceId", "invoiceNo", "d", "sheet", "customer", "rep", "assignedEmail",
+        "totalQty", "payable", "itemsSummary", "status", "assignedAtMs",
+        "createdBy", "createdAt", "updatedAt"
+      ]
+    },
+    "AppNotification": {
+      "title": "AppNotification",
+      "description": "Real-time in-app notification for invoice assignments, reassignments, delivery starts, and completions.",
+      "type": "object",
+      "properties": {
+        "targetRole": { "type": "string", "enum": ["admin", "salesman"], "maxLength": 16 },
+        "targetEmail": { "type": "string", "maxLength": 128 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "message": { "type": "string", "minLength": 1, "maxLength": 260 },
+        "type": { "type": "string", "enum": ["invoice_assigned", "invoice_reassigned", "delivery_started", "delivery_completed", "location_updated"], "maxLength": 32 },
+        "refId": { "type": "string", "maxLength": 128 },
+        "read": { "type": "boolean" },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["targetRole", "targetEmail", "title", "message", "type", "refId", "read", "createdBy", "createdAt", "updatedAt"]
+    },
+    "SalesmanLocation": {
+      "title": "SalesmanLocation",
+      "description": "Latest explicitly shared GPS location for a salesman.",
+      "type": "object",
+      "properties": {
+        "email": { "type": "string", "maxLength": 128 },
+        "rep": { "type": "string", "maxLength": 80 },
+        "name": { "type": "string", "maxLength": 80 },
+        "lat": { "type": "number" },
+        "lng": { "type": "number" },
+        "accuracy": { "type": "number" },
+        "note": { "type": "string", "maxLength": 200 },
+        "status": { "type": "string", "enum": ["active", "en_route", "delivery_complete"], "maxLength": 24 },
+        "updatedBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["email", "rep", "name", "lat", "lng", "accuracy", "note", "status", "updatedBy", "createdAt", "updatedAt"]
+    },
+    "SalesmanReceipt": {
+      "title": "SalesmanReceipt",
+      "description": "Payment receipt recorded by a salesman (cash, UPI/wallet, cheque, or bank transfer).",
+      "type": "object",
+      "properties": {
+        "receiptNo": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "d": { "type": "string", "minLength": 10, "maxLength": 10, "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "rep": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "email": { "type": "string", "maxLength": 128 },
+        "sheet": { "type": "string", "enum": ["warehouse", "shop"], "maxLength": 12 },
+        "customer": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "mode": { "type": "string", "enum": ["cash", "upi", "cheque", "transfer"], "maxLength": 12 },
+        "amt": { "type": "number" },
+        "refNo": { "type": "string", "maxLength": 60 },
+        "chequeDate": { "type": "string", "maxLength": 10 },
+        "note": { "type": "string", "maxLength": 200 },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["receiptNo", "d", "rep", "email", "sheet", "customer", "mode", "amt", "refNo", "note", "createdBy", "createdAt", "updatedAt"]
+    },
+    "SalesmanVisit": {
+      "title": "SalesmanVisit",
+      "description": "Outlet visit and no-sale outcome log captured during route coverage.",
+      "type": "object",
+      "properties": {
+        "d": { "type": "string", "minLength": 10, "maxLength": 10, "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "rep": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "email": { "type": "string", "maxLength": 128 },
+        "customer": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "outcome": { "type": "string", "enum": ["order_taken", "payment_only", "shop_closed", "sufficient_stock", "owner_unavailable", "price_issue", "other"], "maxLength": 24 },
+        "note": { "type": "string", "maxLength": 200 },
+        "lat": { "type": "number" },
+        "lng": { "type": "number" },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["d", "rep", "email", "customer", "outcome", "note", "createdBy", "createdAt", "updatedAt"]
+    },
+    "SalesmanAttendance": {
+      "title": "SalesmanAttendance",
+      "description": "Daily shift check-in/out log with GPS and optional compressed selfie verification.",
+      "type": "object",
+      "properties": {
+        "d": { "type": "string", "minLength": 10, "maxLength": 10, "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "rep": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "email": { "type": "string", "maxLength": 128 },
+        "checkInAtMs": { "type": "number" },
+        "checkInLat": { "type": "number" },
+        "checkInLng": { "type": "number" },
+        "checkInSelfie": { "type": "string", "minLength": 30, "maxLength": 45000, "pattern": "^data:image/(jpeg|webp|png);base64,[A-Za-z0-9+/=]+$" },
+        "checkOutAtMs": { "type": "number" },
+        "checkOutLat": { "type": "number" },
+        "checkOutLng": { "type": "number" },
+        "note": { "type": "string", "maxLength": 160 },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["d", "rep", "email", "checkInAtMs", "note", "createdBy", "createdAt", "updatedAt"]
+    },
+    "SalesmanTarget": {
+      "title": "SalesmanTarget",
+      "description": "Monthly sales target and incentive percentage configured by Admin per salesman.",
+      "type": "object",
+      "properties": {
+        "email": { "type": "string", "maxLength": 128 },
+        "rep": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "month": { "type": "string", "minLength": 7, "maxLength": 7, "pattern": "^\\d{4}-\\d{2}$" },
+        "targetAmt": { "type": "number" },
+        "incentivePct": { "type": "number" },
+        "updatedBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["email", "rep", "month", "targetAmt", "incentivePct", "updatedBy", "createdAt", "updatedAt"]
+    },
+    "SalesmanDayClose": {
+      "title": "SalesmanDayClose",
+      "description": "End-of-day cash/cheque reconciliation record submitted by a salesman.",
+      "type": "object",
+      "properties": {
+        "d": { "type": "string", "minLength": 10, "maxLength": 10, "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "rep": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "email": { "type": "string", "maxLength": 128 },
+        "totalBilled": { "type": "number" },
+        "totalReturns": { "type": "number" },
+        "cashCollected": { "type": "number" },
+        "digitalCollected": { "type": "number" },
+        "chequeCollected": { "type": "number" },
+        "totalExpenses": { "type": "number" },
+        "expectedCash": { "type": "number" },
+        "physicalCash": { "type": "number" },
+        "physicalCheque": { "type": "number" },
+        "variance": { "type": "number" },
+        "note": { "type": "string", "maxLength": 200 },
+        "closedAtMs": { "type": "number" },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "d", "rep", "email", "totalBilled", "totalReturns", "cashCollected",
+        "digitalCollected", "chequeCollected", "totalExpenses", "expectedCash",
+        "physicalCash", "physicalCheque", "variance", "note", "closedAtMs",
+        "createdBy", "createdAt", "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -490,6 +783,46 @@
     "/salesman_expenses/{itemId}": {
       "schema": { "$ref": "#/entities/SalesmanExpense" },
       "description": "Salesman daily expenses across Warehouse or Shop (readable/creatable/deletable by owner salesman; full access by Admin)."
+    },
+    "/billing_customers/{customerId}": {
+      "schema": { "$ref": "#/entities/BillingCustomer" },
+      "description": "Main Admin only customer directory for Billing & Tax Invoices."
+    },
+    "/billing_invoices/{invoiceId}": {
+      "schema": { "$ref": "#/entities/BillingInvoice" },
+      "description": "Main Admin only Tax Invoices synced atomically with warehouse/shop sale entries."
+    },
+    "/delivery_assignments/{invoiceId}": {
+      "schema": { "$ref": "#/entities/DeliveryAssignment" },
+      "description": "Invoice delivery tasks readable/completable by the assigned salesman; full CRUD by Admin."
+    },
+    "/app_notifications/{notifId}": {
+      "schema": { "$ref": "#/entities/AppNotification" },
+      "description": "Real-time notifications for Admin and Salesmen with recipient-scoped read access."
+    },
+    "/salesman_locations/{emailKey}": {
+      "schema": { "$ref": "#/entities/SalesmanLocation" },
+      "description": "Latest salesman-consented GPS coordinates readable by Admin and owning salesman."
+    },
+    "/salesman_receipts/{itemId}": {
+      "schema": { "$ref": "#/entities/SalesmanReceipt" },
+      "description": "Salesman payment receipts (Cash, UPI, Cheque, Transfer)."
+    },
+    "/salesman_visits/{itemId}": {
+      "schema": { "$ref": "#/entities/SalesmanVisit" },
+      "description": "Salesman outlet visits and no-sale outcome logs."
+    },
+    "/salesman_attendance/{itemId}": {
+      "schema": { "$ref": "#/entities/SalesmanAttendance" },
+      "description": "Daily shift check-in/out logs with optional selfie and GPS."
+    },
+    "/salesman_targets/{targetId}": {
+      "schema": { "$ref": "#/entities/SalesmanTarget" },
+      "description": "Admin-set monthly sales quotas and incentive rates per salesman."
+    },
+    "/salesman_day_closes/{itemId}": {
+      "schema": { "$ref": "#/entities/SalesmanDayClose" },
+      "description": "End-of-day physical cash/cheque reconciliation closeouts."
     }
   }
 }

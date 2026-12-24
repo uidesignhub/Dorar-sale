@@ -2,8 +2,6 @@ import React, { useMemo, useState } from 'react';
 import {
   AlertTriangle,
   Archive,
-  ChevronLeft,
-  ChevronRight,
   LayoutGrid,
   Link2,
   Package,
@@ -27,6 +25,7 @@ import {
 } from '../data/seed';
 import { shareTextSummary } from '../lib/shareSummary';
 import { Product, SheetId, UserRole, ViewScope, WarehouseState } from '../types/warehouse';
+import { DatePickerBar } from './DatePickerBar';
 import { SheetSwitcher } from './SheetSwitcher';
 import { useI18n } from '../lib/i18n';
 
@@ -39,7 +38,7 @@ interface StockViewProps {
   onDateChange: (d: string) => void;
   onUpdateOpening: (sheet: SheetId, index: number, opening: number) => void;
   onUpdatePrice: (sheet: SheetId, index: number, price: number, syncBoth?: boolean) => void;
-  onRenameProduct: (index: number, group: string, size: string) => void;
+  onRenameProduct: (index: number, group: string, size: string, scheme?: string) => void;
   onToggleHideProduct: (index: number, hide: boolean) => void;
   onAddProduct: (
     targetSheet: SheetId,
@@ -88,7 +87,7 @@ export const StockView: React.FC<StockViewProps> = ({
   const [newWhOpen, setNewWhOpen] = useState('');
   const [newShopOpen, setNewShopOpen] = useState('');
   const [newPrice, setNewPrice] = useState('');
-  const [renameTarget, setRenameTarget] = useState<{ idx: number; g: string; s: string } | null>(
+  const [renameTarget, setRenameTarget] = useState<{ idx: number; g: string; s: string; scheme?: string } | null>(
     null
   );
 
@@ -318,10 +317,10 @@ export const StockView: React.FC<StockViewProps> = ({
               void shareTextSummary(isSalesman ? 'Available Stock' : 'Closing Stock', lines.join('\n'), onToast);
             }}
             aria-label="Share stock summary"
-            className="min-h-[44px] px-3 py-2 rounded-xl bg-[#e6fbf5] dark:bg-[#162c22] border border-[#8be8d5] dark:border-[#1e5846] text-[#0e7562] dark:text-[#2de2c4] text-sm font-semibold flex items-center gap-1.5 whitespace-nowrap"
+            title="Share stock summary"
+            className="min-h-[44px] min-w-[44px] rounded-xl bg-[#e6fbf5] dark:bg-[#162c22] border border-[#8be8d5] dark:border-[#1e5846] text-[#0e7562] dark:text-[#2de2c4] flex items-center justify-center hover:bg-[#d2f5eb] dark:hover:bg-[#1d3a2c] transition-colors shrink-0"
           >
             <Share2 className="w-4 h-4" />
-            <span className="hidden sm:inline">Share</span>
           </button>
           {!isRestrictedStaff && (
             <button
@@ -397,40 +396,13 @@ export const StockView: React.FC<StockViewProps> = ({
         </div>
 
         {isDaily && (
-          <div className="flex items-center gap-1">
-            <button
-              type="button"
-              onClick={() => onDateChange(shiftDateISO(date, -1))}
-              aria-label="Previous day"
-              className="min-h-[38px] min-w-[38px] flex items-center justify-center rounded-xl bg-white dark:bg-[#141A17] border border-[#cfddd6] dark:border-[#26322c] text-slate-600 dark:text-slate-300 hover:bg-[#eef4f1] dark:hover:bg-[#1c2420]"
-            >
-              <ChevronLeft className="w-4 h-4" />
-            </button>
-            <input
-              type="date"
-              value={date}
-              onChange={(e) => e.target.value && onDateChange(e.target.value)}
-              aria-label="Stock date"
-              className="min-h-[38px] px-2.5 py-1 rounded-xl border border-[#cfddd6] dark:border-[#26322c] bg-white dark:bg-[#141A17] text-xs font-semibold font-num text-[#141A17] dark:text-white"
-            />
-            <button
-              type="button"
-              onClick={() => onDateChange(shiftDateISO(date, 1))}
-              aria-label="Next day"
-              className="min-h-[38px] min-w-[38px] flex items-center justify-center rounded-xl bg-white dark:bg-[#141A17] border border-[#cfddd6] dark:border-[#26322c] text-slate-600 dark:text-slate-300 hover:bg-[#eef4f1] dark:hover:bg-[#1c2420]"
-            >
-              <ChevronRight className="w-4 h-4" />
-            </button>
-            {date !== today && (
-              <button
-                type="button"
-                onClick={() => onDateChange(today)}
-                className="min-h-[38px] px-2.5 rounded-xl bg-[#e6fbf5] dark:bg-[#162c22] border border-[#8be8d5] dark:border-[#1e5846] text-xs font-semibold text-[#0e7562] dark:text-[#2de2c4] whitespace-nowrap"
-              >
-                Today
-              </button>
-            )}
-          </div>
+          <DatePickerBar
+            date={date}
+            onChange={onDateChange}
+            ariaLabel="Stock date"
+            compact
+            className="w-full sm:w-auto sm:min-w-[290px]"
+          />
         )}
       </div>
       )}
@@ -921,10 +893,11 @@ export const StockView: React.FC<StockViewProps> = ({
                 ];
                 void shareTextSummary('Restock Alert', lines.join('\n'), onToast);
               }}
-              className="min-h-[34px] px-2.5 py-1 rounded-lg bg-[#c8ff4d] hover:bg-[#b6f035] text-[#0a0c0a] text-xs font-bold inline-flex items-center gap-1 whitespace-nowrap"
+              aria-label="Share alert"
+              title="Share alert"
+              className="min-h-[34px] min-w-[34px] rounded-lg bg-[#c8ff4d] hover:bg-[#b6f035] text-[#0a0c0a] inline-flex items-center justify-center transition-colors shrink-0"
             >
               <Share2 className="w-3.5 h-3.5" />
-              <span>Share Alert</span>
             </button>
           </div>
         </section>
@@ -1152,6 +1125,12 @@ export const StockView: React.FC<StockViewProps> = ({
                             )}
                           </div>
 
+                          {p.scheme && (
+                            <div className="px-1.5 py-0.5 rounded bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 text-[9.5px] font-bold truncate">
+                              {p.scheme}
+                            </div>
+                          )}
+
                           {scope === 'combined' && (
                             <div className="text-[9.5px] font-num text-slate-500 dark:text-slate-400 flex items-center gap-1 leading-none">
                               <span>WH {fmt(wh.c)}</span>
@@ -1220,8 +1199,13 @@ export const StockView: React.FC<StockViewProps> = ({
                                 </span>
                               )}
                             </div>
-                            <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
-                              {p.g}
+                            <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400 flex items-center gap-1.5 flex-wrap">
+                              <span>{p.g}</span>
+                              {p.scheme && (
+                                <span className="px-1.5 py-0.5 rounded bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 text-[10px] font-bold">
+                                  {p.scheme}
+                                </span>
+                              )}
                             </div>
                           </div>
 
@@ -1340,7 +1324,7 @@ export const StockView: React.FC<StockViewProps> = ({
                               <div className="flex items-center gap-1 shrink-0">
                                 <button
                                   type="button"
-                                  onClick={() => setRenameTarget({ idx, g: p.g, s: p.s })}
+                                  onClick={() => setRenameTarget({ idx, g: p.g, s: p.s, scheme: p.scheme || '' })}
                                   aria-label={`Rename ${p.g} ${p.s}`}
                                   className="min-h-[34px] min-w-[34px] rounded-xl bg-[#eef4f1] dark:bg-[#1c2420] border border-[#cfddd6] dark:border-[#314139] text-slate-500 hover:text-[#0e7562] dark:hover:text-[#2de2c4] flex items-center justify-center"
                                 >
@@ -1575,7 +1559,7 @@ export const StockView: React.FC<StockViewProps> = ({
                                       <button
                                         type="button"
                                         onClick={() =>
-                                          setRenameTarget({ idx, g: p.g, s: p.s })
+                                          setRenameTarget({ idx, g: p.g, s: p.s, scheme: p.scheme || '' })
                                         }
                                         aria-label={`Rename ${p.g} ${p.s}`}
                                         title="Rename brand or size"
@@ -1712,7 +1696,7 @@ export const StockView: React.FC<StockViewProps> = ({
           <form
             onSubmit={(e) => {
               e.preventDefault();
-              onRenameProduct(renameTarget.idx, renameTarget.g, renameTarget.s);
+              onRenameProduct(renameTarget.idx, renameTarget.g, renameTarget.s, renameTarget.scheme);
               setRenameTarget(null);
             }}
             onClick={(e) => e.stopPropagation()}
@@ -1755,6 +1739,19 @@ export const StockView: React.FC<StockViewProps> = ({
                   value={renameTarget.s}
                   onChange={(e) => setRenameTarget({ ...renameTarget, s: e.target.value })}
                   className="w-full min-h-[44px] px-3.5 py-2 rounded-xl bg-[#eef4f1] dark:bg-[#1c2420] border border-[#cfddd6] dark:border-[#314139] text-sm text-[#141A17] dark:text-white"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-500 dark:text-slate-400 mb-1.5">
+                  Active Scheme / Offer (optional)
+                </label>
+                <input
+                  type="text"
+                  maxLength={80}
+                  value={renameTarget.scheme || ''}
+                  onChange={(e) => setRenameTarget({ ...renameTarget, scheme: e.target.value })}
+                  placeholder="e.g. Buy 10 Get 1 Free"
+                  className="w-full min-h-[44px] px-3.5 py-2 rounded-xl bg-[#eef4f1] dark:bg-[#1c2420] border border-[#cfddd6] dark:border-[#314139] text-sm text-[#141A17] dark:text-white placeholder:text-slate-400"
                 />
               </div>
               <p className="text-xs text-[#0e7562] dark:text-[#2de2c4]">

@@ -27,6 +27,7 @@ import {
   ReturnUnit,
   SalesmanExpenseCategory,
   SalesmanExpenseItem,
+  SalesmanPageKey,
   SheetData,
   SheetId,
   StaffMember,
@@ -164,6 +165,9 @@ function mapSalesmanExpenseDocs(docs: any[]): SalesmanExpenseItem[] {
           category: (d.category || 'Other') as SalesmanExpenseCategory,
           note: d.note || '',
           amt: Number(d.amt) || 0,
+          ...(typeof d.receiptData === 'string' && d.receiptData
+            ? { receiptData: d.receiptData }
+            : {}),
           createdAtMs: ts || undefined,
           _ts: ts,
         };
@@ -197,7 +201,15 @@ export async function resolveUserProfile(
         name: typeof data.name === 'string' ? data.name : '',
         repName: typeof data.repName === 'string' ? data.repName : '',
         assignedSheet: data.assignedSheet === 'shop' ? 'shop' : 'warehouse',
+        canViewSales: data.canViewSales !== false,
+        canViewDeliveries: data.canViewDeliveries !== false,
+        canAddSale: data.canAddSale === true,
         canViewStock: data.canViewStock !== false,
+        canViewExpenses: data.canViewExpenses !== false,
+        canViewCustomers: data.canViewCustomers !== false,
+        canViewCollections: data.canViewCollections !== false,
+        canViewReports: data.canViewReports !== false,
+        canViewUtilities: data.canViewUtilities !== false,
       };
     }
     return null;
@@ -234,7 +246,15 @@ export function subscribeOwnStaffProfile(
           name: typeof data.name === 'string' ? data.name : '',
           repName: typeof data.repName === 'string' ? data.repName : '',
           assignedSheet: data.assignedSheet === 'shop' ? 'shop' : 'warehouse',
+          canViewSales: data.canViewSales !== false,
+          canViewDeliveries: data.canViewDeliveries !== false,
+          canAddSale: data.canAddSale === true,
           canViewStock: data.canViewStock !== false,
+          canViewExpenses: data.canViewExpenses !== false,
+          canViewCustomers: data.canViewCustomers !== false,
+          canViewCollections: data.canViewCollections !== false,
+          canViewReports: data.canViewReports !== false,
+          canViewUtilities: data.canViewUtilities !== false,
         });
       }
     },
@@ -519,7 +539,19 @@ export function subscribeAdminLayer(handlers: {
             ...(d.assignedSheet === 'shop' || d.assignedSheet === 'warehouse'
               ? { assignedSheet: d.assignedSheet as SheetId }
               : {}),
-            ...(d.role === 'salesman' ? { canViewStock: d.canViewStock !== false } : {}),
+            ...(d.role === 'salesman'
+              ? {
+                  canViewSales: d.canViewSales !== false,
+                  canViewDeliveries: d.canViewDeliveries !== false,
+                  canAddSale: d.canAddSale === true,
+                  canViewStock: d.canViewStock !== false,
+                  canViewExpenses: d.canViewExpenses !== false,
+                  canViewCustomers: d.canViewCustomers !== false,
+                  canViewCollections: d.canViewCollections !== false,
+                  canViewReports: d.canViewReports !== false,
+                  canViewUtilities: d.canViewUtilities !== false,
+                }
+              : {}),
           };
         })
         .sort((a, b) => a.email.localeCompare(b.email));
@@ -1034,6 +1066,18 @@ export async function deleteExpenseInCloud(sheet: SheetId, itemId: string): Prom
   }
 }
 
+const ALLOWED_SALESMAN_PAGE_KEYS: readonly SalesmanPageKey[] = [
+  'canViewSales',
+  'canViewDeliveries',
+  'canAddSale',
+  'canViewStock',
+  'canViewExpenses',
+  'canViewCustomers',
+  'canViewCollections',
+  'canViewReports',
+  'canViewUtilities',
+];
+
 export async function upsertStaffAccess(
   emailRaw: string,
   role: UserRole,
@@ -1041,7 +1085,7 @@ export async function upsertStaffAccess(
   adminUid: string,
   repName?: string,
   assignedSheet?: SheetId,
-  canViewStock?: boolean
+  pageFlags?: Partial<Record<SalesmanPageKey, boolean>>
 ): Promise<void> {
   if (!isValidEmail(emailRaw)) {
     throw new Error('Please enter a valid email address.');
@@ -1052,7 +1096,7 @@ export async function upsertStaffAccess(
     nameRaw,
     repName,
     assignedSheet,
-    canViewStock
+    pageFlags
   );
   if (role === 'salesman' && !clean.repName) {
     throw new Error('Please enter or select a Rep Name for the salesman.');
@@ -1070,11 +1114,27 @@ export async function upsertStaffAccess(
       if (clean.role === 'salesman') {
         patch.repName = clean.repName;
         patch.assignedSheet = clean.assignedSheet;
+        patch.canViewSales = clean.canViewSales !== false;
+        patch.canViewDeliveries = clean.canViewDeliveries !== false;
+        patch.canAddSale = clean.canAddSale === true;
         patch.canViewStock = clean.canViewStock !== false;
+        patch.canViewExpenses = clean.canViewExpenses !== false;
+        patch.canViewCustomers = clean.canViewCustomers !== false;
+        patch.canViewCollections = clean.canViewCollections !== false;
+        patch.canViewReports = clean.canViewReports !== false;
+        patch.canViewUtilities = clean.canViewUtilities !== false;
       } else {
         patch.repName = deleteField();
         patch.assignedSheet = deleteField();
+        patch.canViewSales = deleteField();
+        patch.canViewDeliveries = deleteField();
+        patch.canAddSale = deleteField();
         patch.canViewStock = deleteField();
+        patch.canViewExpenses = deleteField();
+        patch.canViewCustomers = deleteField();
+        patch.canViewCollections = deleteField();
+        patch.canViewReports = deleteField();
+        patch.canViewUtilities = deleteField();
       }
       await updateDoc(ref, patch);
     } else {
@@ -1090,11 +1150,15 @@ export async function upsertStaffAccess(
   }
 }
 
-export async function setSalesmanStockVisibility(
+export async function setSalesmanPageAccess(
   emailRaw: string,
-  canViewStock: boolean,
+  pageKey: SalesmanPageKey,
+  enabled: boolean,
   adminUid: string
 ): Promise<void> {
+  if (!ALLOWED_SALESMAN_PAGE_KEYS.includes(pageKey)) {
+    throw new Error('Invalid salesman page permission.');
+  }
   const emailKey = normalizeEmail(emailRaw);
   if (!isValidEmail(emailKey)) {
     throw new Error('Invalid staff email.');
@@ -1102,13 +1166,21 @@ export async function setSalesmanStockVisibility(
   const ref = doc(db, 'staff_access', emailKey);
   try {
     await updateDoc(ref, {
-      canViewStock: Boolean(canViewStock),
+      [pageKey]: Boolean(enabled),
       addedBy: adminUid,
       updatedAt: serverTimestamp(),
     });
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, `staff_access/${emailKey}`);
   }
+}
+
+export async function setSalesmanStockVisibility(
+  emailRaw: string,
+  canViewStock: boolean,
+  adminUid: string
+): Promise<void> {
+  return setSalesmanPageAccess(emailRaw, 'canViewStock', canViewStock, adminUid);
 }
 
 export async function addSalesmanExpenseInCloud(
@@ -1558,7 +1630,17 @@ export async function restoreFullCloudBackup(
       String(raw.name || ''),
       raw.repName ? String(raw.repName) : undefined,
       raw.assignedSheet === 'shop' ? 'shop' : 'warehouse',
-      raw.canViewStock !== false
+      {
+        canViewSales: raw.canViewSales !== false,
+        canViewDeliveries: raw.canViewDeliveries !== false,
+        canAddSale: raw.canAddSale === true,
+        canViewStock: raw.canViewStock !== false,
+        canViewExpenses: raw.canViewExpenses !== false,
+        canViewCustomers: raw.canViewCustomers !== false,
+        canViewCollections: raw.canViewCollections !== false,
+        canViewReports: raw.canViewReports !== false,
+        canViewUtilities: raw.canViewUtilities !== false,
+      }
     );
   });
   await restoreSimpleCollection('user_avatars', 'av', (raw) => {

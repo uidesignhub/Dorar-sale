@@ -2,16 +2,24 @@ import React, { useMemo, useState } from 'react';
 import {
   AlertTriangle,
   ArrowLeft,
-  ChevronDown,
   ChevronLeft,
   ChevronRight,
-  ChevronUp,
+  Clock,
   GitMerge,
+  Layers,
+  MapPin,
+  Package,
+  Pencil,
   Plus,
+  Receipt,
+  RotateCcw,
+  Search,
   Share2,
   Trash2,
+  Truck,
   UserCheck,
   Wallet,
+  X,
 } from 'lucide-react';
 import {
   ENTRY_LABEL,
@@ -20,23 +28,27 @@ import {
   fmtSAR,
   productName,
   sumQty,
-  todayISO,
 } from '../data/seed';
 import { DuplicateGroup, findDayDuplicateGroups } from '../lib/duplicateMerge';
+import { useI18n } from '../lib/i18n';
 import { shareTextSummary } from '../lib/shareSummary';
 import { SALESMAN_EXPENSE_CATEGORIES, normalizeEmail } from '../lib/validation';
+import { formatRelativeTime } from '../lib/dispatchStore';
 import {
+  DeliveryAssignment,
   Entry,
   PaymentStatus,
   SalesmanExpenseCategory,
   SalesmanExpenseItem,
+  SalesmanLocation,
   SheetId,
   StaffMember,
   WarehouseState,
 } from '../types/warehouse';
+import { DatePickerBar } from './DatePickerBar';
 import { DuplicateMergeModal } from './DuplicateMergeModal';
 import { ProfileAvatar } from './ProfileAvatar';
-import { useI18n } from '../lib/i18n';
+import { SalesmanProfileLocationCard } from './SalesmanProfileLocationCard';
 
 interface AdminSalesmenViewProps {
   state: WarehouseState;
@@ -47,6 +59,7 @@ interface AdminSalesmenViewProps {
   currentUid?: string;
   onDateChange: (d: string) => void;
   onBack: () => void;
+  onEditEntry?: (sheet: SheetId, index: number) => void;
   onUpdatePayment: (
     sheet: SheetId,
     index: number,
@@ -62,7 +75,19 @@ interface AdminSalesmenViewProps {
   ) => Promise<void>;
   onMergeAllExact: (groups: DuplicateGroup[]) => Promise<void>;
   onGoStaffSetup: () => void;
+  locations?: SalesmanLocation[];
+  assignments?: DeliveryAssignment[];
+  onToggleGps?: (assignment: DeliveryAssignment, enabled: boolean) => Promise<void>;
+  onOpenLiveMap?: () => void;
   onToast: (msg: string) => void;
+}
+
+interface BillRecord {
+  sheet: SheetId;
+  idx: number;
+  entry: Entry;
+  total: number;
+  qty: number;
 }
 
 interface SalesmanRowSummary {
@@ -81,6 +106,7 @@ interface SalesmanRowSummary {
   retQty: number;
   retTray: number;
   retCarton: number;
+  otherQty: number;
   cashPaid: number;
   cashCount: number;
   transferPaid: number;
@@ -89,14 +115,41 @@ interface SalesmanRowSummary {
   pendingCount: number;
   expTotal: number;
   handoverCash: number;
-  bills: { sheet: SheetId; idx: number; entry: Entry; total: number; qty: number }[];
+  saleBills: BillRecord[];
+  returnBills: BillRecord[];
+  otherBills: BillRecord[];
   expenses: SalesmanExpenseItem[];
 }
 
-function shiftISO(iso: string, days: number): string {
-  const dt = new Date(`${iso}T12:00:00`);
-  dt.setDate(dt.getDate() + days);
-  return dt.toISOString().slice(0, 10);
+const LOCALE_MAP: Record<string, string> = {
+  en: 'en-US',
+  ml: 'ml-IN',
+  ar: 'ar-SA',
+  hi: 'hi-IN',
+  ur: 'ur-PK',
+};
+
+function shiftMonthISO(iso: string, delta: number): string {
+  const [y, m] = iso.slice(0, 7).split('-').map(Number);
+  const dt = new Date(y, (m || 1) - 1 + delta, 1, 12, 0, 0);
+  const nextY = dt.getFullYear();
+  const nextM = String(dt.getMonth() + 1).padStart(2, '0');
+  return `${nextY}-${nextM}-01`;
+}
+
+function formatMonthLabel(monthKey: string, lang: string): string {
+  const [y, m] = monthKey.split('-').map(Number);
+  const dt = new Date(y, (m || 1) - 1, 15, 12, 0, 0);
+  const locale = LOCALE_MAP[lang] || 'en-US';
+  try {
+    return new Intl.DateTimeFormat(locale, {
+      month: 'long',
+      year: 'numeric',
+      numberingSystem: 'latn',
+    }).format(dt);
+  } catch {
+    return monthKey;
+  }
 }
 
 export const AdminSalesmenView: React.FC<AdminSalesmenViewProps> = ({
@@ -108,23 +161,68 @@ export const AdminSalesmenView: React.FC<AdminSalesmenViewProps> = ({
   currentUid,
   onDateChange,
   onBack,
+  onEditEntry,
   onUpdatePayment,
   onAddExpense,
   onDeleteExpense,
   onMergeGroup,
   onMergeAllExact,
   onGoStaffSetup,
+  locations = [],
+  assignments = [],
+  onToggleGps,
+  onOpenLiveMap,
   onToast,
 }) => {
-  const { t } = useI18n();
-  const [sheetFilter, setSheetFilter] = useState<'all' | SheetId>('all');
-  const [expandedKey, setExpandedKey] = useState<string | null>(null);
+  const { t, lang } = useI18n();
+  const [periodMode, setPeriodMode] = useState<'day' | 'month'>('day');
+  const [selectedKey, setSelectedKey] = useState<string | null>(null);
+  const [detailTab, setDetailTab] = useState<'sales' | 'returns' | 'expenses' | 'other'>('sales');
+  const [saleStatusFilter, setSaleStatusFilter] = useState<'all' | 'pending' | 'cash' | 'transfer'>('all');
+  const [saleSearch, setSaleSearch] = useState('');
   const [mergeOpen, setMergeOpen] = useState(false);
+
   const [expCategory, setExpCategory] = useState<SalesmanExpenseCategory>('Vehicle Work');
   const [expSheet, setExpSheet] = useState<SheetId>('warehouse');
+  const [expDate, setExpDate] = useState<string>(date);
   const [expAmt, setExpAmt] = useState('');
   const [expNote, setExpNote] = useState('');
   const [savingExp, setSavingExp] = useState(false);
+
+  const monthKey = date.slice(0, 7);
+  const periodLabel = periodMode === 'day' ? date : formatMonthLabel(monthKey, lang);
+
+  const matchesPeriod = (entryDate: string) =>
+    periodMode === 'day' ? entryDate === date : entryDate.slice(0, 7) === monthKey;
+
+  const locationByKey = useMemo(() => {
+    const rec: Record<string, SalesmanLocation> = {};
+    for (const loc of locations) {
+      if (loc.email) rec[loc.email.toLowerCase()] = loc;
+      if (loc.rep) rec[loc.rep.trim().toLowerCase()] = loc;
+    }
+    return rec;
+  }, [locations]);
+
+  const getRowLocation = (r: { email: string; repName: string }): SalesmanLocation | null => {
+    if (r.email && locationByKey[r.email.toLowerCase()]) {
+      return locationByKey[r.email.toLowerCase()];
+    }
+    if (r.repName && locationByKey[r.repName.trim().toLowerCase()]) {
+      return locationByKey[r.repName.trim().toLowerCase()];
+    }
+    return null;
+  };
+
+  const getRowAssignments = (r: { email: string; repName: string }): DeliveryAssignment[] => {
+    const emailLow = (r.email || '').toLowerCase();
+    const repLow = (r.repName || '').trim().toLowerCase();
+    return assignments.filter((a) => {
+      if (emailLow && a.assignedEmail.toLowerCase() === emailLow) return true;
+      if (repLow && a.rep.trim().toLowerCase() === repLow) return true;
+      return false;
+    });
+  };
 
   const duplicateGroups = useMemo(
     () => findDayDuplicateGroups(state, date),
@@ -150,11 +248,7 @@ export const AdminSalesmenView: React.FC<AdminSalesmenViewProps> = ({
       staff?: StaffMember
     ): SalesmanRowSummary => {
       const repName = (repRaw || 'Unassigned').trim();
-      // Unified per-salesman row across WH & Shop when viewing All
-      const key =
-        sheetFilter === 'all'
-          ? repName.toLowerCase()
-          : `${sheetHint}__${repName.toLowerCase()}`;
+      const key = repName.toLowerCase();
       let existing = map.get(key);
       if (!existing) {
         existing = {
@@ -173,6 +267,7 @@ export const AdminSalesmenView: React.FC<AdminSalesmenViewProps> = ({
           retQty: 0,
           retTray: 0,
           retCarton: 0,
+          otherQty: 0,
           cashPaid: 0,
           cashCount: 0,
           transferPaid: 0,
@@ -181,7 +276,9 @@ export const AdminSalesmenView: React.FC<AdminSalesmenViewProps> = ({
           pendingCount: 0,
           expTotal: 0,
           handoverCash: 0,
-          bills: [],
+          saleBills: [],
+          returnBills: [],
+          otherBills: [],
           expenses: [],
         };
         map.set(key, existing);
@@ -194,22 +291,18 @@ export const AdminSalesmenView: React.FC<AdminSalesmenViewProps> = ({
       return existing;
     };
 
-    // 1. Always include all assigned salesman logins
     for (const member of staffList) {
       if (member.role !== 'salesman') continue;
       const sh: SheetId = member.assignedSheet === 'shop' ? 'shop' : 'warehouse';
-      if (sheetFilter !== 'all' && sheetFilter !== sh) continue;
       if (member.repName?.trim()) {
         ensureRow(member.repName.trim(), sh, member);
       }
     }
 
-    // 2. Fold in all entries for the selected date from WH and/or Shop
     const processSheet = (sh: SheetId) => {
-      if (sheetFilter !== 'all' && sheetFilter !== sh) return;
       const sheetData = sh === 'shop' ? state.shop : state;
       sheetData.E.forEach((entry, idx) => {
-        if (entry.d !== date) return;
+        if (!matchesPeriod(entry.d)) return;
         if (entry.t !== 'sale' && entry.t !== 'ret' && entry.t !== 'loose' && entry.t !== 'broken') {
           return;
         }
@@ -226,15 +319,25 @@ export const AdminSalesmenView: React.FC<AdminSalesmenViewProps> = ({
             ? Number(entry.amt) > 0
               ? Number(entry.amt)
               : calcEntryTotal(sheetData.P, entry.q)
+            : entry.t === 'ret' && Number(entry.amt) > 0
+            ? Number(entry.amt)
             : 0;
-        row.bills.push({ sheet: sh, idx, entry, total, qty });
+        const rec: BillRecord = { sheet: sh, idx, entry, total, qty };
+
         if (entry.t === 'ret') {
+          row.returnBills.push(rec);
           row.retQty += qty;
           if (entry.retUnit === 'tray') row.retTray += qty;
           else if (entry.retUnit === 'carton') row.retCarton += qty;
           return;
         }
-        if (entry.t !== 'sale') return;
+        if (entry.t === 'loose' || entry.t === 'broken') {
+          row.otherBills.push(rec);
+          row.otherQty += qty;
+          return;
+        }
+
+        row.saleBills.push(rec);
         row.qtySold += qty;
         row.salesAmt += total;
         if (sh === 'shop') {
@@ -271,10 +374,8 @@ export const AdminSalesmenView: React.FC<AdminSalesmenViewProps> = ({
     processSheet('warehouse');
     processSheet('shop');
 
-    // 3. Fold in salesman expenses for the selected date
     for (const exp of salesmanExpenses) {
-      if (exp.d !== date) continue;
-      if (sheetFilter !== 'all' && sheetFilter !== exp.sheet) continue;
+      if (!matchesPeriod(exp.d)) continue;
       const linkedStaff = staffList.find(
         (m) => normalizeEmail(m.email) === normalizeEmail(exp.email)
       );
@@ -284,9 +385,21 @@ export const AdminSalesmenView: React.FC<AdminSalesmenViewProps> = ({
       if (!row.email && exp.email) row.email = normalizeEmail(exp.email);
     }
 
+    const byNewest = (a: { entry: Entry }, b: { entry: Entry }) => {
+      if (b.entry.d !== a.entry.d) return b.entry.d.localeCompare(a.entry.d);
+      return (b.entry.createdAtMs || 0) - (a.entry.createdAtMs || 0);
+    };
+
     return Array.from(map.values())
       .map((r) => ({
         ...r,
+        saleBills: r.saleBills.sort(byNewest),
+        returnBills: r.returnBills.sort(byNewest),
+        otherBills: r.otherBills.sort(byNewest),
+        expenses: r.expenses.sort((a, b) => {
+          if (b.d !== a.d) return b.d.localeCompare(a.d);
+          return (b.createdAtMs || 0) - (a.createdAtMs || 0);
+        }),
         salesAmt: Math.round(r.salesAmt * 100) / 100,
         whSales: Math.round(r.whSales * 100) / 100,
         shopSales: Math.round(r.shopSales * 100) / 100,
@@ -300,12 +413,13 @@ export const AdminSalesmenView: React.FC<AdminSalesmenViewProps> = ({
         if (a.salesAmt !== b.salesAmt) return b.salesAmt - a.salesAmt;
         return a.repName.localeCompare(b.repName);
       });
-  }, [staffList, state, salesmanExpenses, date, sheetFilter]);
+  }, [staffList, state, salesmanExpenses, date, periodMode, monthKey]);
 
   const totals = useMemo(() => {
     return rows.reduce(
       (acc, r) => ({
         salesAmt: Math.round((acc.salesAmt + r.salesAmt) * 100) / 100,
+        saleCount: acc.saleCount + r.saleBills.length,
         qtySold: acc.qtySold + r.qtySold,
         whSales: Math.round((acc.whSales + r.whSales) * 100) / 100,
         shopSales: Math.round((acc.shopSales + r.shopSales) * 100) / 100,
@@ -317,11 +431,14 @@ export const AdminSalesmenView: React.FC<AdminSalesmenViewProps> = ({
         pendingCount: acc.pendingCount + r.pendingCount,
         retTray: acc.retTray + r.retTray,
         retCarton: acc.retCarton + r.retCarton,
+        otherCount: acc.otherCount + r.otherBills.length,
         expTotal: Math.round((acc.expTotal + r.expTotal) * 100) / 100,
+        expCount: acc.expCount + r.expenses.length,
         handoverCash: Math.round((acc.handoverCash + r.handoverCash) * 100) / 100,
       }),
       {
         salesAmt: 0,
+        saleCount: 0,
         qtySold: 0,
         whSales: 0,
         shopSales: 0,
@@ -333,23 +450,67 @@ export const AdminSalesmenView: React.FC<AdminSalesmenViewProps> = ({
         pendingCount: 0,
         retTray: 0,
         retCarton: 0,
+        otherCount: 0,
         expTotal: 0,
+        expCount: 0,
         handoverCash: 0,
       }
     );
   }, [rows]);
 
+  const selectedRow = useMemo(
+    () => (selectedKey ? rows.find((r) => r.key === selectedKey) || null : null),
+    [rows, selectedKey]
+  );
+
+  const selectedExpenseBreakdown = useMemo(() => {
+    if (!selectedRow) return [];
+    const map = new Map<SalesmanExpenseCategory, { amt: number; count: number }>();
+    for (const item of selectedRow.expenses) {
+      const prev = map.get(item.category) || { amt: 0, count: 0 };
+      map.set(item.category, {
+        amt: Math.round((prev.amt + (Number(item.amt) || 0)) * 100) / 100,
+        count: prev.count + 1,
+      });
+    }
+    return Array.from(map.entries()).sort((a, b) => b[1].amt - a[1].amt);
+  }, [selectedRow]);
+
+  const filteredSaleBills = useMemo(() => {
+    if (!selectedRow) return [];
+    const q = saleSearch.trim().toLowerCase();
+    return selectedRow.saleBills.filter((b) => {
+      if (q && !(b.entry.cl || '').toLowerCase().includes(q)) return false;
+      if (saleStatusFilter === 'all') return true;
+      const ps = b.entry.payStatus || 'pending';
+      if (saleStatusFilter === 'cash') return ps === 'cash';
+      if (saleStatusFilter === 'transfer') return ps === 'transfer';
+      if (saleStatusFilter === 'pending') {
+        if (ps === 'pending') return true;
+        const paid = Number(b.entry.paidAmt) > 0 ? Number(b.entry.paidAmt) : b.total;
+        return b.total - paid > 0.01;
+      }
+      return true;
+    });
+  }, [selectedRow, saleStatusFilter, saleSearch]);
+
   const assignedCount = staffList.filter((m) => m.role === 'salesman').length;
+
+  const openSalesmanDetail = (row: SalesmanRowSummary) => {
+    setSelectedKey(row.key);
+    setDetailTab('sales');
+    setSaleStatusFilter('all');
+    setSaleSearch('');
+    setExpSheet(row.defaultSheet);
+    setExpDate(date);
+    window.scrollTo({ top: 0, behavior: 'auto' });
+  };
 
   const shareAllSummary = () => {
     const lines = [
-      `📊 Dorar Salesmen Daily Report (${date})`,
-      `Filter: ${sheetFilter === 'all' ? 'All (WH + Shop)' : sheetFilter === 'shop' ? 'Shop' : 'Warehouse'}`,
+      `📊 Dorar Salesmen Report (${periodLabel})`,
       `────────────────`,
-      `Total Sales: ${fmtSAR(totals.salesAmt)}`,
-      sheetFilter === 'all'
-        ? `  • WH: ${fmtSAR(totals.whSales)} | Shop: ${fmtSAR(totals.shopSales)}`
-        : '',
+      `Total Sales: ${fmtSAR(totals.salesAmt)} (WH: ${fmtSAR(totals.whSales)} | Shop: ${fmtSAR(totals.shopSales)})`,
       `Total Qty: ${fmt(totals.qtySold)}`,
       `Cash Paid: ${fmtSAR(totals.cashPaid)} (${totals.cashCount})`,
       `Transfer: ${fmtSAR(totals.transferPaid)} (${totals.transferCount})`,
@@ -358,17 +519,15 @@ export const AdminSalesmenView: React.FC<AdminSalesmenViewProps> = ({
       `Expenses: ${fmtSAR(totals.expTotal)}`,
       `Net Cash Handover: ${fmtSAR(totals.handoverCash)}`,
       '',
-    ].filter(Boolean);
+    ];
     rows.forEach((r) => {
       const split =
-        sheetFilter === 'all' && (r.whQty > 0 || r.shopQty > 0)
-          ? ` [WH:${fmt(r.whQty)}/SH:${fmt(r.shopQty)}]`
-          : '';
+        r.whQty > 0 || r.shopQty > 0 ? ` [WH:${fmt(r.whQty)}/SH:${fmt(r.shopQty)}]` : '';
       lines.push(
         `• ${r.repName}${split}: Sales ${fmtSAR(r.salesAmt)} | Qty ${fmt(r.qtySold)} | Cash ${fmtSAR(r.cashPaid)} (${r.cashCount}) | Tr ${r.transferCount} | Pend ${r.pendingCount} | Exp ${fmtSAR(r.expTotal)} | Handover ${fmtSAR(r.handoverCash)}`
       );
     });
-    void shareTextSummary('Salesmen Daily Summary', lines.join('\n'), onToast);
+    void shareTextSummary('Salesmen Summary', lines.join('\n'), onToast);
   };
 
   const shareOneSalesman = (r: SalesmanRowSummary) => {
@@ -379,21 +538,28 @@ export const AdminSalesmenView: React.FC<AdminSalesmenViewProps> = ({
         ? `${fmt(r.retQty)}`
         : '0';
     const lines = [
-      `📋 ${r.repName} — Daily Report (${date})`,
-      sheetFilter === 'all'
-        ? `Sources: WH ${fmtSAR(r.whSales)} (${fmt(r.whQty)} qty) · Shop ${fmtSAR(r.shopSales)} (${fmt(r.shopQty)} qty)`
-        : `Source: ${sheetFilter === 'shop' ? 'Shop' : 'Warehouse'}`,
+      `📋 ${r.repName} — ${periodMode === 'day' ? 'Daily' : 'Monthly'} Report (${periodLabel})`,
+      `Sources: WH ${fmtSAR(r.whSales)} (${fmt(r.whQty)} qty) · Shop ${fmtSAR(r.shopSales)} (${fmt(r.shopQty)} qty)`,
       `────────────────`,
-      `Sales: ${fmtSAR(r.salesAmt)}`,
+      `Sales: ${fmtSAR(r.salesAmt)} (${r.saleBills.length} bills)`,
       `Qty Sold: ${fmt(r.qtySold)}`,
       `Returns: ${retStr}`,
+      `Other (Loose/Broken): ${r.otherBills.length} (${fmt(r.otherQty)} qty)`,
       `Cash Paid: ${fmtSAR(r.cashPaid)} (${r.cashCount})`,
       `Transfer: ${fmtSAR(r.transferPaid)} (${r.transferCount})`,
       `Pending: ${fmtSAR(r.pendingAmt)} (${r.pendingCount})`,
-      `Expenses: ${fmtSAR(r.expTotal)}`,
+      `Expenses: ${fmtSAR(r.expTotal)} (${r.expenses.length})`,
       `💵 Cash to Handover: ${fmtSAR(r.handoverCash)}`,
     ];
-    void shareTextSummary(`${r.repName} Daily Report`, lines.join('\n'), onToast);
+    if (r.expenses.length > 0) {
+      lines.push('', 'Expenses:');
+      r.expenses.forEach((x) => {
+        lines.push(
+          `• ${periodMode === 'month' ? `${x.d} · ` : ''}${x.category} (${x.sheet === 'shop' ? 'Shop' : 'WH'}): ${fmtSAR(x.amt)}${x.note ? ` — ${x.note}` : ''}`
+        );
+      });
+    }
+    void shareTextSummary(`${r.repName} Report`, lines.join('\n'), onToast);
   };
 
   const handleAdminAddExpense = async (row: SalesmanRowSummary, e: React.FormEvent) => {
@@ -405,13 +571,14 @@ export const AdminSalesmenView: React.FC<AdminSalesmenViewProps> = ({
     }
     const targetEmail =
       row.email || `rep_${row.repName.toLowerCase().replace(/[^a-z0-9]/g, '')}@dorar.local`;
+    const targetDate = expDate || date;
     setSavingExp(true);
     try {
       await onAddExpense({
-        d: date,
+        d: targetDate,
         rep: row.repName,
         email: targetEmail,
-        sheet: sheetFilter === 'all' ? expSheet : sheetFilter,
+        sheet: expSheet,
         category: expCategory,
         note: expNote.trim(),
         amt: Math.round(num * 100) / 100,
@@ -423,70 +590,832 @@ export const AdminSalesmenView: React.FC<AdminSalesmenViewProps> = ({
     }
   };
 
+  const renderDateAndPeriodControls = () => (
+    <div className="space-y-2.5">
+      <div className="flex items-center gap-2">
+        <div className="flex-1 min-w-0">
+          {periodMode === 'day' ? (
+            <DatePickerBar date={date} onChange={onDateChange} ariaLabel="Select date" />
+          ) : (
+            <div className="bg-white dark:bg-[#141A17] border border-[#cfddd6] dark:border-[#26322c] rounded-2xl p-1.5 flex items-center gap-1.5 shadow-xs">
+              <button
+                type="button"
+                onClick={() => onDateChange(shiftMonthISO(date, -1))}
+                aria-label="Previous month"
+                className="min-h-[42px] min-w-[42px] rounded-xl flex items-center justify-center text-slate-600 dark:text-slate-300 bg-[#f4f8f6] dark:bg-[#1a221e] hover:bg-[#e2ece7] dark:hover:bg-[#222c27] active:scale-95 transition-all shrink-0"
+              >
+                <ChevronLeft className="w-4 h-4 rtl:rotate-180" />
+              </button>
+              <div className="flex-1 min-w-0 text-center px-2">
+                <div className="text-sm sm:text-base font-bold text-[#141A17] dark:text-white truncate">
+                  {formatMonthLabel(monthKey, lang)}
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => onDateChange(shiftMonthISO(date, 1))}
+                aria-label="Next month"
+                className="min-h-[42px] min-w-[42px] rounded-xl flex items-center justify-center text-slate-600 dark:text-slate-300 bg-[#f4f8f6] dark:bg-[#1a221e] hover:bg-[#e2ece7] dark:hover:bg-[#222c27] active:scale-95 transition-all shrink-0"
+              >
+                <ChevronRight className="w-4 h-4 rtl:rotate-180" />
+              </button>
+            </div>
+          )}
+        </div>
+      </div>
+
+      <div className="grid grid-cols-2 gap-1 p-1 rounded-2xl bg-[#e2ece7] dark:bg-[#1c2420]">
+        <button
+          type="button"
+          onClick={() => setPeriodMode('day')}
+          className={`min-h-[38px] rounded-xl text-xs font-bold transition-all ${
+            periodMode === 'day'
+              ? 'bg-[#0a0c0a] dark:bg-[#c8ff4d] text-white dark:text-[#0a0c0a] shadow-xs'
+              : 'text-slate-600 dark:text-slate-400 hover:text-[#141A17] dark:hover:text-white'
+          }`}
+        >
+          {t('selected_day')}
+        </button>
+        <button
+          type="button"
+          onClick={() => setPeriodMode('month')}
+          className={`min-h-[38px] rounded-xl text-xs font-bold transition-all ${
+            periodMode === 'month'
+              ? 'bg-[#0a0c0a] dark:bg-[#c8ff4d] text-white dark:text-[#0a0c0a] shadow-xs'
+              : 'text-slate-600 dark:text-slate-400 hover:text-[#141A17] dark:hover:text-white'
+          }`}
+        >
+          {t('this_month')}
+        </button>
+      </div>
+    </div>
+  );
+
+  // =========================================================
+  // DEDICATED PER-SALESMAN DETAIL VIEW
+  // =========================================================
+  if (selectedRow) {
+    const r = selectedRow;
+    const avatarSrc = r.email ? avatarMap[r.email] : undefined;
+    const hasDup =
+      periodMode === 'day' &&
+      [...r.saleBills, ...r.returnBills, ...r.otherBills].some((b) =>
+        dupEntryKeys.has(`${b.sheet}__${b.entry.id || b.idx}`)
+      );
+
+    return (
+      <div className="space-y-4">
+        {/* Clean Single-Row Header */}
+        <div className="flex items-center justify-between gap-2.5">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <button
+              type="button"
+              onClick={() => setSelectedKey(null)}
+              aria-label="Back to Salesmen list"
+              className="min-h-[42px] min-w-[42px] rounded-xl bg-white dark:bg-[#141A17] border border-[#cfddd6] dark:border-[#26322c] flex items-center justify-center text-slate-600 dark:text-slate-300 shrink-0 hover:bg-[#eef4f1] dark:hover:bg-[#1c2420]"
+            >
+              <ArrowLeft className="w-4 h-4 rtl:rotate-180" />
+            </button>
+            <ProfileAvatar
+              src={avatarSrc}
+              name={r.displayName}
+              email={r.email || r.repName}
+              role="salesman"
+              sizeClass="w-10 h-10 shrink-0"
+            />
+            <div className="min-w-0">
+              <h1 className="text-lg sm:text-xl font-bold tracking-tight text-[#141A17] dark:text-white truncate leading-tight">
+                {r.repName}
+              </h1>
+              <p className="text-[11px] sm:text-xs text-slate-500 dark:text-slate-400 truncate">
+                {r.linked ? 'Linked · ' : ''}
+                {r.email || 'Sales rep'}
+              </p>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => shareOneSalesman(r)}
+            aria-label={`Share report for ${r.repName}`}
+            title={t('share')}
+            className="min-h-[42px] min-w-[42px] rounded-xl bg-[#c8ff4d] hover:bg-[#b6f035] text-[#0a0c0a] flex items-center justify-center transition-colors shrink-0"
+          >
+            <Share2 className="w-4 h-4" />
+          </button>
+        </div>
+
+        {/* Date/Month Picker + Day/Month Toggle */}
+        {renderDateAndPeriodControls()}
+
+        {/* Salesman Hero Summary Card — Balanced 2x2 Grid */}
+        <section className="relative overflow-hidden bg-gradient-to-b from-[#133126] via-[#1c2420] to-[#0a0c0a] border border-[#2de2c4]/25 text-white rounded-[28px] p-5 space-y-4 shadow-lg shadow-black/25">
+          <div className="flex items-start justify-between gap-3">
+            <div className="min-w-0">
+              <p className="text-xs font-semibold text-[#2de2c4] flex items-center gap-1.5">
+                <Wallet className="w-3.5 h-3.5 shrink-0" />
+                <span className="truncate">Cash Handover</span>
+              </p>
+              <div className="mt-1 text-3xl sm:text-4xl font-num font-bold text-[#c8ff4d] leading-tight">
+                {fmtSAR(r.handoverCash)}
+              </div>
+              <div className="mt-1 text-[11px] font-num text-slate-300">
+                WH {fmtSAR(r.whSales)} ({fmt(r.whQty)}) · Shop {fmtSAR(r.shopSales)} ({fmt(r.shopQty)})
+              </div>
+            </div>
+            <div className="rounded-2xl bg-amber-500/15 border border-amber-400/30 px-3 py-2 text-right shrink-0">
+              <div className="text-[10px] font-semibold text-amber-200 flex items-center justify-end gap-1">
+                <Clock className="w-3 h-3" />
+                <span>{t('pending')} ({r.pendingCount})</span>
+              </div>
+              <div className="mt-0.5 text-sm sm:text-base font-num font-bold text-amber-300">
+                {fmtSAR(r.pendingAmt)}
+              </div>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+            <div className="rounded-2xl bg-white/5 border border-white/10 p-3">
+              <div className="text-[11px] text-slate-300">{t('sales')} ({r.saleBills.length})</div>
+              <div className="mt-0.5 font-num font-bold text-sm sm:text-base text-white">
+                {fmtSAR(r.salesAmt)}
+              </div>
+            </div>
+            <div className="rounded-2xl bg-white/5 border border-white/10 p-3">
+              <div className="text-[11px] text-slate-300">{t('cash_paid')} ({r.cashCount})</div>
+              <div className="mt-0.5 font-num font-bold text-sm sm:text-base text-[#c8ff4d]">
+                {fmtSAR(r.cashPaid)}
+              </div>
+            </div>
+            <div className="rounded-2xl bg-white/5 border border-white/10 p-3">
+              <div className="text-[11px] text-slate-300">{t('transfer')} ({r.transferCount})</div>
+              <div className="mt-0.5 font-num font-bold text-sm sm:text-base text-[#2de2c4]">
+                {fmtSAR(r.transferPaid)}
+              </div>
+            </div>
+            <div className="rounded-2xl bg-rose-500/10 border border-rose-400/25 p-3">
+              <div className="text-[11px] text-rose-200">{t('expenses')} ({r.expenses.length})</div>
+              <div className="mt-0.5 font-num font-bold text-sm sm:text-base text-rose-300">
+                {fmtSAR(r.expTotal)}
+              </div>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-white/10 text-[11px] font-num text-slate-300">
+            <span>
+              Qty Sold: <strong className="text-white">{fmt(r.qtySold)}</strong>
+            </span>
+            <span>
+              Returns: <strong className="text-violet-300">{fmt(r.retTray)}T · {fmt(r.retCarton)}C</strong>
+            </span>
+            <span>
+              Other: <strong className="text-amber-300">{r.otherBills.length}</strong>
+            </span>
+          </div>
+        </section>
+
+        {/* Live Location & Active Assigned Invoices for this Salesman */}
+        <SalesmanProfileLocationCard
+          salesmanName={r.displayName}
+          repName={r.repName}
+          location={getRowLocation(r)}
+          assignments={getRowAssignments(r)}
+          onToggleGps={onToggleGps}
+          onOpenFullMap={onOpenLiveMap}
+        />
+
+        {/* Sub-Tabs: Sales / Returns / Expenses / Other */}
+        <div className="grid grid-cols-4 gap-1 p-1 rounded-2xl bg-[#e2ece7] dark:bg-[#1c2420]">
+          {(
+            [
+              { id: 'sales', label: t('sales'), count: r.saleBills.length, Icon: Package, activeClass: 'bg-[#c8ff4d] text-[#0a0c0a]' },
+              { id: 'returns', label: t('returns'), count: r.returnBills.length, Icon: RotateCcw, activeClass: 'bg-violet-500 text-white' },
+              { id: 'expenses', label: t('expenses'), count: r.expenses.length, Icon: Receipt, activeClass: 'bg-rose-500 text-white' },
+              { id: 'other', label: 'Other', count: r.otherBills.length, Icon: Layers, activeClass: 'bg-[#0a0c0a] dark:bg-white text-white dark:text-[#0a0c0a]' },
+            ] as const
+          ).map(({ id, label, count, Icon, activeClass }) => {
+            const active = detailTab === id;
+            return (
+              <button
+                key={id}
+                type="button"
+                onClick={() => setDetailTab(id)}
+                className={`min-h-[44px] px-1.5 rounded-xl text-[11px] font-bold transition-all flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1.5 ${
+                  active
+                    ? `${activeClass} shadow-xs`
+                    : 'text-slate-600 dark:text-slate-300 hover:bg-white/60 dark:hover:bg-white/5'
+                }`}
+              >
+                <Icon className="w-3.5 h-3.5 shrink-0 hidden sm:block" />
+                <span className="truncate max-w-full">{label}</span>
+                <span
+                  className={`font-num text-[10px] leading-none px-1.5 py-0.5 rounded-md ${
+                    active ? 'bg-black/15' : 'bg-black/5 dark:bg-white/10 text-slate-500 dark:text-slate-400'
+                  }`}
+                >
+                  {count}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Tab 1: Sales */}
+        {detailTab === 'sales' && (
+          <section className="space-y-3">
+            {/* Non-overflowing crisp 4-slot status filter */}
+            <div className="grid grid-cols-4 gap-1 p-1 rounded-2xl bg-white dark:bg-[#141A17] border border-[#cfddd6] dark:border-[#26322c]">
+              {(
+                [
+                  { id: 'all', label: t('all'), count: r.saleBills.length },
+                  { id: 'pending', label: t('pending'), count: r.pendingCount },
+                  { id: 'cash', label: 'Cash', count: r.cashCount },
+                  { id: 'transfer', label: t('transfer'), count: r.transferCount },
+                ] as const
+              ).map((st) => {
+                const active = saleStatusFilter === st.id;
+                return (
+                  <button
+                    key={st.id}
+                    type="button"
+                    onClick={() => setSaleStatusFilter(st.id)}
+                    className={`min-h-[40px] px-1 rounded-xl text-[11px] font-bold transition-colors flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1 ${
+                      active
+                        ? 'bg-[#0a0c0a] dark:bg-[#c8ff4d] text-white dark:text-[#0a0c0a]'
+                        : 'text-slate-600 dark:text-slate-400 hover:bg-[#eef4f1] dark:hover:bg-[#1c2420]'
+                    }`}
+                  >
+                    <span className="truncate max-w-full">{st.label}</span>
+                    <span
+                      className={`font-num text-[10px] leading-none px-1 py-0.5 rounded ${
+                        active ? 'bg-white/20 dark:bg-black/15' : 'bg-black/5 dark:bg-white/10'
+                      }`}
+                    >
+                      {st.count}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+
+            {hasDup && (
+              <button
+                type="button"
+                onClick={() => setMergeOpen(true)}
+                className="w-full min-h-[38px] px-3 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-700/70 text-xs font-bold text-amber-800 dark:text-amber-300 flex items-center justify-center gap-1.5"
+              >
+                <GitMerge className="w-3.5 h-3.5" />
+                <span>Auto-Merge Duplicates</span>
+              </button>
+            )}
+
+            {r.saleBills.length >= 2 && (
+              <div className="relative">
+                <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  type="text"
+                  value={saleSearch}
+                  onChange={(e) => setSaleSearch(e.target.value)}
+                  placeholder={t('search_client')}
+                  className="w-full min-h-[42px] pl-9 pr-8 rounded-xl bg-white dark:bg-[#141A17] border border-[#cfddd6] dark:border-[#26322c] text-xs text-[#141A17] dark:text-white placeholder:text-slate-400"
+                />
+                {saleSearch && (
+                  <button
+                    type="button"
+                    onClick={() => setSaleSearch('')}
+                    aria-label={t('clear')}
+                    className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-slate-400"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                )}
+              </div>
+            )}
+
+            {filteredSaleBills.length === 0 ? (
+              <div className="bg-white dark:bg-[#141A17] border border-[#cfddd6] dark:border-[#26322c] rounded-2xl p-6 text-center text-sm text-slate-500 dark:text-slate-400">
+                No sales found for {periodLabel}.
+              </div>
+            ) : (
+              <div className="space-y-2.5">
+                {filteredSaleBills.map((b) => {
+                  const ps = b.entry.payStatus || 'pending';
+                  const billProducts = b.sheet === 'shop' ? state.shop.P : state.P;
+                  const items = Object.entries(b.entry.q)
+                    .filter(([, q]) => Number(q) > 0)
+                    .map(([k, q]) => `${productName(billProducts, k)} ×${q}`)
+                    .join(', ');
+                  const isDup =
+                    periodMode === 'day' &&
+                    dupEntryKeys.has(`${b.sheet}__${b.entry.id || b.idx}`);
+                  const paidVal =
+                    ps === 'cash' || ps === 'transfer'
+                      ? Number(b.entry.paidAmt) > 0
+                        ? Number(b.entry.paidAmt)
+                        : b.total
+                      : 0;
+                  const balVal =
+                    ps === 'cash' || ps === 'transfer'
+                      ? Math.max(0, Math.round((b.total - paidVal) * 100) / 100)
+                      : 0;
+                  const selectColor =
+                    ps === 'cash'
+                      ? 'bg-[#c8ff4d]/20 border-[#a8e328] text-[#355400] dark:text-[#c8ff4d]'
+                      : ps === 'transfer'
+                      ? 'bg-[#2de2c4]/15 border-[#2de2c4]/60 text-[#0e7562] dark:text-[#2de2c4]'
+                      : 'bg-amber-400/15 border-amber-400/60 text-amber-800 dark:text-amber-300';
+
+                  return (
+                    <div
+                      key={`${b.sheet}_${b.entry.id || b.idx}`}
+                      className={`rounded-2xl bg-white dark:bg-[#141A17] border p-4 space-y-2.5 text-xs ${
+                        isDup
+                          ? 'border-amber-300 dark:border-amber-700/80'
+                          : 'border-[#cfddd6] dark:border-[#26322c]'
+                      }`}
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <span
+                              className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${
+                                b.sheet === 'shop'
+                                  ? 'bg-sky-100 text-sky-800 dark:bg-sky-950/60 dark:text-sky-300'
+                                  : 'bg-[#e6fbf5] text-[#0e7562] dark:bg-[#162c22] dark:text-[#2de2c4]'
+                              }`}
+                            >
+                              {b.sheet === 'shop' ? 'Shop' : 'WH'}
+                            </span>
+                            <span className="text-sm font-bold text-[#141A17] dark:text-white">
+                              {b.entry.cl || ENTRY_LABEL[b.entry.t]}
+                            </span>
+                            {periodMode === 'month' && (
+                              <span className="text-[11px] font-num text-slate-400">
+                                {b.entry.d}
+                              </span>
+                            )}
+                            {isDup && (
+                              <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300 text-[10px] font-bold">
+                                Duplicate?
+                              </span>
+                            )}
+                          </div>
+                          <div className="text-slate-500 dark:text-slate-400 break-words mt-1">
+                            {items}
+                          </div>
+                        </div>
+                        <div className="text-right shrink-0">
+                          <div className="text-sm font-num font-bold text-[#141A17] dark:text-white">
+                            {fmtSAR(b.total)}
+                          </div>
+                          <div className="text-[11px] font-num font-semibold text-[#0e7562] dark:text-[#c8ff4d]">
+                            {fmt(b.qty)} qty
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center justify-between gap-2 pt-2 border-t border-[#e2ece7] dark:border-[#26322c]">
+                        <div className="flex items-center gap-2 flex-wrap min-w-0">
+                          <select
+                            value={ps}
+                            onChange={(e) => {
+                              const nextPs = e.target.value as PaymentStatus;
+                              onUpdatePayment(b.sheet, b.idx, {
+                                payStatus: nextPs,
+                                paidAmt: nextPs === 'pending' ? 0 : b.total,
+                              });
+                            }}
+                            aria-label="Payment status"
+                            className={`min-h-[34px] px-2.5 rounded-lg border text-[11px] font-bold ${selectColor}`}
+                          >
+                            <option value="pending">Pending</option>
+                            <option value="cash">Cash Paid</option>
+                            <option value="transfer">Transfer</option>
+                          </select>
+                          {balVal > 0.01 && (
+                            <span className="px-2 py-1 rounded-lg bg-amber-400/20 text-amber-800 dark:text-amber-300 text-[10px] font-num font-bold">
+                              Paid {fmt(paidVal)} · Bal {fmt(balVal)}
+                            </span>
+                          )}
+                        </div>
+                        {onEditEntry && (
+                          <button
+                            type="button"
+                            onClick={() => onEditEntry(b.sheet, b.idx)}
+                            aria-label={t('edit')}
+                            className="min-h-[34px] px-2.5 rounded-lg bg-[#eef4f1] dark:bg-[#1c2420] border border-[#cfddd6] dark:border-[#314139] text-[11px] font-bold text-[#141A17] dark:text-white flex items-center gap-1 shrink-0"
+                          >
+                            <Pencil className="w-3 h-3" />
+                            <span>{t('edit')}</span>
+                          </button>
+                        )}
+                      </div>
+
+                      {b.entry.payNote && (
+                        <div className="text-[11px] text-slate-500 dark:text-slate-400 bg-[#f4f8f6] dark:bg-[#1a221e] rounded-lg px-2.5 py-1.5">
+                          {t('note')}: {b.entry.payNote}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </section>
+        )}
+
+        {/* Tab 2: Returns */}
+        {detailTab === 'returns' && (
+          <section className="space-y-2.5">
+            {r.returnBills.length === 0 ? (
+              <div className="bg-white dark:bg-[#141A17] border border-[#cfddd6] dark:border-[#26322c] rounded-2xl p-6 text-center text-sm text-slate-500 dark:text-slate-400">
+                No returns found for {periodLabel}.
+              </div>
+            ) : (
+              r.returnBills.map((b) => {
+                const billProducts = b.sheet === 'shop' ? state.shop.P : state.P;
+                const items = Object.entries(b.entry.q)
+                  .filter(([, q]) => Number(q) > 0)
+                  .map(([k, q]) => `${productName(billProducts, k)} ×${q}`)
+                  .join(', ');
+                return (
+                  <div
+                    key={`${b.sheet}_${b.entry.id || b.idx}`}
+                    className="rounded-2xl bg-white dark:bg-[#141A17] border border-[#cfddd6] dark:border-[#26322c] p-4 flex items-start justify-between gap-2 text-xs"
+                  >
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <span
+                          className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${
+                            b.sheet === 'shop'
+                              ? 'bg-sky-100 text-sky-800 dark:bg-sky-950/60 dark:text-sky-300'
+                              : 'bg-[#e6fbf5] text-[#0e7562] dark:bg-[#162c22] dark:text-[#2de2c4]'
+                          }`}
+                        >
+                          {b.sheet === 'shop' ? 'Shop' : 'WH'}
+                        </span>
+                        <span className="px-1.5 py-0.5 rounded bg-violet-100 text-violet-800 dark:bg-violet-950/60 dark:text-violet-300 text-[10px] font-bold">
+                          {b.entry.retUnit === 'tray' ? 'Tray' : 'Carton'}
+                        </span>
+                        <span className="text-sm font-bold text-[#141A17] dark:text-white">
+                          {b.entry.cl || ENTRY_LABEL[b.entry.t]}
+                        </span>
+                        {periodMode === 'month' && (
+                          <span className="text-[11px] font-num text-slate-400">{b.entry.d}</span>
+                        )}
+                      </div>
+                      <div className="text-slate-500 dark:text-slate-400 break-words mt-1">
+                        {items}
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <div className="text-right">
+                        <div className="text-sm font-num font-bold text-violet-700 dark:text-violet-300">
+                          {fmt(b.qty)} {b.entry.retUnit === 'tray' ? 'T' : 'C'}
+                        </div>
+                        {b.total > 0 && (
+                          <div className="text-[11px] font-num text-slate-500 dark:text-slate-400">
+                            {fmtSAR(b.total)}
+                          </div>
+                        )}
+                      </div>
+                      {onEditEntry && (
+                        <button
+                          type="button"
+                          onClick={() => onEditEntry(b.sheet, b.idx)}
+                          aria-label={t('edit')}
+                          className="min-h-[34px] min-w-[34px] rounded-lg bg-[#eef4f1] dark:bg-[#1c2420] border border-[#cfddd6] dark:border-[#314139] text-[#141A17] dark:text-white flex items-center justify-center"
+                        >
+                          <Pencil className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                );
+              })
+            )}
+          </section>
+        )}
+
+        {/* Tab 3: Expenses — Clean Breakdown + Well-Aligned Add Form */}
+        {detailTab === 'expenses' && (
+          <section className="space-y-3">
+            {selectedExpenseBreakdown.length > 0 && (
+              <div className="flex flex-wrap gap-1.5">
+                {selectedExpenseBreakdown.map(([cat, info]) => (
+                  <div
+                    key={cat}
+                    className="px-3 py-1.5 rounded-xl bg-white dark:bg-[#141A17] border border-rose-200 dark:border-rose-900/50 text-xs font-bold flex items-center gap-1.5"
+                  >
+                    <span className="text-[#141A17] dark:text-white">{cat}</span>
+                    <span className="font-num text-rose-600 dark:text-rose-400">
+                      {fmtSAR(info.amt)}
+                    </span>
+                    <span className="text-[10px] font-num text-slate-400">({info.count})</span>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            <div className="bg-white dark:bg-[#141A17] border border-[#cfddd6] dark:border-[#26322c] rounded-2xl divide-y divide-[#e2ece7] dark:divide-[#26322c]">
+              {r.expenses.length === 0 ? (
+                <div className="px-4 py-6 text-center text-sm text-slate-500 dark:text-slate-400">
+                  No expenses logged for {periodLabel}.
+                </div>
+              ) : (
+                r.expenses.map((x) => (
+                  <div
+                    key={x.id || `${x.d}-${x.category}-${x.amt}`}
+                    className="px-4 py-3.5 flex items-center justify-between gap-3 text-xs"
+                  >
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span
+                          className={`px-1.5 py-0.5 rounded text-[10px] font-bold shrink-0 ${
+                            x.sheet === 'shop'
+                              ? 'bg-sky-100 text-sky-800 dark:bg-sky-950/60 dark:text-sky-300'
+                              : 'bg-[#e6fbf5] text-[#0e7562] dark:bg-[#162c22] dark:text-[#2de2c4]'
+                          }`}
+                        >
+                          {x.sheet === 'shop' ? 'Shop' : 'WH'}
+                        </span>
+                        <span className="text-sm font-bold text-[#141A17] dark:text-white">
+                          {x.category}
+                        </span>
+                        <span className="text-[11px] font-num text-slate-400">{x.d}</span>
+                      </div>
+                      {x.note && (
+                        <div className="text-slate-500 dark:text-slate-400 truncate mt-0.5">
+                          {x.note}
+                        </div>
+                      )}
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <span className="text-sm font-num font-bold text-rose-600 dark:text-rose-400">
+                        {fmtSAR(x.amt)}
+                      </span>
+                      {x.id && (
+                        <button
+                          type="button"
+                          onClick={() => void onDeleteExpense(x.id!)}
+                          aria-label="Delete expense"
+                          className="min-h-[34px] min-w-[34px] rounded-lg border border-red-200 dark:border-red-900/50 text-red-600 dark:text-red-400 flex items-center justify-center hover:bg-red-50 dark:hover:bg-red-950/30"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+
+            {/* Clean Structured Add Expense Form */}
+            <form
+              onSubmit={(e) => void handleAdminAddExpense(r, e)}
+              className="bg-white dark:bg-[#141A17] border border-rose-200 dark:border-rose-900/50 rounded-2xl p-4 space-y-3"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-bold text-[#141A17] dark:text-white">
+                  {t('add_expense')} · {r.repName}
+                </span>
+                <div className="grid grid-cols-2 gap-1 p-0.5 rounded-xl bg-[#e2ece7] dark:bg-[#1c2420]">
+                  {(['warehouse', 'shop'] as SheetId[]).map((s) => (
+                    <button
+                      key={s}
+                      type="button"
+                      onClick={() => setExpSheet(s)}
+                      className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition-colors ${
+                        expSheet === s
+                          ? 'bg-white dark:bg-[#0a0c0a] text-[#0e7562] dark:text-[#c8ff4d] shadow-xs'
+                          : 'text-slate-500 dark:text-slate-400'
+                      }`}
+                    >
+                      {s === 'shop' ? 'Shop' : 'WH'}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="flex flex-wrap gap-1.5">
+                {SALESMAN_EXPENSE_CATEGORIES.map((c) => {
+                  const active = expCategory === c;
+                  return (
+                    <button
+                      key={c}
+                      type="button"
+                      onClick={() => setExpCategory(c)}
+                      className={`min-h-[34px] px-2.5 rounded-xl text-[11px] font-bold border transition-colors ${
+                        active
+                          ? 'bg-[#c8ff4d] border-[#a8e328] text-[#0a0c0a]'
+                          : 'bg-[#eef4f1] dark:bg-[#1c2420] border-[#cfddd6] dark:border-[#314139] text-slate-700 dark:text-slate-300'
+                      }`}
+                    >
+                      {c}
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <input
+                  type="date"
+                  value={expDate}
+                  onChange={(e) => e.target.value && setExpDate(e.target.value)}
+                  aria-label="Expense date"
+                  className="min-h-[44px] px-3 rounded-xl bg-[#eef4f1] dark:bg-[#1c2420] border border-[#cfddd6] dark:border-[#314139] text-sm font-num font-semibold text-[#141A17] dark:text-white"
+                />
+                <input
+                  type="number"
+                  min="0.01"
+                  step="0.01"
+                  inputMode="decimal"
+                  required
+                  value={expAmt}
+                  onChange={(e) => setExpAmt(e.target.value)}
+                  placeholder={t('amount_sar')}
+                  className="min-h-[44px] px-3 rounded-xl bg-[#eef4f1] dark:bg-[#1c2420] border border-[#b4c9bf] dark:border-[#3a4f45] text-sm font-num font-bold text-[#141A17] dark:text-white placeholder:font-normal placeholder:text-slate-400"
+                />
+              </div>
+
+              <div className="flex flex-col sm:flex-row gap-2.5">
+                <input
+                  type="text"
+                  value={expNote}
+                  onChange={(e) => setExpNote(e.target.value)}
+                  placeholder={t('note_optional')}
+                  className="flex-1 min-h-[44px] px-3 rounded-xl bg-[#eef4f1] dark:bg-[#1c2420] border border-[#cfddd6] dark:border-[#314139] text-sm text-[#141A17] dark:text-white placeholder:text-slate-400"
+                />
+                <button
+                  type="submit"
+                  disabled={savingExp}
+                  className="min-h-[44px] px-5 rounded-xl bg-[#c8ff4d] hover:bg-[#b6f035] text-[#0a0c0a] text-sm font-bold flex items-center justify-center gap-1.5 disabled:opacity-60 shrink-0"
+                >
+                  <Plus className="w-4 h-4 stroke-[2.5]" />
+                  <span>{savingExp ? t('saving') : t('add')}</span>
+                </button>
+              </div>
+            </form>
+          </section>
+        )}
+
+        {/* Tab 4: Other Details (Loose / Broken) */}
+        {detailTab === 'other' && (
+          <section className="space-y-2.5">
+            {r.otherBills.length === 0 ? (
+              <div className="bg-white dark:bg-[#141A17] border border-[#cfddd6] dark:border-[#26322c] rounded-2xl p-6 text-center text-sm text-slate-500 dark:text-slate-400">
+                No loose or broken entries for {periodLabel}.
+              </div>
+            ) : (
+              r.otherBills.map((b) => {
+                const billProducts = b.sheet === 'shop' ? state.shop.P : state.P;
+                const items = Object.entries(b.entry.q)
+                  .filter(([, q]) => Number(q) > 0)
+                  .map(([k, q]) => `${productName(billProducts, k)} ×${q}`)
+                  .join(', ');
+                return (
+                  <div
+                    key={`${b.sheet}_${b.entry.id || b.idx}`}
+                    className="rounded-2xl bg-white dark:bg-[#141A17] border border-[#cfddd6] dark:border-[#26322c] p-4 flex items-start justify-between gap-2 text-xs"
+                  >
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <span
+                          className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${
+                            b.sheet === 'shop'
+                              ? 'bg-sky-100 text-sky-800 dark:bg-sky-950/60 dark:text-sky-300'
+                              : 'bg-[#e6fbf5] text-[#0e7562] dark:bg-[#162c22] dark:text-[#2de2c4]'
+                          }`}
+                        >
+                          {b.sheet === 'shop' ? 'Shop' : 'WH'}
+                        </span>
+                        <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300 text-[10px] font-bold">
+                          {ENTRY_LABEL[b.entry.t]}
+                        </span>
+                        <span className="text-sm font-bold text-[#141A17] dark:text-white">
+                          {b.entry.cl || ENTRY_LABEL[b.entry.t]}
+                        </span>
+                        <span className="text-[11px] font-num text-slate-400">{b.entry.d}</span>
+                      </div>
+                      <div className="text-slate-500 dark:text-slate-400 break-words mt-1">
+                        {items}
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <span className="text-sm font-num font-bold text-[#141A17] dark:text-white">
+                        {fmt(b.qty)} qty
+                      </span>
+                      {onEditEntry && (
+                        <button
+                          type="button"
+                          onClick={() => onEditEntry(b.sheet, b.idx)}
+                          aria-label={t('edit')}
+                          className="min-h-[34px] min-w-[34px] rounded-lg bg-[#eef4f1] dark:bg-[#1c2420] border border-[#cfddd6] dark:border-[#314139] text-[#141A17] dark:text-white flex items-center justify-center"
+                        >
+                          <Pencil className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                );
+              })
+            )}
+          </section>
+        )}
+
+        <DuplicateMergeModal
+          open={mergeOpen}
+          groups={duplicateGroups}
+          state={state}
+          currentUid={currentUid}
+          onClose={() => setMergeOpen(false)}
+          onMergeGroup={onMergeGroup}
+          onMergeAllExact={() => onMergeAllExact(duplicateGroups.filter((g) => g.kind === 'exact'))}
+        />
+      </div>
+    );
+  }
+
+  // =========================================================
+  // ALL SALESMEN OVERVIEW LIST
+  // =========================================================
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      {/* Compact Header with Balanced Actions */}
+      <div className="flex items-center justify-between gap-2.5">
         <div className="flex items-center gap-2.5 min-w-0">
           <button
             type="button"
             onClick={onBack}
             aria-label="Back to Accounts Hub"
-            className="min-h-[42px] min-w-[42px] rounded-xl bg-white dark:bg-[#141A17] border border-[#cfddd6] dark:border-[#26322c] flex items-center justify-center text-slate-600 dark:text-slate-300 shrink-0"
+            className="min-h-[42px] min-w-[42px] rounded-xl bg-white dark:bg-[#141A17] border border-[#cfddd6] dark:border-[#26322c] flex items-center justify-center text-slate-600 dark:text-slate-300 shrink-0 hover:bg-[#eef4f1] dark:hover:bg-[#1c2420]"
           >
-            <ArrowLeft className="w-4 h-4" />
+            <ArrowLeft className="w-4 h-4 rtl:rotate-180" />
           </button>
           <div className="min-w-0">
-            <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-[#141A17] dark:text-white truncate">
+            <h1 className="text-lg sm:text-2xl font-bold tracking-tight text-[#141A17] dark:text-white truncate">
               {t('salesmen_daily')}
             </h1>
-            <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400">
-              {t('salesmen_daily_desc')} · {assignedCount}
+            <p className="text-[11px] sm:text-xs text-slate-500 dark:text-slate-400 truncate">
+              {assignedCount} linked · {periodLabel}
             </p>
           </div>
         </div>
 
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="flex items-center gap-1.5 shrink-0">
+          {periodMode === 'day' && (
+            <button
+              type="button"
+              onClick={() => setMergeOpen(true)}
+              aria-label="Check duplicates"
+              title="Check duplicates"
+              className="min-h-[42px] min-w-[42px] rounded-xl bg-white dark:bg-[#141A17] border border-[#cfddd6] dark:border-[#26322c] text-[#0e7562] dark:text-[#2de2c4] flex items-center justify-center hover:bg-[#eef4f1] dark:hover:bg-[#1c2420]"
+            >
+              <GitMerge className="w-4 h-4" />
+            </button>
+          )}
           <button
             type="button"
             onClick={onGoStaffSetup}
-            className="min-h-[42px] px-3.5 py-2 rounded-xl bg-[#eef4f1] dark:bg-[#1c2420] border border-[#cfddd6] dark:border-[#314139] text-xs font-bold text-[#141A17] dark:text-white flex items-center gap-1.5"
+            className="min-h-[42px] px-3 rounded-xl bg-[#eef4f1] dark:bg-[#1c2420] border border-[#cfddd6] dark:border-[#314139] text-xs font-bold text-[#141A17] dark:text-white flex items-center gap-1.5"
           >
             <UserCheck className="w-4 h-4 text-[#0e7562] dark:text-[#c8ff4d]" />
-            <span>{t('assign')}</span>
+            <span className="hidden sm:inline">{t('assign')}</span>
           </button>
           <button
             type="button"
             onClick={shareAllSummary}
-            className="min-h-[42px] px-3.5 py-2 rounded-xl bg-[#c8ff4d] hover:bg-[#b6f035] text-[#0a0c0a] text-xs font-bold flex items-center gap-1.5"
+            aria-label="Share all"
+            title={t('share')}
+            className="min-h-[42px] min-w-[42px] rounded-xl bg-[#c8ff4d] hover:bg-[#b6f035] text-[#0a0c0a] flex items-center justify-center transition-colors"
           >
             <Share2 className="w-4 h-4" />
-            <span>Share All</span>
           </button>
         </div>
       </div>
 
-      {/* Duplicate Detection & Auto-Merge Banner */}
-      {duplicateGroups.length > 0 && (
+      {/* Duplicate Detection Banner */}
+      {periodMode === 'day' && duplicateGroups.length > 0 && (
         <div
           role="alert"
-          className="rounded-2xl bg-amber-50 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-700/70 px-4 py-3 flex flex-wrap items-center justify-between gap-3"
+          className="rounded-2xl bg-amber-50 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-700/70 px-4 py-3 flex flex-wrap items-center justify-between gap-2.5"
         >
           <div className="flex items-start gap-2 text-xs text-amber-900 dark:text-amber-200 min-w-0">
             <AlertTriangle className="w-4 h-4 mt-0.5 shrink-0 text-amber-600 dark:text-amber-400" />
             <div>
               <strong>
-                {duplicateGroups.length} duplicate/overlap{' '}
-                {duplicateGroups.length === 1 ? 'group' : 'groups'} detected on {date}
+                {duplicateGroups.length} duplicate{' '}
+                {duplicateGroups.length === 1 ? 'group' : 'groups'} on {date}
               </strong>
               <div className="text-[11px] opacity-90">
-                Review &amp; auto-merge so staff and salesman entries are not counted twice.
+                Auto-merge to avoid double-counting.
               </div>
             </div>
           </div>
           <button
             type="button"
             onClick={() => setMergeOpen(true)}
-            className="min-h-[38px] px-3.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-[#0a0c0a] text-xs font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0"
+            className="min-h-[36px] px-3 rounded-xl bg-amber-400 hover:bg-amber-300 text-[#0a0c0a] text-xs font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0"
           >
             <GitMerge className="w-3.5 h-3.5" />
             <span>Review &amp; Merge</span>
@@ -494,136 +1423,83 @@ export const AdminSalesmenView: React.FC<AdminSalesmenViewProps> = ({
         </div>
       )}
 
-      {/* Date & Sheet Filter */}
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="bg-white dark:bg-[#141A17] border border-[#cfddd6] dark:border-[#26322c] rounded-2xl p-1.5 flex items-center gap-1">
-          <button
-            type="button"
-            onClick={() => onDateChange(shiftISO(date, -1))}
-            aria-label="Previous day"
-            className="min-h-[38px] min-w-[38px] rounded-xl flex items-center justify-center text-slate-600 dark:text-slate-300 hover:bg-[#eef4f1] dark:hover:bg-[#1c2420]"
-          >
-            <ChevronLeft className="w-4 h-4" />
-          </button>
-          <input
-            type="date"
-            value={date}
-            onChange={(e) => e.target.value && onDateChange(e.target.value)}
-            aria-label="Select date"
-            className="min-h-[38px] px-2.5 rounded-xl bg-[#eef4f1] dark:bg-[#1c2420] text-sm font-num font-bold text-[#141A17] dark:text-white"
-          />
-          <button
-            type="button"
-            onClick={() => onDateChange(shiftISO(date, 1))}
-            aria-label="Next day"
-            className="min-h-[38px] min-w-[38px] rounded-xl flex items-center justify-center text-slate-600 dark:text-slate-300 hover:bg-[#eef4f1] dark:hover:bg-[#1c2420]"
-          >
-            <ChevronRight className="w-4 h-4" />
-          </button>
-          {date !== todayISO() && (
-            <button
-              type="button"
-              onClick={() => onDateChange(todayISO())}
-              className="min-h-[38px] px-2.5 rounded-xl text-xs font-bold text-[#0e7562] dark:text-[#2de2c4]"
-            >
-              Today
-            </button>
-          )}
-        </div>
+      {/* Date/Month Picker + Day/Month Toggle */}
+      {renderDateAndPeriodControls()}
 
-        <div className="flex items-center gap-2">
-          {duplicateGroups.length === 0 && (
-            <button
-              type="button"
-              onClick={() => setMergeOpen(true)}
-              className="min-h-[38px] px-3 rounded-xl bg-white dark:bg-[#141A17] border border-[#cfddd6] dark:border-[#26322c] text-xs font-semibold text-slate-600 dark:text-slate-300 flex items-center gap-1.5"
-            >
-              <GitMerge className="w-3.5 h-3.5 text-[#0e7562] dark:text-[#2de2c4]" />
-              <span>Check Duplicates</span>
-            </button>
-          )}
-          <div className="grid grid-cols-3 gap-1 p-1 rounded-2xl bg-[#e2ece7] dark:bg-[#1c2420]">
-            {(['all', 'warehouse', 'shop'] as const).map((s) => (
-              <button
-                key={s}
-                type="button"
-                onClick={() => setSheetFilter(s)}
-                className={`min-h-[38px] px-3 rounded-xl text-xs font-bold transition-all ${
-                  sheetFilter === s
-                    ? 'bg-white dark:bg-[#0a0c0a] text-[#0e7562] dark:text-[#c8ff4d] shadow-xs'
-                    : 'text-slate-600 dark:text-slate-400'
-                }`}
-              >
-                {s === 'all' ? 'All' : s === 'warehouse' ? 'WH' : 'Shop'}
-              </button>
-            ))}
-          </div>
-        </div>
-      </div>
-
-      {/* Combined Hero Card */}
-      <section className="relative overflow-hidden bg-gradient-to-b from-[#133126] via-[#1c2420] to-[#0a0c0a] border border-[#2de2c4]/25 text-white rounded-[28px] p-5 space-y-3 shadow-lg shadow-black/25">
-        <div className="flex flex-wrap items-end justify-between gap-3">
-          <div>
+      {/* Combined Hero Card — Balanced 2x2 Grid */}
+      <section className="relative overflow-hidden bg-gradient-to-b from-[#133126] via-[#1c2420] to-[#0a0c0a] border border-[#2de2c4]/25 text-white rounded-[28px] p-5 space-y-4 shadow-lg shadow-black/25">
+        <div className="flex items-start justify-between gap-3">
+          <div className="min-w-0">
             <p className="text-xs font-semibold text-[#2de2c4] flex items-center gap-1.5">
-              <Wallet className="w-3.5 h-3.5" />
-              <span>Total Net Cash to Collect</span>
+              <Wallet className="w-3.5 h-3.5 shrink-0" />
+              <span className="truncate">Net Cash to Collect</span>
             </p>
-            <div className="mt-1 text-3xl font-num font-bold text-[#c8ff4d]">
+            <div className="mt-1 text-3xl sm:text-4xl font-num font-bold text-[#c8ff4d] leading-tight">
               {fmtSAR(totals.handoverCash)}
             </div>
-            {sheetFilter === 'all' && (totals.whSales > 0 || totals.shopSales > 0) && (
+            {(totals.whSales > 0 || totals.shopSales > 0) && (
               <div className="mt-1 text-[11px] font-num text-slate-300">
-                WH: <strong className="text-[#2de2c4]">{fmtSAR(totals.whSales)}</strong> · Shop:{' '}
-                <strong className="text-sky-300">{fmtSAR(totals.shopSales)}</strong>
+                WH {fmtSAR(totals.whSales)} · Shop {fmtSAR(totals.shopSales)}
               </div>
             )}
           </div>
-          <div className="text-right">
-            <div className="text-[11px] text-slate-400">
-              Total Pending ({totals.pendingCount})
+          <div className="rounded-2xl bg-amber-500/15 border border-amber-400/30 px-3 py-2 text-right shrink-0">
+            <div className="text-[10px] font-semibold text-amber-200 flex items-center justify-end gap-1">
+              <Clock className="w-3 h-3" />
+              <span>{t('pending')} ({totals.pendingCount})</span>
             </div>
-            <div className="text-lg font-num font-bold text-amber-300">
+            <div className="mt-0.5 text-sm sm:text-base font-num font-bold text-amber-300">
               {fmtSAR(totals.pendingAmt)}
             </div>
           </div>
         </div>
-        <div className="grid grid-cols-2 sm:grid-cols-6 gap-2 pt-2 border-t border-white/10 text-xs">
-          <div>
-            <div className="text-slate-400">Sales</div>
-            <div className="font-num font-bold text-sm">{fmtSAR(totals.salesAmt)}</div>
-          </div>
-          <div>
-            <div className="text-slate-400">Qty Sold</div>
-            <div className="font-num font-bold text-sm">{fmt(totals.qtySold)}</div>
-          </div>
-          <div>
-            <div className="text-slate-400">Cash ({totals.cashCount})</div>
-            <div className="font-num font-bold text-sm text-[#c8ff4d]">{fmtSAR(totals.cashPaid)}</div>
-          </div>
-          <div>
-            <div className="text-slate-400">Transfer ({totals.transferCount})</div>
-            <div className="font-num font-bold text-sm text-[#2de2c4]">{fmtSAR(totals.transferPaid)}</div>
-          </div>
-          <div>
-            <div className="text-slate-400">Returns</div>
-            <div className="font-num font-bold text-sm text-violet-300">
-              {fmt(totals.retTray)}T · {fmt(totals.retCarton)}C
+
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+          <div className="rounded-2xl bg-white/5 border border-white/10 p-3">
+            <div className="text-[11px] text-slate-300">{t('sales')} ({totals.saleCount})</div>
+            <div className="mt-0.5 font-num font-bold text-sm sm:text-base text-white">
+              {fmtSAR(totals.salesAmt)}
             </div>
           </div>
-          <div>
-            <div className="text-slate-400">Expenses</div>
-            <div className="font-num font-bold text-sm text-rose-300">{fmtSAR(totals.expTotal)}</div>
+          <div className="rounded-2xl bg-white/5 border border-white/10 p-3">
+            <div className="text-[11px] text-slate-300">{t('cash_paid')} ({totals.cashCount})</div>
+            <div className="mt-0.5 font-num font-bold text-sm sm:text-base text-[#c8ff4d]">
+              {fmtSAR(totals.cashPaid)}
+            </div>
           </div>
+          <div className="rounded-2xl bg-white/5 border border-white/10 p-3">
+            <div className="text-[11px] text-slate-300">{t('transfer')} ({totals.transferCount})</div>
+            <div className="mt-0.5 font-num font-bold text-sm sm:text-base text-[#2de2c4]">
+              {fmtSAR(totals.transferPaid)}
+            </div>
+          </div>
+          <div className="rounded-2xl bg-rose-500/10 border border-rose-400/25 p-3">
+            <div className="text-[11px] text-rose-200">{t('expenses')} ({totals.expCount})</div>
+            <div className="mt-0.5 font-num font-bold text-sm sm:text-base text-rose-300">
+              {fmtSAR(totals.expTotal)}
+            </div>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-white/10 text-[11px] font-num text-slate-300">
+          <span>
+            Qty Sold: <strong className="text-white">{fmt(totals.qtySold)}</strong>
+          </span>
+          <span>
+            Returns: <strong className="text-violet-300">{fmt(totals.retTray)}T · {fmt(totals.retCarton)}C</strong>
+          </span>
+          <span>
+            Other: <strong className="text-amber-300">{totals.otherCount}</strong>
+          </span>
         </div>
       </section>
 
-      {/* Per-Salesman List */}
+      {/* Per-Salesman Clickable Cards — Zero Orphan Grid Cells */}
       <div className="space-y-3">
         {rows.length === 0 ? (
-          <div className="bg-white dark:bg-[#141A17] border border-[#cfddd6] dark:border-[#26322c] rounded-2xl p-6 text-center space-y-2">
+          <div className="bg-white dark:bg-[#141A17] border border-[#cfddd6] dark:border-[#26322c] rounded-2xl p-6 text-center space-y-2.5">
             <p className="text-sm font-semibold text-slate-600 dark:text-slate-300">
-              No salesman sales or expenses for {date}.
+              No salesman sales or expenses for {periodLabel}.
             </p>
             <button
               type="button"
@@ -636,375 +1512,169 @@ export const AdminSalesmenView: React.FC<AdminSalesmenViewProps> = ({
           </div>
         ) : (
           rows.map((r) => {
-            const expanded = expandedKey === r.key;
             const avatarSrc = r.email ? avatarMap[r.email] : undefined;
-            const hasDup = r.bills.some((b) => dupEntryKeys.has(`${b.sheet}__${b.entry.id || b.idx}`));
+            const hasDup =
+              periodMode === 'day' &&
+              [...r.saleBills, ...r.returnBills, ...r.otherBills].some((b) =>
+                dupEntryKeys.has(`${b.sheet}__${b.entry.id || b.idx}`)
+              );
             return (
-              <section
+              <div
                 key={r.key}
-                className={`bg-white dark:bg-[#141A17] border rounded-2xl overflow-hidden ${
+                role="button"
+                tabIndex={0}
+                onClick={() => openSalesmanDetail(r)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    openSalesmanDetail(r);
+                  }
+                }}
+                className={`bg-white dark:bg-[#141A17] border rounded-2xl p-4 space-y-3 cursor-pointer hover:border-[#2de2c4]/70 dark:hover:border-[#c8ff4d]/60 active:scale-[0.995] transition-all ${
                   hasDup
                     ? 'border-amber-300 dark:border-amber-700/80'
                     : 'border-[#cfddd6] dark:border-[#26322c]'
                 }`}
               >
-                <div className="p-4 space-y-3">
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-3 min-w-0">
-                      <ProfileAvatar
-                        src={avatarSrc}
-                        name={r.displayName}
-                        email={r.email || r.repName}
-                        role="salesman"
-                        sizeClass="w-11 h-11"
-                      />
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-2 flex-wrap">
-                          <span className="text-sm sm:text-base font-bold text-[#141A17] dark:text-white truncate">
-                            {r.repName}
+                {/* Row 1: Identity + Handover Highlight + Share */}
+                <div className="flex items-center justify-between gap-2.5">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <ProfileAvatar
+                      src={avatarSrc}
+                      name={r.displayName}
+                      email={r.email || r.repName}
+                      role="salesman"
+                      sizeClass="w-10 h-10 shrink-0"
+                    />
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <span className="text-sm sm:text-base font-bold text-[#141A17] dark:text-white truncate">
+                          {r.repName}
+                        </span>
+                        {r.whQty > 0 && (
+                          <span className="px-1.5 py-0.5 rounded bg-[#e6fbf5] text-[#0e7562] dark:bg-[#162c22] dark:text-[#2de2c4] text-[10px] font-bold">
+                            WH {fmt(r.whQty)}
                           </span>
-                          {r.whQty > 0 && (
-                            <span className="px-1.5 py-0.5 rounded bg-[#e6fbf5] text-[#0e7562] dark:bg-[#162c22] dark:text-[#2de2c4] text-[10px] font-bold">
-                              WH {fmt(r.whQty)}
-                            </span>
-                          )}
-                          {r.shopQty > 0 && (
-                            <span className="px-1.5 py-0.5 rounded bg-sky-100 text-sky-800 dark:bg-sky-950/60 dark:text-sky-300 text-[10px] font-bold">
-                              Shop {fmt(r.shopQty)}
-                            </span>
-                          )}
-                          {hasDup && (
-                            <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300 text-[10px] font-bold">
-                              Duplicate
-                            </span>
-                          )}
-                          {r.linked && (
-                            <span className="text-[10px] font-semibold text-slate-400">
-                              Login linked
-                            </span>
-                          )}
-                        </div>
-                        <div className="text-xs text-slate-500 dark:text-slate-400 truncate">
-                          {r.email || 'Sales rep entry'}
-                          {sheetFilter === 'all' && (r.whSales > 0 || r.shopSales > 0)
-                            ? ` · WH ${fmtSAR(r.whSales)} / Shop ${fmtSAR(r.shopSales)}`
-                            : ''}
-                        </div>
+                        )}
+                        {r.shopQty > 0 && (
+                          <span className="px-1.5 py-0.5 rounded bg-sky-100 text-sky-800 dark:bg-sky-950/60 dark:text-sky-300 text-[10px] font-bold">
+                            Shop {fmt(r.shopQty)}
+                          </span>
+                        )}
+                        {hasDup && (
+                          <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300 text-[10px] font-bold">
+                            Dup
+                          </span>
+                        )}
                       </div>
-                    </div>
-
-                    <div className="flex items-center gap-1.5 shrink-0">
-                      <button
-                        type="button"
-                        onClick={() => shareOneSalesman(r)}
-                        aria-label={`Share report for ${r.repName}`}
-                        className="min-h-[38px] min-w-[38px] rounded-xl bg-[#e6fbf5] dark:bg-[#162c22] text-[#0e7562] dark:text-[#2de2c4] flex items-center justify-center"
-                      >
-                        <Share2 className="w-4 h-4" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setExpandedKey(expanded ? null : r.key)}
-                        aria-label={expanded ? 'Collapse details' : 'Expand details'}
-                        className="min-h-[38px] px-2.5 rounded-xl bg-[#eef4f1] dark:bg-[#1c2420] text-xs font-bold text-slate-700 dark:text-slate-200 flex items-center gap-1"
-                      >
-                        <span>Details</span>
-                        {expanded ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
-                      </button>
+                      <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                        <span>
+                          Handover:{' '}
+                          <strong className="font-num text-[#0e7562] dark:text-[#c8ff4d]">
+                            {fmtSAR(r.handoverCash)}
+                          </strong>
+                          {r.qtySold > 0 ? ` · ${fmt(r.qtySold)} qty` : ''}
+                        </span>
+                        {(() => {
+                          const rowLoc = getRowLocation(r);
+                          const rowAssign = getRowAssignments(r);
+                          const enRoute = rowAssign.find((a) => a.status === 'en_route');
+                          if (enRoute) {
+                            return (
+                              <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300 text-[10px] font-bold">
+                                <Truck className="w-3 h-3" />
+                                On the Way · {enRoute.invoiceNo}
+                              </span>
+                            );
+                          }
+                          if (rowLoc) {
+                            return (
+                              <span className="inline-flex items-center gap-0.5 text-[10px] font-semibold text-sky-600 dark:text-sky-400">
+                                <MapPin className="w-3 h-3" />
+                                {formatRelativeTime(rowLoc.updatedAtMs)}
+                              </span>
+                            );
+                          }
+                          return null;
+                        })()}
+                      </div>
                     </div>
                   </div>
 
-                  <div className="grid grid-cols-3 sm:grid-cols-7 gap-2 pt-2 border-t border-[#e2ece7] dark:border-[#26322c] text-xs">
-                    <div>
-                      <div className="text-[11px] text-slate-500 dark:text-slate-400">Sales</div>
-                      <div className="font-num font-bold text-[#141A17] dark:text-white">
-                        {fmtSAR(r.salesAmt)}
-                      </div>
+                  <div className="flex items-center gap-1 shrink-0">
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        shareOneSalesman(r);
+                      }}
+                      aria-label={`Share report for ${r.repName}`}
+                      title={t('share')}
+                      className="min-h-[36px] min-w-[36px] rounded-xl bg-[#e6fbf5] dark:bg-[#162c22] text-[#0e7562] dark:text-[#2de2c4] flex items-center justify-center hover:bg-[#d2f5eb] dark:hover:bg-[#1d3a2c]"
+                    >
+                      <Share2 className="w-4 h-4" />
+                    </button>
+                    <ChevronRight className="w-4 h-4 text-slate-400 rtl:rotate-180 shrink-0" />
+                  </div>
+                </div>
+
+                {/* Row 2: Balanced 2x2 / 4-across metric tiles */}
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                  <div className="rounded-xl bg-[#f4f8f6] dark:bg-[#1a221e] px-3 py-2">
+                    <div className="text-[10px] font-medium text-slate-500 dark:text-slate-400">
+                      {t('sales')} ({r.saleBills.length})
                     </div>
-                    <div>
-                      <div className="text-[11px] text-slate-500 dark:text-slate-400">Qty</div>
-                      <div className="font-num font-bold text-[#141A17] dark:text-white">
-                        {fmt(r.qtySold)}
-                      </div>
+                    <div className="font-num font-bold text-xs sm:text-sm text-[#141A17] dark:text-white">
+                      {fmtSAR(r.salesAmt)}
                     </div>
-                    <div>
-                      <div className="text-[11px] text-slate-500 dark:text-slate-400">
-                        Cash ({r.cashCount})
-                      </div>
-                      <div className="font-num font-bold text-[#0e7562] dark:text-[#c8ff4d]">
-                        {fmtSAR(r.cashPaid)}
-                      </div>
+                  </div>
+                  <div className="rounded-xl bg-[#f4f8f6] dark:bg-[#1a221e] px-3 py-2">
+                    <div className="text-[10px] font-medium text-slate-500 dark:text-slate-400">
+                      Cash ({r.cashCount})
                     </div>
-                    <div>
-                      <div className="text-[11px] text-slate-500 dark:text-slate-400">
-                        Tr ({r.transferCount})
-                      </div>
-                      <div className="font-num font-bold text-[#0e7562] dark:text-[#2de2c4]">
-                        {fmtSAR(r.transferPaid)}
-                      </div>
+                    <div className="font-num font-bold text-xs sm:text-sm text-[#0e7562] dark:text-[#c8ff4d]">
+                      {fmtSAR(r.cashPaid)}
                     </div>
-                    <div>
-                      <div className="text-[11px] text-slate-500 dark:text-slate-400">
-                        Returns
-                      </div>
-                      <div className="font-num font-bold text-violet-700 dark:text-violet-300">
-                        {fmt(r.retTray)}T · {fmt(r.retCarton)}C
-                      </div>
+                  </div>
+                  <div className="rounded-xl bg-[#f4f8f6] dark:bg-[#1a221e] px-3 py-2">
+                    <div className="text-[10px] font-medium text-slate-500 dark:text-slate-400">
+                      {t('transfer')} ({r.transferCount})
                     </div>
-                    <div>
-                      <div className="text-[11px] text-slate-500 dark:text-slate-400">Expenses</div>
-                      <div className="font-num font-bold text-rose-600 dark:text-rose-400">
-                        {fmtSAR(r.expTotal)}
-                      </div>
+                    <div className="font-num font-bold text-xs sm:text-sm text-[#0e7562] dark:text-[#2de2c4]">
+                      {fmtSAR(r.transferPaid)}
                     </div>
-                    <div className="rounded-lg bg-[#eef4f1] dark:bg-[#1c2420] px-2 py-1">
-                      <div className="text-[10px] font-semibold text-slate-500 dark:text-slate-400">
-                        Handover
-                      </div>
-                      <div className="font-num font-bold text-[#0e7562] dark:text-[#c8ff4d]">
-                        {fmtSAR(r.handoverCash)}
-                      </div>
+                  </div>
+                  <div className="rounded-xl bg-rose-50/80 dark:bg-rose-950/35 px-3 py-2">
+                    <div className="text-[10px] font-medium text-rose-700/80 dark:text-rose-300/80">
+                      {t('expenses')} ({r.expenses.length})
+                    </div>
+                    <div className="font-num font-bold text-xs sm:text-sm text-rose-600 dark:text-rose-400">
+                      {fmtSAR(r.expTotal)}
                     </div>
                   </div>
                 </div>
 
-                {expanded && (
-                  <div className="border-t border-[#e2ece7] dark:border-[#26322c] bg-[#f6faf8] dark:bg-[#0f1512] p-4 space-y-4">
-                    {/* Bills */}
-                    <div className="space-y-2">
-                      <div className="flex items-center justify-between gap-2">
-                        <div className="text-xs font-bold text-slate-500 dark:text-slate-400">
-                          Bills ({r.bills.length}) · Pending {fmtSAR(r.pendingAmt)}
-                        </div>
-                        {hasDup && (
-                          <button
-                            type="button"
-                            onClick={() => setMergeOpen(true)}
-                            className="text-[11px] font-bold text-amber-700 dark:text-amber-300 underline flex items-center gap-1"
-                          >
-                            <GitMerge className="w-3 h-3" />
-                            <span>Auto-Merge</span>
-                          </button>
-                        )}
-                      </div>
-                      {r.bills.length === 0 ? (
-                        <div className="text-xs text-slate-400">No bills on {date}.</div>
-                      ) : (
-                        <div className="space-y-2">
-                          {r.bills.map((b) => {
-                            const ps = b.entry.payStatus || 'pending';
-                            const billProducts = b.sheet === 'shop' ? state.shop.P : state.P;
-                            const items = Object.entries(b.entry.q)
-                              .filter(([, q]) => Number(q) > 0)
-                              .map(([k, q]) => `${productName(billProducts, k)} ×${q}`)
-                              .join(', ');
-                            const isDup = dupEntryKeys.has(`${b.sheet}__${b.entry.id || b.idx}`);
-                            return (
-                              <div
-                                key={`${b.sheet}_${b.entry.id || b.idx}`}
-                                className={`rounded-xl bg-white dark:bg-[#141A17] border p-3 flex flex-wrap items-center justify-between gap-2 text-xs ${
-                                  isDup
-                                    ? 'border-amber-300 dark:border-amber-700/80'
-                                    : 'border-[#e2ece7] dark:border-[#26322c]'
-                                }`}
-                              >
-                                <div className="min-w-0">
-                                  <div className="flex items-center gap-1.5 flex-wrap">
-                                    <span
-                                      className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${
-                                        b.sheet === 'shop'
-                                          ? 'bg-sky-100 text-sky-800 dark:bg-sky-950/60 dark:text-sky-300'
-                                          : 'bg-[#e6fbf5] text-[#0e7562] dark:bg-[#162c22] dark:text-[#2de2c4]'
-                                      }`}
-                                    >
-                                      {b.sheet === 'shop' ? 'Shop' : 'WH'}
-                                    </span>
-                                    <span className="font-bold text-[#141A17] dark:text-white">
-                                      {b.entry.cl || ENTRY_LABEL[b.entry.t]}
-                                    </span>
-                                    <span className="font-normal text-slate-400">
-                                      · Qty {fmt(b.qty)}
-                                      {b.entry.t === 'ret' && b.entry.retUnit
-                                        ? ` ${b.entry.retUnit === 'tray' ? 'Tray' : 'Carton'}`
-                                        : ''}
-                                    </span>
-                                    {isDup && (
-                                      <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300 text-[10px] font-bold">
-                                        Duplicate?
-                                      </span>
-                                    )}
-                                  </div>
-                                  <div className="text-slate-500 dark:text-slate-400 break-words mt-0.5">
-                                    {items}
-                                  </div>
-                                </div>
-                                <div className="flex items-center gap-2 shrink-0">
-                                  {b.entry.t === 'ret' && Number(b.entry.amt) > 0 && (
-                                    <span className="font-num font-bold text-violet-700 dark:text-violet-300">
-                                      {fmtSAR(Number(b.entry.amt))}
-                                    </span>
-                                  )}
-                                  {b.entry.t === 'sale' && (() => {
-                                    const paidVal =
-                                      ps === 'cash' || ps === 'transfer'
-                                        ? Number(b.entry.paidAmt) > 0
-                                          ? Number(b.entry.paidAmt)
-                                          : b.total
-                                        : 0;
-                                    const balVal =
-                                      ps === 'cash' || ps === 'transfer'
-                                        ? Math.max(0, Math.round((b.total - paidVal) * 100) / 100)
-                                        : 0;
-                                    return (
-                                      <>
-                                        <div className="text-right">
-                                          <div className="font-num font-bold text-[#141A17] dark:text-white">
-                                            {fmtSAR(b.total)}
-                                          </div>
-                                          {balVal > 0.01 && (
-                                            <div className="text-[10px] font-num font-semibold text-amber-700 dark:text-amber-300">
-                                              Paid {fmt(paidVal)} · Bal {fmt(balVal)}
-                                            </div>
-                                          )}
-                                        </div>
-                                        <select
-                                          value={ps}
-                                          onChange={(e) => {
-                                            const nextPs = e.target.value as PaymentStatus;
-                                            onUpdatePayment(b.sheet, b.idx, {
-                                              payStatus: nextPs,
-                                              paidAmt: nextPs === 'pending' ? 0 : b.total,
-                                            });
-                                          }}
-                                          aria-label="Payment status"
-                                          className="min-h-[32px] px-2 rounded-lg bg-[#eef4f1] dark:bg-[#1c2420] border border-[#cfddd6] dark:border-[#314139] text-[11px] font-bold text-[#141A17] dark:text-white"
-                                        >
-                                          <option value="pending">Pending</option>
-                                          <option value="cash">Cash Paid</option>
-                                          <option value="transfer">Transfer</option>
-                                        </select>
-                                      </>
-                                    );
-                                  })()}
-                                </div>
-                              </div>
-                            );
-                          })}
-                        </div>
-                      )}
-                    </div>
-
-                    {/* Expenses + Quick Admin Add */}
-                    <div className="space-y-2">
-                      <div className="text-xs font-bold text-slate-500 dark:text-slate-400">
-                        Expenses ({r.expenses.length}) · {fmtSAR(r.expTotal)}
-                      </div>
-                      {r.expenses.length > 0 && (
-                        <div className="space-y-1.5">
-                          {r.expenses.map((x) => (
-                            <div
-                              key={x.id || `${x.d}-${x.category}-${x.amt}`}
-                              className="rounded-xl bg-white dark:bg-[#141A17] border border-[#e2ece7] dark:border-[#26322c] px-3 py-2 flex items-center justify-between gap-2 text-xs"
-                            >
-                              <div className="min-w-0 flex items-center gap-2">
-                                <span
-                                  className={`px-1.5 py-0.5 rounded text-[10px] font-bold shrink-0 ${
-                                    x.sheet === 'shop'
-                                      ? 'bg-sky-100 text-sky-800 dark:bg-sky-950/60 dark:text-sky-300'
-                                      : 'bg-[#e6fbf5] text-[#0e7562] dark:bg-[#162c22] dark:text-[#2de2c4]'
-                                  }`}
-                                >
-                                  {x.sheet === 'shop' ? 'Shop' : 'WH'}
-                                </span>
-                                <div className="min-w-0 truncate">
-                                  <span className="font-bold text-[#141A17] dark:text-white">
-                                    {x.category}
-                                  </span>
-                                  {x.note && (
-                                    <span className="text-slate-500 dark:text-slate-400">
-                                      {' '}
-                                      · {x.note}
-                                    </span>
-                                  )}
-                                </div>
-                              </div>
-                              <div className="flex items-center gap-2 shrink-0">
-                                <span className="font-num font-bold text-rose-600 dark:text-rose-400">
-                                  {fmtSAR(x.amt)}
-                                </span>
-                                {x.id && (
-                                  <button
-                                    type="button"
-                                    onClick={() => void onDeleteExpense(x.id!)}
-                                    aria-label="Delete expense"
-                                    className="min-h-[30px] min-w-[30px] rounded-lg border border-red-200 dark:border-red-900/50 text-red-600 dark:text-red-400 flex items-center justify-center"
-                                  >
-                                    <Trash2 className="w-3.5 h-3.5" />
-                                  </button>
-                                )}
-                              </div>
-                            </div>
-                          ))}
-                        </div>
-                      )}
-
-                      <form
-                        onSubmit={(e) => void handleAdminAddExpense(r, e)}
-                        className="grid grid-cols-1 sm:grid-cols-12 gap-2 pt-1"
-                      >
-                        <select
-                          value={expCategory}
-                          onChange={(e) => setExpCategory(e.target.value as SalesmanExpenseCategory)}
-                          className="sm:col-span-3 min-h-[38px] px-2.5 rounded-lg bg-white dark:bg-[#141A17] border border-[#cfddd6] dark:border-[#314139] text-xs font-semibold text-[#141A17] dark:text-white"
-                        >
-                          {SALESMAN_EXPENSE_CATEGORIES.map((c) => (
-                            <option key={c} value={c}>
-                              {c}
-                            </option>
-                          ))}
-                        </select>
-                        {sheetFilter === 'all' && (
-                          <select
-                            value={expSheet}
-                            onChange={(e) => setExpSheet(e.target.value as SheetId)}
-                            className="sm:col-span-2 min-h-[38px] px-2 rounded-lg bg-white dark:bg-[#141A17] border border-[#cfddd6] dark:border-[#314139] text-xs font-semibold text-[#141A17] dark:text-white"
-                          >
-                            <option value="warehouse">WH</option>
-                            <option value="shop">Shop</option>
-                          </select>
-                        )}
-                        <input
-                          type="number"
-                          min="0.01"
-                          step="0.01"
-                          required
-                          value={expAmt}
-                          onChange={(e) => setExpAmt(e.target.value)}
-                          placeholder="SAR"
-                          className="sm:col-span-2 min-h-[38px] px-2.5 rounded-lg bg-white dark:bg-[#141A17] border border-[#cfddd6] dark:border-[#314139] text-xs font-num text-[#141A17] dark:text-white"
-                        />
-                        <input
-                          type="text"
-                          value={expNote}
-                          onChange={(e) => setExpNote(e.target.value)}
-                          placeholder="Note (optional)"
-                          className={`${
-                            sheetFilter === 'all' ? 'sm:col-span-3' : 'sm:col-span-5'
-                          } min-h-[38px] px-2.5 rounded-lg bg-white dark:bg-[#141A17] border border-[#cfddd6] dark:border-[#314139] text-xs text-[#141A17] dark:text-white`}
-                        />
-                        <button
-                          type="submit"
-                          disabled={savingExp}
-                          className="sm:col-span-2 min-h-[38px] px-3 rounded-lg bg-[#c8ff4d] text-[#0a0c0a] text-xs font-bold flex items-center justify-center gap-1 disabled:opacity-60"
-                        >
-                          <Plus className="w-3.5 h-3.5" />
-                          <span>Add Exp</span>
-                        </button>
-                      </form>
-                    </div>
+                {/* Row 3: Compact Secondary Footer (only relevant counts) */}
+                {(r.pendingCount > 0 || r.returnBills.length > 0 || r.otherBills.length > 0) && (
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1 pt-2 border-t border-[#e2ece7] dark:border-[#26322c] text-[11px] font-num">
+                    {r.pendingCount > 0 && (
+                      <span className="font-semibold text-amber-700 dark:text-amber-300">
+                        Pending {r.pendingCount} ({fmtSAR(r.pendingAmt)})
+                      </span>
+                    )}
+                    {r.returnBills.length > 0 && (
+                      <span className="font-semibold text-violet-700 dark:text-violet-300">
+                        Returns {fmt(r.retTray)}T · {fmt(r.retCarton)}C
+                      </span>
+                    )}
+                    {r.otherBills.length > 0 && (
+                      <span className="font-semibold text-slate-600 dark:text-slate-300">
+                        Other {r.otherBills.length}
+                      </span>
+                    )}
                   </div>
                 )}
-              </section>
+              </div>
             );
           })
         )}

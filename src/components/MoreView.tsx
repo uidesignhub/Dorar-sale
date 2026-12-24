@@ -1,7 +1,9 @@
 import React, { useRef, useState } from 'react';
 import {
+  Bluetooth,
   CalendarClock,
   Camera,
+  CheckCircle2,
   Download,
   Eye,
   EyeOff,
@@ -10,8 +12,10 @@ import {
   Monitor,
   Moon,
   Plus,
+  Printer,
   RotateCcw,
   Sun,
+  Target,
   Trash2,
   Upload,
   UserPlus,
@@ -29,8 +33,28 @@ import {
   todayISO,
 } from '../data/seed';
 import { FullCloudBackupPayload, MAIN_ADMIN_EMAIL } from '../lib/firestoreStore';
+import {
+  PrinterPaperWidth,
+  connectBluetoothPrinter,
+  disconnectBluetoothPrinter,
+  formatEscPosReceipt,
+  getConnectedPrinterName,
+  isWebBluetoothSupported,
+  loadPrinterSettings,
+  openPrintableReceiptWindow,
+  savePrinterSettings,
+  sendEscPosText,
+} from '../lib/thermalPrinter';
 import { isValidEmail, normalizeEmail } from '../lib/validation';
-import { SheetId, StaffMember, ThemeMode, UserRole, WarehouseState } from '../types/warehouse';
+import {
+  SalesmanPageKey,
+  SalesmanTarget,
+  SheetId,
+  StaffMember,
+  ThemeMode,
+  UserRole,
+  WarehouseState,
+} from '../types/warehouse';
 import { ConfirmSheet } from './ConfirmSheet';
 import { PWAInstallButton } from './PWAInstallButton';
 import { ProfileAvatar } from './ProfileAvatar';
@@ -53,9 +77,17 @@ interface MoreViewProps {
     name: string,
     repName?: string,
     assignedSheet?: SheetId,
-    canViewStock?: boolean
+    pageFlags?: Partial<Record<SalesmanPageKey, boolean>>
   ) => Promise<void>;
-  onToggleSalesmanStock?: (email: string, canViewStock: boolean) => Promise<void>;
+  onToggleSalesmanPage?: (
+    email: string,
+    pageKey: SalesmanPageKey,
+    enabled: boolean
+  ) => Promise<void>;
+  salesmanTargets?: SalesmanTarget[];
+  onSaveSalesmanTarget?: (
+    item: Omit<SalesmanTarget, 'id' | 'updatedAtMs'>
+  ) => Promise<void>;
   onRemoveStaff: (email: string) => Promise<void>;
   assignedRepName?: string;
   assignedSheet?: SheetId;
@@ -86,7 +118,9 @@ export const MoreView: React.FC<MoreViewProps> = ({
   onThemeChange,
   onSignOut,
   onAddStaff,
-  onToggleSalesmanStock,
+  onToggleSalesmanPage,
+  salesmanTargets = [],
+  onSaveSalesmanTarget,
   onRemoveStaff,
   onExportFullBackup,
   onRestore,
@@ -117,16 +151,139 @@ export const MoreView: React.FC<MoreViewProps> = ({
   const [staffRole, setStaffRole] = useState<UserRole>('shop_staff');
   const [staffSheet, setStaffSheet] = useState<SheetId>('warehouse');
   const [staffRepName, setStaffRepName] = useState('');
-  const [staffCanViewStock, setStaffCanViewStock] = useState(true);
+  const [staffPageFlags, setStaffPageFlags] = useState<Record<SalesmanPageKey, boolean>>({
+    canViewSales: true,
+    canViewDeliveries: true,
+    canAddSale: false,
+    canViewStock: true,
+    canViewExpenses: true,
+    canViewCustomers: true,
+    canViewCollections: true,
+    canViewReports: true,
+    canViewUtilities: true,
+  });
   const [customStaffRep, setCustomStaffRep] = useState(false);
   const [savingStaff, setSavingStaff] = useState(false);
-  const [togglingStockEmail, setTogglingStockEmail] = useState<string | null>(null);
+  const [togglingPageKey, setTogglingPageKey] = useState<string | null>(null);
+  const [targetModal, setTargetModal] = useState<{
+    email: string;
+    rep: string;
+    month: string;
+    targetAmt: string;
+    incentivePct: string;
+  } | null>(null);
+  const [savingTarget, setSavingTarget] = useState(false);
   const [busyAvatarEmail, setBusyAvatarEmail] = useState<string | null>(null);
   const [pendingDeleteAvatar, setPendingDeleteAvatar] = useState<string | null>(null);
   const [pendingRestore, setPendingRestore] = useState<WarehouseState | null>(null);
   const [confirmReset, setConfirmReset] = useState(false);
   const [rangeFrom, setRangeFrom] = useState(() => `${todayISO().slice(0, 7)}-01`);
   const [rangeTo, setRangeTo] = useState(() => todayISO());
+
+  // Bluetooth Thermal Printer settings (single home inside Account for salesmen)
+  const [printerSettings, setPrinterSettings] = useState(() => loadPrinterSettings());
+  const [connectedPrinter, setConnectedPrinter] = useState(() => getConnectedPrinterName());
+  const [busyPrinter, setBusyPrinter] = useState(false);
+
+  const handleConnectPrinter = async () => {
+    setBusyPrinter(true);
+    try {
+      const name = await connectBluetoothPrinter();
+      setConnectedPrinter(name);
+      setPrinterSettings(loadPrinterSettings());
+      onToast(`Connected to ${name}`);
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : 'Printer connection failed');
+    } finally {
+      setBusyPrinter(false);
+    }
+  };
+
+  const handleDisconnectPrinter = () => {
+    disconnectBluetoothPrinter();
+    setConnectedPrinter('');
+    onToast('Printer disconnected');
+  };
+
+  const handleTestPrint = async () => {
+    const text = formatEscPosReceipt({
+      title: printerSettings.headerTitle,
+      subtitle: printerSettings.headerSub,
+      paperWidth: printerSettings.paperWidth,
+      lines: [
+        { left: 'TEST PRINT', right: 'OK' },
+        { left: 'Rep', right: assignedRepName || userEmail },
+        { left: 'Date', right: todayISO() },
+        { left: 'Paper', right: `${printerSettings.paperWidth}mm` },
+      ],
+      footer: 'Printer ready for van sales!',
+    });
+    if (connectedPrinter) {
+      try {
+        await sendEscPosText(text);
+        onToast(`Test sent to ${connectedPrinter}`);
+        return;
+      } catch (err) {
+        onToast(err instanceof Error ? err.message : 'Print failed');
+        return;
+      }
+    }
+    openPrintableReceiptWindow('Test Print', text);
+  };
+
+  const updatePrinterSetting = (patch: Partial<typeof printerSettings>) => {
+    const next = { ...printerSettings, ...patch };
+    setPrinterSettings(next);
+    savePrinterSettings(next);
+  };
+
+  const SALESMAN_ROLE_PRESETS: {
+    label: string;
+    flags: Record<SalesmanPageKey, boolean>;
+  }[] = [
+    {
+      label: 'Assigned Field Sales (8)',
+      flags: {
+        canViewSales: true,
+        canViewDeliveries: true,
+        canAddSale: false,
+        canViewStock: true,
+        canViewExpenses: true,
+        canViewCustomers: true,
+        canViewCollections: true,
+        canViewReports: true,
+        canViewUtilities: true,
+      },
+    },
+    {
+      label: 'Delivery Only (3)',
+      flags: {
+        canViewSales: false,
+        canViewDeliveries: true,
+        canAddSale: false,
+        canViewStock: false,
+        canViewExpenses: false,
+        canViewCustomers: false,
+        canViewCollections: true,
+        canViewReports: false,
+        canViewUtilities: true,
+      },
+    },
+    {
+      label: 'Spot / Van Sales (9)',
+      flags: {
+        canViewSales: true,
+        canViewDeliveries: true,
+        canAddSale: true,
+        canViewStock: true,
+        canViewExpenses: true,
+        canViewCustomers: true,
+        canViewCollections: true,
+        canViewReports: true,
+        canViewUtilities: true,
+      },
+    },
+  ];
 
   const triggerAvatarUpload = (email: string) => {
     avatarTargetRef.current = normalizeEmail(email);
@@ -285,13 +442,23 @@ export const MoreView: React.FC<MoreViewProps> = ({
         staffName.trim(),
         staffRole === 'salesman' ? staffRepName.trim() : undefined,
         staffRole === 'salesman' ? staffSheet : undefined,
-        staffRole === 'salesman' ? staffCanViewStock : undefined
+        staffRole === 'salesman' ? staffPageFlags : undefined
       );
       setStaffEmail('');
       setStaffName('');
       setStaffRole('shop_staff');
       setStaffRepName('');
-      setStaffCanViewStock(true);
+      setStaffPageFlags({
+        canViewSales: true,
+        canViewDeliveries: true,
+        canAddSale: false,
+        canViewStock: true,
+        canViewExpenses: true,
+        canViewCustomers: true,
+        canViewCollections: true,
+        canViewReports: true,
+        canViewUtilities: true,
+      });
       setCustomStaffRep(false);
     } finally {
       setSavingStaff(false);
@@ -306,7 +473,17 @@ export const MoreView: React.FC<MoreViewProps> = ({
     setStaffSheet(sh);
     const rep = member.repName || '';
     setStaffRepName(rep);
-    setStaffCanViewStock(member.canViewStock !== false);
+    setStaffPageFlags({
+      canViewSales: member.canViewSales !== false,
+      canViewDeliveries: member.canViewDeliveries !== false,
+      canAddSale: member.canAddSale === true,
+      canViewStock: member.canViewStock !== false,
+      canViewExpenses: member.canViewExpenses !== false,
+      canViewCustomers: member.canViewCustomers !== false,
+      canViewCollections: member.canViewCollections !== false,
+      canViewReports: member.canViewReports !== false,
+      canViewUtilities: member.canViewUtilities !== false,
+    });
     const availableReps = getAllReps(getSheet(state, sh));
     setCustomStaffRep(Boolean(rep) && !availableReps.includes(rep));
   };
@@ -546,38 +723,70 @@ export const MoreView: React.FC<MoreViewProps> = ({
                       </select>
                     )}
                   </div>
-                  <div className="sm:col-span-12 pt-1 flex flex-wrap items-center justify-between gap-2 border-t border-[#cfddd6] dark:border-[#314139]">
-                    <div className="text-xs font-semibold text-[#141A17] dark:text-white">
-                      {t('stock_page_access')}
-                      <span className="ms-1.5 font-normal text-[11px] text-slate-500 dark:text-slate-400">
-                        {staffCanViewStock
-                          ? t('can_view_live_qty')
-                          : `${t('stock_tab_hidden')} (product list stays active for New Sale)`}
+                  <div className="sm:col-span-12 pt-2 space-y-2 border-t border-[#cfddd6] dark:border-[#314139]">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-[11px] font-bold text-[#141A17] dark:text-white">
+                        Allowed Pages for this Salesman
+                      </span>
+                      <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                        Account stays always visible
                       </span>
                     </div>
-                    <button
-                      type="button"
-                      role="switch"
-                      aria-checked={staffCanViewStock}
-                      onClick={() => setStaffCanViewStock((v) => !v)}
-                      className={`min-h-[36px] px-3 rounded-xl border text-xs font-bold inline-flex items-center gap-1.5 transition-all ${
-                        staffCanViewStock
-                          ? 'bg-[#c8ff4d] border-[#a8e328] text-[#0a0c0a]'
-                          : 'bg-white dark:bg-[#0f1512] border-[#cfddd6] dark:border-[#314139] text-slate-500 dark:text-slate-400'
-                      }`}
-                    >
-                      {staffCanViewStock ? (
-                        <>
-                          <Eye className="w-3.5 h-3.5" />
-                          <span>{t('show_stock')}</span>
-                        </>
-                      ) : (
-                        <>
-                          <EyeOff className="w-3.5 h-3.5" />
-                          <span>{t('hide_stock')}</span>
-                        </>
-                      )}
-                    </button>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="text-[10.5px] font-semibold text-slate-500 dark:text-slate-400 me-0.5">
+                        Presets:
+                      </span>
+                      {SALESMAN_ROLE_PRESETS.map((preset) => (
+                        <button
+                          key={preset.label}
+                          type="button"
+                          onClick={() => setStaffPageFlags({ ...preset.flags })}
+                          className="min-h-[30px] px-2.5 rounded-lg bg-white dark:bg-[#0f1512] border border-[#cfddd6] dark:border-[#314139] hover:border-[#0e7562] dark:hover:border-[#c8ff4d] text-[11px] font-bold text-[#0e7562] dark:text-[#2de2c4] transition-colors"
+                        >
+                          {preset.label}
+                        </button>
+                      ))}
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {(
+                        [
+                          { key: 'canViewSales', label: t('my_sales') },
+                          { key: 'canViewDeliveries', label: t('deliveries') },
+                          { key: 'canAddSale', label: t('new_sale') },
+                          { key: 'canViewStock', label: t('stock') },
+                          { key: 'canViewExpenses', label: t('expenses') },
+                          { key: 'canViewCustomers', label: 'Customers' },
+                          { key: 'canViewCollections', label: 'Collections' },
+                          { key: 'canViewReports', label: 'Reports / EOD' },
+                          { key: 'canViewUtilities', label: 'Attendance / Tools' },
+                        ] as { key: SalesmanPageKey; label: string }[]
+                      ).map(({ key, label }) => {
+                        const enabled = staffPageFlags[key];
+                        return (
+                          <button
+                            key={key}
+                            type="button"
+                            role="switch"
+                            aria-checked={enabled}
+                            onClick={() =>
+                              setStaffPageFlags((prev) => ({ ...prev, [key]: !prev[key] }))
+                            }
+                            className={`min-h-[34px] px-2.5 py-1 rounded-xl border text-xs font-bold inline-flex items-center gap-1.5 transition-all ${
+                              enabled
+                                ? 'bg-[#c8ff4d] border-[#a8e328] text-[#0a0c0a]'
+                                : 'bg-white dark:bg-[#0f1512] border-[#cfddd6] dark:border-[#314139] text-slate-500 dark:text-slate-400 line-through decoration-slate-400'
+                            }`}
+                          >
+                            {enabled ? (
+                              <Eye className="w-3.5 h-3.5 shrink-0" />
+                            ) : (
+                              <EyeOff className="w-3.5 h-3.5 shrink-0" />
+                            )}
+                            <span>{label}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
                   </div>
                 </div>
               )}
@@ -639,113 +848,193 @@ export const MoreView: React.FC<MoreViewProps> = ({
                   const memberKey = normalizeEmail(member.email);
                   const memberPhoto = avatarMap[memberKey];
                   const isBusy = busyAvatarEmail === memberKey;
+                  const salesmanPages: { key: SalesmanPageKey; label: string; enabled: boolean }[] =
+                    member.role === 'salesman'
+                      ? [
+                          {
+                            key: 'canViewSales',
+                            label: t('my_sales'),
+                            enabled: member.canViewSales !== false,
+                          },
+                          {
+                            key: 'canViewDeliveries',
+                            label: t('deliveries'),
+                            enabled: member.canViewDeliveries !== false,
+                          },
+                          {
+                            key: 'canAddSale',
+                            label: t('new_sale'),
+                            enabled: member.canAddSale === true,
+                          },
+                          {
+                            key: 'canViewStock',
+                            label: t('stock'),
+                            enabled: member.canViewStock !== false,
+                          },
+                          {
+                            key: 'canViewExpenses',
+                            label: t('expenses'),
+                            enabled: member.canViewExpenses !== false,
+                          },
+                          {
+                            key: 'canViewCustomers',
+                            label: 'Customers',
+                            enabled: member.canViewCustomers !== false,
+                          },
+                          {
+                            key: 'canViewCollections',
+                            label: 'Collections',
+                            enabled: member.canViewCollections !== false,
+                          },
+                          {
+                            key: 'canViewReports',
+                            label: 'Reports / EOD',
+                            enabled: member.canViewReports !== false,
+                          },
+                          {
+                            key: 'canViewUtilities',
+                            label: 'Attendance / Tools',
+                            enabled: member.canViewUtilities !== false,
+                          },
+                        ]
+                      : [];
+                  const enabledCount = salesmanPages.filter((p) => p.enabled).length;
+                  const curMonth = todayISO().slice(0, 7);
+                  const curTarget = salesmanTargets.find(
+                    (tg) => normalizeEmail(tg.email) === memberKey && tg.month === curMonth
+                  );
                   return (
                     <div
                       key={member.email}
-                      className="px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs"
+                      className="px-3.5 py-2.5 space-y-2 text-xs"
                     >
-                      <div className="flex items-center gap-2.5 min-w-0">
-                        <ProfileAvatar
-                          src={memberPhoto}
-                          name={member.name}
-                          email={member.email}
-                          role={member.role}
-                          sizeClass="w-10 h-10"
-                          textClass="text-xs font-bold"
-                        />
-                        <div className="min-w-0">
-                          <div className="font-semibold text-[#141A17] dark:text-white truncate">
-                            {member.name ? `${member.name} · ${member.email}` : member.email}
-                          </div>
-                          <div className="text-slate-500 dark:text-slate-400">
-                            {member.role === 'admin'
-                              ? 'Main Admin (Full Warehouse + Shop + Ledgers)'
-                              : member.role === 'salesman'
-                              ? `Salesman · ${member.assignedSheet === 'shop' ? 'Shop' : 'WH'} · Rep: ${member.repName || 'Not set'} · Stock: ${member.canViewStock !== false ? 'Visible' : 'Hidden'}`
-                              : member.role === 'warehouse_staff'
-                              ? 'Warehouse Only (Add Warehouse Entry only · No Stock In)'
-                              : 'Shop Only (Add Shop Entry only · No Stock In)'}
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <ProfileAvatar
+                            src={memberPhoto}
+                            name={member.name}
+                            email={member.email}
+                            role={member.role}
+                            sizeClass="w-10 h-10"
+                            textClass="text-xs font-bold"
+                          />
+                          <div className="min-w-0">
+                            <div className="font-semibold text-[#141A17] dark:text-white truncate">
+                              {member.name ? `${member.name} · ${member.email}` : member.email}
+                            </div>
+                            <div className="text-slate-500 dark:text-slate-400">
+                              {member.role === 'admin'
+                                ? 'Main Admin (Full Warehouse + Shop + Ledgers)'
+                                : member.role === 'salesman'
+                                ? `Salesman · ${member.assignedSheet === 'shop' ? 'Shop' : 'WH'} · Rep: ${member.repName || 'Not set'} · ${enabledCount}/9 pages ON${curTarget && curTarget.targetAmt > 0 ? ` · Target ${curTarget.targetAmt}` : ''}`
+                                : member.role === 'warehouse_staff'
+                                ? 'Warehouse Only (Add Warehouse Entry only · No Stock In)'
+                                : 'Shop Only (Add Shop Entry only · No Stock In)'}
+                            </div>
                           </div>
                         </div>
-                      </div>
-                      <div className="flex items-center gap-1.5 shrink-0 flex-wrap justify-end">
-                        {member.role === 'salesman' && onToggleSalesmanStock && (
+                        <div className="flex items-center gap-1.5 shrink-0 flex-wrap justify-end">
+                          {member.role === 'salesman' && onSaveSalesmanTarget && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setTargetModal({
+                                  email: member.email,
+                                  rep: member.repName || member.name || 'Salesman',
+                                  month: curMonth,
+                                  targetAmt: curTarget?.targetAmt ? String(curTarget.targetAmt) : '',
+                                  incentivePct: curTarget?.incentivePct ? String(curTarget.incentivePct) : '',
+                                })
+                              }
+                              className="min-h-[36px] px-2.5 py-1 rounded-lg bg-[#e6fbf5] dark:bg-[#162c22] border border-[#8be8d5] dark:border-[#1e5846] text-[#0e7562] dark:text-[#2de2c4] font-semibold inline-flex items-center gap-1"
+                            >
+                              <Target className="w-3.5 h-3.5" />
+                              <span>Target</span>
+                            </button>
+                          )}
                           <button
                             type="button"
-                            role="switch"
-                            aria-checked={member.canViewStock !== false}
-                            disabled={togglingStockEmail === memberKey}
-                            onClick={() => {
-                              const nextVal = member.canViewStock === false;
-                              setTogglingStockEmail(memberKey);
-                              void onToggleSalesmanStock(member.email, nextVal).finally(() =>
-                                setTogglingStockEmail(null)
-                              );
-                            }}
-                            title={
-                              member.canViewStock !== false
-                                ? 'Hide Stock page from this salesman'
-                                : 'Show Stock page to this salesman'
-                            }
-                            className={`min-h-[36px] px-2.5 py-1 rounded-lg border text-[11px] font-bold inline-flex items-center gap-1 transition-all disabled:opacity-60 ${
-                              member.canViewStock !== false
-                                ? 'bg-[#e6fbf5] dark:bg-[#162c22] border-[#8be8d5] dark:border-[#1e5846] text-[#0e7562] dark:text-[#2de2c4]'
-                                : 'bg-rose-50 dark:bg-rose-950/40 border-rose-200 dark:border-rose-900/60 text-rose-700 dark:text-rose-300'
-                            }`}
+                            onClick={() => handleEditStaffRow(member)}
+                            aria-label={`Edit role for ${member.email}`}
+                            className="min-h-[36px] px-2.5 py-1 rounded-lg bg-[#eef4f1] dark:bg-[#1c2420] border border-[#cfddd6] dark:border-[#314139] text-[#141A17] dark:text-white hover:bg-[#e2ece7] dark:hover:bg-[#26332d] font-semibold"
                           >
-                            {member.canViewStock !== false ? (
-                              <>
-                                <Eye className="w-3.5 h-3.5" />
-                                <span>{t('stock_on')}</span>
-                              </>
-                            ) : (
-                              <>
-                                <EyeOff className="w-3.5 h-3.5" />
-                                <span>{t('stock_off')}</span>
-                              </>
-                            )}
+                            {t('edit')}
                           </button>
-                        )}
-                        <button
-                          type="button"
-                          onClick={() => handleEditStaffRow(member)}
-                          aria-label={`Edit role for ${member.email}`}
-                          className="min-h-[36px] px-2.5 py-1 rounded-lg bg-[#eef4f1] dark:bg-[#1c2420] border border-[#cfddd6] dark:border-[#314139] text-[#141A17] dark:text-white hover:bg-[#e2ece7] dark:hover:bg-[#26332d] font-semibold"
-                        >
-                          {t('edit')}
-                        </button>
-                        <button
-                          type="button"
-                          disabled={isBusy}
-                          onClick={() => triggerAvatarUpload(member.email)}
-                          aria-label={`Upload photo for ${member.email}`}
-                          title="Upload / change photo"
-                          className="min-h-[36px] px-2.5 py-1 rounded-lg bg-[#eef4f1] dark:bg-[#1c2420] border border-[#cfddd6] dark:border-[#314139] text-[#141A17] dark:text-white hover:bg-[#e2ece7] dark:hover:bg-[#26332d] font-semibold flex items-center gap-1 disabled:opacity-60"
-                        >
-                          <Camera className="w-3.5 h-3.5 text-[#0e7562] dark:text-[#c8ff4d]" />
-                          <span className="hidden sm:inline">{isBusy ? '...' : t('photo')}</span>
-                        </button>
-                        {memberPhoto && (
                           <button
                             type="button"
                             disabled={isBusy}
-                            onClick={() => setPendingDeleteAvatar(memberKey)}
-                            aria-label={`Delete photo for ${member.email}`}
-                            title="Delete photo"
-                            className="min-h-[36px] min-w-[36px] flex items-center justify-center rounded-lg border border-red-200 dark:border-red-900/50 text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/30 disabled:opacity-60"
+                            onClick={() => triggerAvatarUpload(member.email)}
+                            aria-label={`Upload photo for ${member.email}`}
+                            title="Upload / change photo"
+                            className="min-h-[36px] px-2.5 py-1 rounded-lg bg-[#eef4f1] dark:bg-[#1c2420] border border-[#cfddd6] dark:border-[#314139] text-[#141A17] dark:text-white hover:bg-[#e2ece7] dark:hover:bg-[#26332d] font-semibold flex items-center gap-1 disabled:opacity-60"
                           >
-                            <Trash2 className="w-3.5 h-3.5" />
+                            <Camera className="w-3.5 h-3.5 text-[#0e7562] dark:text-[#c8ff4d]" />
+                            <span className="hidden sm:inline">{isBusy ? '...' : t('photo')}</span>
                           </button>
-                        )}
-                        <button
-                          type="button"
-                          onClick={() => void onRemoveStaff(member.email)}
-                          aria-label={`Remove access for ${member.email}`}
-                          className="min-h-[36px] px-2.5 py-1 rounded-lg border border-red-200 dark:border-red-900/50 text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/30 font-semibold shrink-0"
-                        >
-                          {t('revoke')}
-                        </button>
+                          {memberPhoto && (
+                            <button
+                              type="button"
+                              disabled={isBusy}
+                              onClick={() => setPendingDeleteAvatar(memberKey)}
+                              aria-label={`Delete photo for ${member.email}`}
+                              title="Delete photo"
+                              className="min-h-[36px] min-w-[36px] flex items-center justify-center rounded-lg border border-red-200 dark:border-red-900/50 text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/30 disabled:opacity-60"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => void onRemoveStaff(member.email)}
+                            aria-label={`Remove access for ${member.email}`}
+                            className="min-h-[36px] px-2.5 py-1 rounded-lg border border-red-200 dark:border-red-900/50 text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/30 font-semibold shrink-0"
+                          >
+                            {t('revoke')}
+                          </button>
+                        </div>
                       </div>
+                      {member.role === 'salesman' && onToggleSalesmanPage && (
+                        <div className="ps-0 sm:ps-[50px] flex flex-wrap items-center gap-1.5">
+                          <span className="text-[10.5px] font-semibold text-slate-400 dark:text-slate-500 me-0.5">
+                            Pages:
+                          </span>
+                          {salesmanPages.map(({ key, label, enabled }) => {
+                            const busyKey = `${memberKey}:${key}`;
+                            return (
+                              <button
+                                key={key}
+                                type="button"
+                                role="switch"
+                                aria-checked={enabled}
+                                disabled={togglingPageKey === busyKey}
+                                onClick={() => {
+                                  setTogglingPageKey(busyKey);
+                                  void onToggleSalesmanPage(member.email, key, !enabled).finally(
+                                    () => setTogglingPageKey(null)
+                                  );
+                                }}
+                                title={
+                                  enabled
+                                    ? `Hide ${label} page from ${member.name || member.email}`
+                                    : `Show ${label} page to ${member.name || member.email}`
+                                }
+                                className={`min-h-[30px] px-2 py-0.5 rounded-lg border text-[11px] font-bold inline-flex items-center gap-1 transition-all disabled:opacity-60 ${
+                                  enabled
+                                    ? 'bg-[#e6fbf5] dark:bg-[#162c22] border-[#8be8d5] dark:border-[#1e5846] text-[#0e7562] dark:text-[#2de2c4]'
+                                    : 'bg-rose-50 dark:bg-rose-950/40 border-rose-200 dark:border-rose-900/60 text-rose-700 dark:text-rose-300'
+                                }`}
+                              >
+                                {enabled ? (
+                                  <Eye className="w-3 h-3 shrink-0" />
+                                ) : (
+                                  <EyeOff className="w-3 h-3 shrink-0" />
+                                )}
+                                <span>{label}</span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      )}
                     </div>
                   );
                 })}
@@ -1017,6 +1306,86 @@ export const MoreView: React.FC<MoreViewProps> = ({
             </div>
           </section>
 
+          {isSalesman && (
+            <section className="bg-white dark:bg-[#141A17] border border-[#cfddd6] dark:border-[#26322c] rounded-2xl p-4 space-y-3.5">
+              <div className="flex items-start justify-between gap-2">
+                <div>
+                  <h2 className="text-sm font-semibold text-[#141A17] dark:text-white flex items-center gap-2">
+                    <Bluetooth className="w-4 h-4 text-[#0e7562] dark:text-[#2de2c4]" />
+                    <span>Bluetooth Thermal Printer</span>
+                  </h2>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                    {connectedPrinter
+                      ? `Connected: ${connectedPrinter}`
+                      : isWebBluetoothSupported()
+                      ? 'Pair a 58mm or 80mm ESC/POS printer (Android Chrome)'
+                      : 'Web Bluetooth unavailable here — Browser Print fallback active'}
+                  </p>
+                </div>
+                {connectedPrinter && (
+                  <span className="px-2 py-0.5 rounded-lg bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300 text-[11px] font-bold flex items-center gap-1 shrink-0">
+                    <CheckCircle2 className="w-3 h-3" /> Ready
+                  </span>
+                )}
+              </div>
+
+              <div className="grid grid-cols-2 gap-2">
+                {([58, 80] as PrinterPaperWidth[]).map((w) => (
+                  <button
+                    key={w}
+                    type="button"
+                    onClick={() => updatePrinterSetting({ paperWidth: w })}
+                    className={`min-h-[38px] rounded-xl border text-xs font-bold ${
+                      printerSettings.paperWidth === w
+                        ? 'bg-[#c8ff4d] border-[#a8e328] text-[#0a0c0a]'
+                        : 'bg-[#eef4f1] dark:bg-[#1c2420] border-[#cfddd6] dark:border-[#314139] text-slate-700 dark:text-slate-300'
+                    }`}
+                  >
+                    {w}mm Roll
+                  </button>
+                ))}
+              </div>
+
+              <input
+                type="text"
+                value={printerSettings.headerTitle}
+                onChange={(e) => updatePrinterSetting({ headerTitle: e.target.value })}
+                placeholder="Receipt Header Title"
+                className="w-full min-h-[40px] px-3 rounded-xl bg-[#eef4f1] dark:bg-[#1c2420] border border-[#cfddd6] dark:border-[#314139] text-xs font-bold text-[#141A17] dark:text-white"
+              />
+
+              <div className="flex flex-wrap gap-2">
+                {!connectedPrinter ? (
+                  <button
+                    type="button"
+                    disabled={busyPrinter || !isWebBluetoothSupported()}
+                    onClick={() => void handleConnectPrinter()}
+                    className="flex-1 min-h-[42px] px-4 rounded-xl bg-[#133126] dark:bg-[#c8ff4d] text-white dark:text-[#0a0c0a] text-xs font-bold flex items-center justify-center gap-1.5 disabled:opacity-50"
+                  >
+                    <Bluetooth className="w-4 h-4" />
+                    <span>{busyPrinter ? 'Scanning…' : 'Pair Printer'}</span>
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={handleDisconnectPrinter}
+                    className="flex-1 min-h-[42px] px-4 rounded-xl border border-rose-200 dark:border-rose-900/60 text-rose-600 dark:text-rose-400 text-xs font-bold"
+                  >
+                    Disconnect
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => void handleTestPrint()}
+                  className="flex-1 min-h-[42px] px-4 rounded-xl bg-[#eef4f1] dark:bg-[#1c2420] border border-[#cfddd6] dark:border-[#314139] text-[#141A17] dark:text-white text-xs font-bold flex items-center justify-center gap-1.5"
+                >
+                  <Printer className="w-4 h-4" />
+                  <span>Test Print</span>
+                </button>
+              </div>
+            </section>
+          )}
+
           {!isRestrictedStaff && (
             <section className="bg-white dark:bg-[#141A17] border border-[#cfddd6] dark:border-[#26322c] rounded-2xl p-4 space-y-3">
               <div>
@@ -1099,6 +1468,107 @@ export const MoreView: React.FC<MoreViewProps> = ({
           }
         }}
       />
+
+      {targetModal && onSaveSalesmanTarget && (
+        <div
+          className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4"
+          onClick={() => setTargetModal(null)}
+        >
+          <form
+            onClick={(e) => e.stopPropagation()}
+            onSubmit={async (e) => {
+              e.preventDefault();
+              setSavingTarget(true);
+              try {
+                await onSaveSalesmanTarget({
+                  email: targetModal.email,
+                  rep: targetModal.rep,
+                  month: targetModal.month,
+                  targetAmt: Math.max(0, Number(targetModal.targetAmt) || 0),
+                  incentivePct: Math.max(0, Math.min(100, Number(targetModal.incentivePct) || 0)),
+                });
+                setTargetModal(null);
+              } finally {
+                setSavingTarget(false);
+              }
+            }}
+            className="w-full max-w-sm bg-white dark:bg-[#141A17] border border-[#cfddd6] dark:border-[#26322c] rounded-2xl p-5 space-y-4 shadow-2xl"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <div>
+                <h3 className="text-base font-bold text-[#141A17] dark:text-white">
+                  Monthly Target
+                </h3>
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  {targetModal.rep} · {targetModal.email}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setTargetModal(null)}
+                className="w-8 h-8 rounded-lg text-slate-400 flex items-center justify-center"
+                aria-label="Close"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="space-y-3">
+              <label className="block space-y-1 text-xs font-semibold text-slate-500 dark:text-slate-400">
+                <span>Month</span>
+                <input
+                  type="month"
+                  required
+                  value={targetModal.month}
+                  onChange={(e) => setTargetModal({ ...targetModal, month: e.target.value })}
+                  className="w-full min-h-[42px] px-3 rounded-xl bg-[#eef4f1] dark:bg-[#1c2420] border border-[#cfddd6] dark:border-[#314139] text-sm font-num text-[#141A17] dark:text-white"
+                />
+              </label>
+              <label className="block space-y-1 text-xs font-semibold text-slate-500 dark:text-slate-400">
+                <span>Sales Target (SAR)</span>
+                <input
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  required
+                  value={targetModal.targetAmt}
+                  onChange={(e) => setTargetModal({ ...targetModal, targetAmt: e.target.value })}
+                  placeholder="e.g. 50000"
+                  className="w-full min-h-[42px] px-3 rounded-xl bg-[#eef4f1] dark:bg-[#1c2420] border border-[#cfddd6] dark:border-[#314139] text-sm font-num font-bold text-[#141A17] dark:text-white"
+                />
+              </label>
+              <label className="block space-y-1 text-xs font-semibold text-slate-500 dark:text-slate-400">
+                <span>Incentive % (optional)</span>
+                <input
+                  type="number"
+                  min="0"
+                  max="100"
+                  step="0.1"
+                  value={targetModal.incentivePct}
+                  onChange={(e) => setTargetModal({ ...targetModal, incentivePct: e.target.value })}
+                  placeholder="e.g. 2.5"
+                  className="w-full min-h-[42px] px-3 rounded-xl bg-[#eef4f1] dark:bg-[#1c2420] border border-[#cfddd6] dark:border-[#314139] text-sm font-num text-[#141A17] dark:text-white"
+                />
+              </label>
+            </div>
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={() => setTargetModal(null)}
+                className="flex-1 min-h-[42px] rounded-xl border border-[#cfddd6] dark:border-[#314139] text-xs font-bold text-slate-700 dark:text-slate-200"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={savingTarget}
+                className="flex-1 min-h-[42px] rounded-xl bg-[#c8ff4d] hover:bg-[#b6f035] text-[#0a0c0a] text-xs font-bold disabled:opacity-60"
+              >
+                {savingTarget ? 'Saving…' : 'Save Target'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
     </div>
   );
 };

@@ -3,7 +3,6 @@ import {
   AlertTriangle,
   CheckSquare,
   ChevronDown,
-  ChevronLeft,
   ChevronRight,
   ChevronUp,
   Copy,
@@ -42,6 +41,7 @@ import {
   WarehouseState,
 } from '../types/warehouse';
 import { ConfirmSheet } from './ConfirmSheet';
+import { DatePickerBar } from './DatePickerBar';
 import { StockMovementChart } from './StockMovementChart';
 import { useI18n } from '../lib/i18n';
 
@@ -347,56 +347,14 @@ export const DayView: React.FC<DayViewProps> = ({
           </h1>
         </div>
 
-        {/* Date Quick Switcher */}
-        <div className="flex items-center gap-1.5 flex-wrap">
-          <button
-            type="button"
-            onClick={() => onDateChange(today)}
-            className={`min-h-[36px] px-3 py-1 rounded-xl text-xs font-semibold transition-colors whitespace-nowrap ${
-              date === today
-                ? 'bg-[#c8ff4d] text-[#0a0c0a]'
-                : 'bg-white dark:bg-[#141A17] border border-[#cfddd6] dark:border-[#26322c] text-slate-600 dark:text-slate-300 hover:bg-[#eef4f1] dark:hover:bg-[#1c2420]'
-            }`}
-          >
-            {t('today')}
-          </button>
-          <button
-            type="button"
-            onClick={() => onDateChange(yesterday)}
-            className={`min-h-[36px] px-3 py-1 rounded-xl text-xs font-semibold transition-colors whitespace-nowrap ${
-              date === yesterday
-                ? 'bg-[#c8ff4d] text-[#0a0c0a]'
-                : 'bg-white dark:bg-[#141A17] border border-[#cfddd6] dark:border-[#26322c] text-slate-600 dark:text-slate-300 hover:bg-[#eef4f1] dark:hover:bg-[#1c2420]'
-            }`}
-          >
-            Yesterday
-          </button>
-          <div className="flex items-center gap-1">
-            <button
-              type="button"
-              onClick={() => onDateChange(shiftDateISO(date, -1))}
-              aria-label="Previous day"
-              className="min-h-[36px] min-w-[36px] flex items-center justify-center rounded-xl bg-white dark:bg-[#141A17] border border-[#cfddd6] dark:border-[#26322c] text-slate-600 dark:text-slate-300 hover:bg-[#eef4f1] dark:hover:bg-[#1c2420]"
-            >
-              <ChevronLeft className="w-4 h-4" />
-            </button>
-            <input
-              type="date"
-              value={date}
-              onChange={(e) => e.target.value && onDateChange(e.target.value)}
-              aria-label="Select date"
-              className="min-h-[36px] px-2.5 py-1 rounded-xl border border-[#cfddd6] dark:border-[#26322c] bg-white dark:bg-[#141A17] text-xs font-semibold font-num text-[#141A17] dark:text-white"
-            />
-            <button
-              type="button"
-              onClick={() => onDateChange(shiftDateISO(date, 1))}
-              aria-label="Next day"
-              className="min-h-[36px] min-w-[36px] flex items-center justify-center rounded-xl bg-white dark:bg-[#141A17] border border-[#cfddd6] dark:border-[#26322c] text-slate-600 dark:text-slate-300 hover:bg-[#eef4f1] dark:hover:bg-[#1c2420]"
-            >
-              <ChevronRight className="w-4 h-4" />
-            </button>
-          </div>
-        </div>
+        {/* Redesigned Date Picker */}
+        <DatePickerBar
+          date={date}
+          onChange={onDateChange}
+          ariaLabel="Select date"
+          compact
+          className="w-full sm:w-auto sm:min-w-[300px]"
+        />
       </div>
 
       {/* Main Responsive Grid */}
@@ -466,9 +424,9 @@ export const DayView: React.FC<DayViewProps> = ({
               <div className="grid grid-cols-3 gap-2 pt-0.5" role="tablist" aria-label="Sheet view">
                 {(
                   [
-                    { id: 'warehouse', label: 'Warehouse' },
-                    { id: 'shop', label: 'Shop' },
-                    { id: 'combined', label: 'Total' },
+                    { id: 'combined', label: t('total') },
+                    { id: 'warehouse', label: t('warehouse') },
+                    { id: 'shop', label: t('shop') },
                   ] as const
                 ).map((item) => {
                   const active = scope === item.id;
@@ -581,10 +539,11 @@ export const DayView: React.FC<DayViewProps> = ({
                     ];
                     void shareTextSummary('Low Stock Alert', lines.join('\n'), onToast);
                   }}
-                  className="min-h-[32px] px-2.5 py-1 rounded-lg bg-[#e6fbf5] dark:bg-[#162c22] border border-[#8be8d5] dark:border-[#1e5846] text-[#0e7562] dark:text-[#2de2c4] text-[11px] font-bold inline-flex items-center gap-1"
+                  aria-label="Share alert"
+                  title="Share alert"
+                  className="min-h-[32px] min-w-[32px] rounded-lg bg-[#e6fbf5] dark:bg-[#162c22] border border-[#8be8d5] dark:border-[#1e5846] text-[#0e7562] dark:text-[#2de2c4] inline-flex items-center justify-center hover:bg-[#d2f5eb] dark:hover:bg-[#1d3a2c] transition-colors"
                 >
-                  <Share2 className="w-3 h-3" />
-                  <span>Share Alert</span>
+                  <Share2 className="w-3.5 h-3.5" />
                 </button>
               </div>
               <div className="divide-y divide-[#e2ece7] dark:divide-[#26322c]">
