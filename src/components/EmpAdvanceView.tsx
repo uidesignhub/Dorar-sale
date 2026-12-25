@@ -510,8 +510,8 @@ export const EmpAdvanceView: React.FC<EmpAdvanceViewProps> = ({
 
       {/* Modal */}
       {modalOpen && (
-        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-[#0a0c0a]/75 p-0 sm:p-4">
-          <div className="w-full sm:max-w-md bg-white dark:bg-[#141A17] rounded-t-3xl sm:rounded-2xl shadow-xl border border-[#cfddd6] dark:border-[#26322c] max-h-[92vh] overflow-y-auto">
+        <div className="fixed inset-0 z-[80] flex items-end sm:items-center justify-center bg-[#0a0c0a]/75 p-3 pb-[calc(84px+env(safe-area-inset-bottom,0px))] sm:p-4">
+          <div className="w-full sm:max-w-md bg-white dark:bg-[#141A17] rounded-3xl sm:rounded-2xl shadow-xl border border-[#cfddd6] dark:border-[#26322c] max-h-[calc(100dvh-108px)] sm:max-h-[92vh] overflow-y-auto">
             <div className="px-5 py-4 border-b border-[#e2ece7] dark:border-[#26322c] flex items-center justify-between">
               <h2 className="text-base font-bold text-[#141A17] dark:text-white">
                 {editId ? 'Edit Advance Entry' : 'New Advance / Repayment'}

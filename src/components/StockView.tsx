@@ -249,28 +249,28 @@ export const StockView: React.FC<StockViewProps> = ({
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between gap-3">
-        <div>
-          <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-[#141A17] dark:text-white">
+      <div className="flex items-center justify-between gap-2">
+        <div className="min-w-0 flex-1">
+          <h1 className="text-lg sm:text-2xl font-bold tracking-tight text-[#141A17] dark:text-white truncate leading-tight">
             {scope === 'combined'
               ? 'Total Inventory'
               : scope === 'shop'
               ? 'Shop Stock'
               : 'Warehouse Stock'}
           </h1>
-          <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400">
+          <p className="text-[11px] sm:text-xs text-slate-500 dark:text-slate-400 truncate leading-tight mt-0.5">
             {isSalesman
-              ? 'Live available qty by brand & size'
+              ? 'Live available stock'
               : isDaily
-              ? 'Open = previous closing stock · Close = Open + In − Out (live with sales)'
+              ? 'Daily Open / In / Out'
               : isRestrictedStaff
-              ? 'All-time stock balance & prices · Stock edits are Main Admin only'
+              ? 'View-only stock'
               : scope === 'combined'
-              ? 'Combined closing stock across Warehouse + Shop'
-              : 'All-time ledger · Edit permanent Base Open & Price'}
+              ? 'WH + Shop combined'
+              : 'All-time ledger'}
           </p>
         </div>
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="flex items-center gap-1.5 shrink-0">
           <button
             type="button"
             onClick={() => {
@@ -1688,7 +1688,7 @@ export const StockView: React.FC<StockViewProps> = ({
 
       {renameTarget && (
         <div
-          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-[#0a0c0a]/75 backdrop-blur-xs p-0 sm:p-4"
+          className="fixed inset-0 z-[80] flex items-end sm:items-center justify-center bg-[#0a0c0a]/75 backdrop-blur-xs p-3 pb-[calc(84px+env(safe-area-inset-bottom,0px))] sm:p-4"
           role="dialog"
           aria-modal="true"
           onClick={() => setRenameTarget(null)}
@@ -1700,7 +1700,7 @@ export const StockView: React.FC<StockViewProps> = ({
               setRenameTarget(null);
             }}
             onClick={(e) => e.stopPropagation()}
-            className="w-full sm:max-w-sm bg-white dark:bg-[#141A17] border-t sm:border border-[#cfddd6] dark:border-[#26322c] rounded-t-3xl sm:rounded-2xl p-5 pb-safe shadow-xl space-y-4"
+            className="w-full sm:max-w-sm max-h-[calc(100dvh-108px)] sm:max-h-[88vh] overflow-y-auto bg-white dark:bg-[#141A17] border border-[#cfddd6] dark:border-[#26322c] rounded-3xl sm:rounded-2xl p-5 shadow-xl space-y-4"
           >
             <div className="w-10 h-1.5 bg-slate-200 dark:bg-[#283730] rounded-full mx-auto sm:hidden" />
             <div className="flex items-center justify-between">

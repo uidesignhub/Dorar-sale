@@ -449,15 +449,15 @@ export const AddEntryView: React.FC<AddEntryViewProps> = ({
   return (
     <div className="max-w-4xl mx-auto space-y-4 pb-24 lg:pb-8">
       {/* Header */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-[#141A17] dark:text-white">
+      <div className="flex items-center justify-between gap-2">
+        <div className="min-w-0 flex-1">
+          <h1 className="text-lg sm:text-2xl font-bold tracking-tight text-[#141A17] dark:text-white truncate leading-tight">
             {isEditing
               ? isSalesman
                 ? draft.t === 'sale'
                   ? t('edit_sale')
                   : `${t('edit')} ${entryTypeMeta?.shortLabel || ''}`
-                : `Edit ${effectiveSheet === 'shop' ? t('shop') : t('warehouse')} Entry`
+                : `Edit ${effectiveSheet === 'shop' ? t('shop') : t('warehouse')}`
               : isSalesman
               ? draft.t === 'sale'
                 ? t('new_sale')
@@ -465,25 +465,25 @@ export const AddEntryView: React.FC<AddEntryViewProps> = ({
                 ? t('new_return')
                 : `${entryTypeMeta?.shortLabel || t('new_sale')}`
               : isShopOnly
-              ? 'New Shop Entry'
+              ? 'Shop Entry'
               : isWarehouseOnly
-              ? 'New Warehouse Entry'
+              ? 'WH Entry'
               : t('new_entry')}
           </h1>
-          <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400">
+          <p className="text-[11px] sm:text-xs text-slate-500 dark:text-slate-400 truncate leading-tight mt-0.5">
             {isSalesman
-              ? `${effectiveSheet === 'shop' ? 'Shop' : 'Warehouse'} · ${lockedRepName || 'Rep not set'}`
+              ? `${effectiveSheet === 'shop' ? 'Shop' : 'WH'} · ${lockedRepName || 'No rep'}`
               : isShopOnly
-              ? 'Shop bill entry · Stock In is Main Admin only'
+              ? 'Shop bill'
               : isWarehouseOnly
-              ? 'Warehouse bill entry · Stock In & Transfer are Main Admin only'
+              ? 'WH bill'
               : effectiveSheet === 'shop'
-              ? 'Shop counter bill entry'
-              : 'Warehouse bill entry'}
+              ? 'Shop counter'
+              : 'WH bill'}
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-1.5 shrink-0">
           {!isEditing && !isSheetLocked && (
             <SheetSwitcher
               scope={effectiveSheet}
@@ -495,7 +495,7 @@ export const AddEntryView: React.FC<AddEntryViewProps> = ({
             <button
               type="button"
               onClick={onCancelEdit}
-              className="min-h-[44px] px-4 py-2 rounded-xl border border-[#cfddd6] dark:border-[#26322c] bg-white dark:bg-[#141A17] text-sm font-semibold text-slate-700 dark:text-slate-200 hover:bg-[#eef4f1] dark:hover:bg-[#222c27] whitespace-nowrap shrink-0"
+              className="min-h-[38px] px-3 py-1.5 rounded-xl border border-[#cfddd6] dark:border-[#26322c] bg-white dark:bg-[#141A17] text-xs sm:text-sm font-semibold text-slate-700 dark:text-slate-200 hover:bg-[#eef4f1] dark:hover:bg-[#222c27] whitespace-nowrap shrink-0"
             >
               Cancel
             </button>

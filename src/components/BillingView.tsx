@@ -15,6 +15,7 @@ import {
   ExternalLink,
   FileText,
   Image as ImageIcon,
+  ImagePlus,
   Landmark,
   LayoutGrid,
   MapPin,
@@ -54,10 +55,15 @@ import {
   StaffMember,
   WarehouseState,
 } from '../types/warehouse';
-import { formatRelativeTime } from '../lib/dispatchStore';
+import {
+  formatRelativeTime,
+  getPendingCashAmount,
+  isDeliveryFullyPaid,
+} from '../lib/dispatchStore';
 import { SheetSwitcher } from './SheetSwitcher';
 import { ConfirmSheet } from './ConfirmSheet';
 import { useI18n } from '../lib/i18n';
+import { processProofPhoto } from '../lib/photoImage';
 
 interface BillingViewProps {
   state: WarehouseState;
@@ -82,6 +88,10 @@ interface BillingViewProps {
   assignments?: DeliveryAssignment[];
   onReassignInvoice?: (invoice: BillingInvoice, nextRep: string) => Promise<void>;
   onToggleGps?: (assignment: DeliveryAssignment, enabled: boolean) => Promise<void>;
+  onSettlePendingCash?: (assignment: DeliveryAssignment, mode: 'cash' | 'transfer') => Promise<void>;
+  onUploadInvoiceProof?: (assignment: DeliveryAssignment, invoiceProofData: string) => Promise<void>;
+  initialViewMode?: 'form' | 'list';
+  initialPayFilter?: 'all' | 'to_deliver' | 'cash_pending' | 'paid';
   onOpenLiveMap?: () => void;
   onOpenAddEntry: () => void;
   onToast: (msg: string) => void;
@@ -153,12 +163,19 @@ export const BillingView: React.FC<BillingViewProps> = ({
   assignments = [],
   onReassignInvoice,
   onToggleGps,
+  onSettlePendingCash,
+  onUploadInvoiceProof,
+  initialViewMode = 'form',
+  initialPayFilter = 'all',
   onOpenLiveMap,
   onOpenAddEntry,
   onToast,
 }) => {
   const { t } = useI18n();
-  const [viewMode, setViewMode] = useState<'form' | 'list'>('form');
+  const [viewMode, setViewMode] = useState<'form' | 'list'>(initialViewMode);
+  const [listPayFilter, setListPayFilter] = useState<'all' | 'to_deliver' | 'cash_pending' | 'paid'>(
+    initialPayFilter
+  );
   const [itemViewMode, setItemViewMode] = useState<'quick' | 'table'>('quick');
   const [saving, setSaving] = useState(false);
 
@@ -241,6 +258,11 @@ export const BillingView: React.FC<BillingViewProps> = ({
   const [reassigningId, setReassigningId] = useState<string | null>(null);
   const [togglingGpsId, setTogglingGpsId] = useState<string | null>(null);
   const [proofPreview, setProofPreview] = useState<{ src: string; label: string } | null>(null);
+  const [settleTarget, setSettleTarget] = useState<DeliveryAssignment | null>(null);
+  const [settlingPending, setSettlingPending] = useState(false);
+  const [uploadingProofId, setUploadingProofId] = useState<string | null>(null);
+  const adminProofTargetRef = useRef<DeliveryAssignment | null>(null);
+  const adminProofFileRef = useRef<HTMLInputElement>(null);
   const assignmentByInvoiceId = useMemo(() => {
     const rec: Record<string, DeliveryAssignment> = {};
     for (const a of assignments) {
@@ -860,8 +882,22 @@ export const BillingView: React.FC<BillingViewProps> = ({
     }
   };
 
-  // List view filtering
-  const filteredInvoices = useMemo(() => {
+  // List view filtering with separate Cash Pending / Paid / To Deliver tabs
+  const getInvoicePayBucket = (inv: BillingInvoice): 'to_deliver' | 'cash_pending' | 'paid' => {
+    const a = inv.id ? assignmentByInvoiceId[inv.id] : undefined;
+    if (a) {
+      if (a.status !== 'completed') return 'to_deliver';
+      return isDeliveryFullyPaid(a) ? 'paid' : 'cash_pending';
+    }
+    const total = Math.max(0, Number(inv.payable) || 0);
+    const received = Math.max(0, Number(inv.cashAmt) || 0) + Math.max(0, Number(inv.bankAmt) || 0);
+    if (inv.creditAmt > 0.01 || (total > 0.01 && received < total - 0.01)) {
+      return 'cash_pending';
+    }
+    return 'paid';
+  };
+
+  const monthSearchedInvoices = useMemo(() => {
     const q = listSearch.trim().toLowerCase();
     return invoices.filter((inv) => {
       if (listMonth && !inv.d.startsWith(listMonth)) return false;
@@ -875,6 +911,24 @@ export const BillingView: React.FC<BillingViewProps> = ({
       );
     });
   }, [invoices, listMonth, listSearch]);
+
+  const listBucketCounts = useMemo(() => {
+    let toDeliver = 0;
+    let cashPending = 0;
+    let paid = 0;
+    for (const inv of monthSearchedInvoices) {
+      const b = getInvoicePayBucket(inv);
+      if (b === 'to_deliver') toDeliver++;
+      else if (b === 'cash_pending') cashPending++;
+      else paid++;
+    }
+    return { all: monthSearchedInvoices.length, toDeliver, cashPending, paid };
+  }, [monthSearchedInvoices, assignmentByInvoiceId]);
+
+  const filteredInvoices = useMemo(() => {
+    if (listPayFilter === 'all') return monthSearchedInvoices;
+    return monthSearchedInvoices.filter((inv) => getInvoicePayBucket(inv) === listPayFilter);
+  }, [monthSearchedInvoices, listPayFilter, assignmentByInvoiceId]);
 
   const listTotals = useMemo(
     () =>
@@ -927,58 +981,20 @@ export const BillingView: React.FC<BillingViewProps> = ({
 
   return (
     <div className="max-w-4xl mx-auto space-y-4 pb-24 lg:pb-8">
-      {/* Header (Matching AddEntryView layout) */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-[#141A17] dark:text-white flex items-center gap-2">
-            <span>{editingId ? `Edit ${invoiceNo}` : t('billing')}</span>
-          </h1>
-          <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400">
-            {sheet === 'shop' ? 'Shop tax invoice' : 'Warehouse tax invoice'} · {company}
-          </p>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          {!editingId && viewMode === 'form' && (
-            <SheetSwitcher
-              scope={sheet}
-              onChange={(s) => handleSheetSwitch(s === 'shop' ? 'shop' : 'warehouse')}
-              includeCombined={false}
-            />
-          )}
-
-          {editingId && (
-            <button
-              type="button"
-              onClick={resetForm}
-              className="min-h-[40px] px-3.5 rounded-xl border border-[#cfddd6] dark:border-[#26322c] bg-white dark:bg-[#141A17] text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-[#eef4f1] dark:hover:bg-[#222c27] whitespace-nowrap"
-            >
-              Cancel Edit
-            </button>
-          )}
-
-          {onOpenLiveMap && (
-            <button
-              type="button"
-              onClick={onOpenLiveMap}
-              className="min-h-[40px] px-3 rounded-xl border border-[#cfddd6] dark:border-[#26322c] bg-white dark:bg-[#141A17] text-xs font-semibold text-slate-700 dark:text-slate-200 hover:border-[#a8e328] flex items-center gap-1.5 whitespace-nowrap"
-            >
-              <MapPin className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400" />
-              <span>{t('live_map')}</span>
-            </button>
-          )}
-
-          <button
-            type="button"
-            onClick={onOpenAddEntry}
-            className="min-h-[40px] px-3 rounded-xl border border-[#cfddd6] dark:border-[#26322c] bg-white dark:bg-[#141A17] text-xs font-semibold text-slate-700 dark:text-slate-200 hover:border-[#a8e328] flex items-center gap-1.5 whitespace-nowrap"
-          >
-            <Package className="w-3.5 h-3.5 text-[#0e7562] dark:text-[#c8ff4d]" />
-            <span>{t('add_entry')}</span>
-          </button>
+      {/* Header (Single-row title + primary toggle on mobile) */}
+      <div className="space-y-2.5">
+        <div className="flex items-center justify-between gap-2">
+          <div className="min-w-0 flex-1">
+            <h1 className="text-lg sm:text-2xl font-bold tracking-tight text-[#141A17] dark:text-white truncate leading-tight">
+              {editingId ? `Edit ${invoiceNo}` : t('billing')}
+            </h1>
+            <p className="text-[11px] sm:text-xs text-slate-500 dark:text-slate-400 truncate leading-tight mt-0.5">
+              {sheet === 'shop' ? 'Shop invoice' : 'WH invoice'}
+            </p>
+          </div>
 
           <div
-            className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-[#e2ece7] dark:bg-[#1c2420]"
+            className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-[#e2ece7] dark:bg-[#1c2420] shrink-0"
             role="tablist"
             aria-label="Billing view"
           >
@@ -1006,6 +1022,46 @@ export const BillingView: React.FC<BillingViewProps> = ({
               <span className="font-num opacity-75">{invoices.length}</span>
             </button>
           </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          {!editingId && viewMode === 'form' && (
+            <SheetSwitcher
+              scope={sheet}
+              onChange={(s) => handleSheetSwitch(s === 'shop' ? 'shop' : 'warehouse')}
+              includeCombined={false}
+            />
+          )}
+
+          {editingId && (
+            <button
+              type="button"
+              onClick={resetForm}
+              className="min-h-[38px] px-3 rounded-xl border border-[#cfddd6] dark:border-[#26322c] bg-white dark:bg-[#141A17] text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-[#eef4f1] dark:hover:bg-[#222c27] whitespace-nowrap"
+            >
+              Cancel Edit
+            </button>
+          )}
+
+          {onOpenLiveMap && (
+            <button
+              type="button"
+              onClick={onOpenLiveMap}
+              className="min-h-[38px] px-3 rounded-xl border border-[#cfddd6] dark:border-[#26322c] bg-white dark:bg-[#141A17] text-xs font-semibold text-slate-700 dark:text-slate-200 hover:border-[#a8e328] flex items-center gap-1.5 whitespace-nowrap"
+            >
+              <MapPin className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400" />
+              <span>{t('live_map')}</span>
+            </button>
+          )}
+
+          <button
+            type="button"
+            onClick={onOpenAddEntry}
+            className="min-h-[38px] px-3 rounded-xl border border-[#cfddd6] dark:border-[#26322c] bg-white dark:bg-[#141A17] text-xs font-semibold text-slate-700 dark:text-slate-200 hover:border-[#a8e328] flex items-center gap-1.5 whitespace-nowrap"
+          >
+            <Package className="w-3.5 h-3.5 text-[#0e7562] dark:text-[#c8ff4d]" />
+            <span>{t('add_entry')}</span>
+          </button>
         </div>
       </div>
 
@@ -2221,11 +2277,60 @@ export const BillingView: React.FC<BillingViewProps> = ({
             </div>
           </section>
 
+          {/* Separate Payment Status Tabs: All | Cash Pending | Paid | To Deliver */}
+          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+            {(
+              [
+                {
+                  id: 'all',
+                  label: `All (${listBucketCounts.all})`,
+                  activeCls: 'bg-[#133126] dark:bg-[#c8ff4d] text-white dark:text-[#0a0c0a] border-transparent',
+                },
+                {
+                  id: 'cash_pending',
+                  label: `Cash Pending (${listBucketCounts.cashPending})`,
+                  activeCls: 'bg-rose-600 text-white border-transparent',
+                },
+                {
+                  id: 'paid',
+                  label: `Paid (${listBucketCounts.paid})`,
+                  activeCls: 'bg-emerald-600 text-white border-transparent',
+                },
+                {
+                  id: 'to_deliver',
+                  label: `To Deliver (${listBucketCounts.toDeliver})`,
+                  activeCls: 'bg-amber-500 text-white border-transparent',
+                },
+              ] as const
+            ).map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => setListPayFilter(item.id)}
+                className={`min-h-[36px] px-3 rounded-xl text-xs font-bold whitespace-nowrap shrink-0 transition-colors border ${
+                  listPayFilter === item.id
+                    ? item.activeCls
+                    : item.id === 'cash_pending' && listBucketCounts.cashPending > 0
+                    ? 'bg-rose-50 dark:bg-rose-950/30 text-rose-700 dark:text-rose-300 border-rose-300 dark:border-rose-800'
+                    : 'bg-white dark:bg-[#141A17] text-slate-600 dark:text-slate-300 border-[#cfddd6] dark:border-[#26322c] hover:bg-[#eef4f1] dark:hover:bg-[#1c2420]'
+                }`}
+              >
+                {item.label}
+              </button>
+            ))}
+          </div>
+
           {filteredInvoices.length === 0 ? (
             <div className="rounded-2xl bg-white dark:bg-[#141A17] border border-dashed border-[#cfddd6] dark:border-[#26322c] p-10 text-center space-y-2">
               <FileText className="w-8 h-8 mx-auto text-slate-300 dark:text-slate-600" />
               <div className="text-sm font-semibold text-slate-600 dark:text-slate-300">
-                No invoices found for {monthLabel}
+                {listPayFilter === 'cash_pending'
+                  ? `No cash pending invoices for ${monthLabel}`
+                  : listPayFilter === 'paid'
+                  ? `No paid invoices for ${monthLabel}`
+                  : listPayFilter === 'to_deliver'
+                  ? `No undelivered invoices for ${monthLabel}`
+                  : `No invoices found for ${monthLabel}`}
               </div>
             </div>
           ) : (
@@ -2336,26 +2441,35 @@ export const BillingView: React.FC<BillingViewProps> = ({
                                 <ExternalLink className="w-2.5 h-2.5" />
                               </a>
                             )}
+                          {isCompleted && assignment && (
+                            <span className="inline-flex flex-wrap items-center gap-1.5 text-[10px] font-num font-bold">
+                              <span className="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300">
+                                Paid {fmtSAR(assignment.paidAmt || 0)}
+                              </span>
+                              <span className="px-1.5 py-0.5 rounded bg-sky-100 text-sky-800 dark:bg-sky-950/60 dark:text-sky-300">
+                                Tr {fmtSAR(assignment.transferAmt || 0)}
+                              </span>
+                              {getPendingCashAmount(assignment) > 0.01 && (
+                                <span className="px-1.5 py-0.5 rounded bg-rose-100 text-rose-800 dark:bg-rose-950/60 dark:text-rose-300">
+                                  Pend {fmtSAR(getPendingCashAmount(assignment))}
+                                </span>
+                              )}
+                            </span>
+                          )}
                           {isCompleted &&
                             assignment &&
-                            (typeof assignment.paidAmt === 'number' ||
-                              typeof assignment.transferAmt === 'number' ||
-                              typeof assignment.pendingAmt === 'number') && (
-                              <span className="inline-flex flex-wrap items-center gap-1.5 text-[10px] font-num font-bold">
-                                <span className="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300">
-                                  Paid {fmtSAR(assignment.paidAmt || 0)}
-                                </span>
-                                <span className="px-1.5 py-0.5 rounded bg-sky-100 text-sky-800 dark:bg-sky-950/60 dark:text-sky-300">
-                                  Tr {fmtSAR(assignment.transferAmt || 0)}
-                                </span>
-                                {(assignment.pendingAmt || 0) > 0 && (
-                                  <span className="px-1.5 py-0.5 rounded bg-rose-100 text-rose-800 dark:bg-rose-950/60 dark:text-rose-300">
-                                    Pend {fmtSAR(assignment.pendingAmt || 0)}
-                                  </span>
-                                )}
-                              </span>
+                            getPendingCashAmount(assignment) > 0.01 &&
+                            onSettlePendingCash && (
+                              <button
+                                type="button"
+                                onClick={() => setSettleTarget(assignment)}
+                                className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-[10px] font-bold shrink-0 transition-colors"
+                              >
+                                <CheckCircle2 className="w-3 h-3" />
+                                <span>Mark Paid</span>
+                              </button>
                             )}
-                          {isCompleted && assignment?.invoiceProofData && (
+                          {isCompleted && assignment?.invoiceProofData ? (
                             <button
                               type="button"
                               onClick={() =>
@@ -2369,7 +2483,31 @@ export const BillingView: React.FC<BillingViewProps> = ({
                               <ImageIcon className="w-3 h-3" />
                               <span>Invoice Photo</span>
                             </button>
-                          )}
+                          ) : isCompleted && assignment ? (
+                            <span className="inline-flex items-center gap-1.5 shrink-0">
+                              <span className="px-1.5 py-0.5 rounded bg-sky-100 text-sky-800 dark:bg-sky-950/60 dark:text-sky-300 text-[10px] font-bold">
+                                Invoice Missing
+                              </span>
+                              {onUploadInvoiceProof && (
+                                <button
+                                  type="button"
+                                  disabled={uploadingProofId === assignment.invoiceId}
+                                  onClick={() => {
+                                    adminProofTargetRef.current = assignment;
+                                    adminProofFileRef.current?.click();
+                                  }}
+                                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-sky-600 hover:bg-sky-700 text-white text-[10px] font-bold shrink-0 transition-colors disabled:opacity-60"
+                                >
+                                  <ImagePlus className="w-3 h-3" />
+                                  <span>
+                                    {uploadingProofId === assignment.invoiceId
+                                      ? 'Uploading…'
+                                      : 'Upload Invoice'}
+                                  </span>
+                                </button>
+                              )}
+                            </span>
+                          ) : null}
                         </div>
 
                         {(assignment || (onReassignInvoice && inv.id)) && (
@@ -2515,7 +2653,7 @@ export const BillingView: React.FC<BillingViewProps> = ({
 
       {/* Add New Customer Modal */}
       {custModalOpen && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-[80] bg-black/60 backdrop-blur-xs flex items-center justify-center p-4 pb-[calc(84px+env(safe-area-inset-bottom,0px))] sm:pb-4">
           <div className="w-full max-w-md bg-white dark:bg-[#141A17] border border-[#cfddd6] dark:border-[#26322c] rounded-2xl p-5 space-y-4 shadow-2xl">
             <div className="flex items-center justify-between">
               <h3 className="text-base font-bold text-[#141A17] dark:text-white">
@@ -2581,7 +2719,7 @@ export const BillingView: React.FC<BillingViewProps> = ({
 
       {/* Quick Add Item Modal */}
       {itemModalOpen && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-[80] bg-black/60 backdrop-blur-xs flex items-center justify-center p-4 pb-[calc(84px+env(safe-area-inset-bottom,0px))] sm:pb-4">
           <div className="w-full max-w-md bg-white dark:bg-[#141A17] border border-[#cfddd6] dark:border-[#26322c] rounded-2xl p-5 space-y-4 shadow-2xl">
             <div className="flex items-center justify-between">
               <h3 className="text-base font-bold text-[#141A17] dark:text-white">
@@ -2655,7 +2793,7 @@ export const BillingView: React.FC<BillingViewProps> = ({
 
       {/* Printable Tax Invoice Modal */}
       {printInvoice && (
-        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-xs flex items-center justify-center p-3 sm:p-6 overflow-y-auto print:bg-white print:p-0">
+        <div className="fixed inset-0 z-[80] bg-black/70 backdrop-blur-xs flex items-center justify-center p-3 pb-[calc(84px+env(safe-area-inset-bottom,0px))] sm:p-6 overflow-y-auto print:bg-white print:p-0">
           <div className="w-full max-w-2xl bg-white text-[#141A17] rounded-2xl p-5 sm:p-7 space-y-5 shadow-2xl print:shadow-none print:rounded-none print:max-w-none">
             <div className="flex items-start justify-between gap-4 border-b border-slate-200 pb-4">
               <div>
@@ -2813,9 +2951,32 @@ export const BillingView: React.FC<BillingViewProps> = ({
         }}
       />
 
+      <input
+        ref={adminProofFileRef}
+        type="file"
+        accept="image/*"
+        className="hidden"
+        onChange={async (e) => {
+          const file = e.target.files?.[0];
+          e.target.value = '';
+          const target = adminProofTargetRef.current;
+          adminProofTargetRef.current = null;
+          if (!file || !target || !onUploadInvoiceProof) return;
+          setUploadingProofId(target.invoiceId);
+          try {
+            const compressed = await processProofPhoto(file);
+            await onUploadInvoiceProof(target, compressed);
+          } catch (err) {
+            onToast(err instanceof Error ? err.message : 'Could not upload invoice photo');
+          } finally {
+            setUploadingProofId(null);
+          }
+        }}
+      />
+
       {proofPreview && (
         <div
-          className="fixed inset-0 z-50 bg-black/80 backdrop-blur-xs flex items-center justify-center p-4"
+          className="fixed inset-0 z-[80] bg-black/80 backdrop-blur-xs flex items-center justify-center p-4 pb-[calc(84px+env(safe-area-inset-bottom,0px))] sm:pb-4"
           onClick={() => setProofPreview(null)}
         >
           <div
@@ -2841,6 +3002,79 @@ export const BillingView: React.FC<BillingViewProps> = ({
                 alt={proofPreview.label}
                 className="max-h-[70vh] w-auto rounded-xl object-contain"
               />
+            </div>
+          </div>
+        </div>
+      )}
+      {settleTarget && onSettlePendingCash && (
+        <div
+          className="fixed inset-0 z-[80] bg-black/60 backdrop-blur-xs flex items-center justify-center p-4 pb-[calc(84px+env(safe-area-inset-bottom,0px))] sm:pb-4"
+          onClick={() => !settlingPending && setSettleTarget(null)}
+        >
+          <div
+            className="w-full max-w-sm bg-white dark:bg-[#141A17] rounded-3xl p-5 space-y-4 shadow-2xl border border-[#cfddd6] dark:border-[#26322c]"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-2">
+              <div className="min-w-0">
+                <h3 className="text-base font-bold text-[#141A17] dark:text-white">
+                  Clear Pending Cash
+                </h3>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 truncate">
+                  {settleTarget.invoiceNo} · {settleTarget.customer}
+                </p>
+                <p className="text-sm font-num font-extrabold text-rose-600 dark:text-rose-400 mt-1">
+                  Pending: {fmtSAR(getPendingCashAmount(settleTarget))}
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={settlingPending}
+                onClick={() => setSettleTarget(null)}
+                className="w-8 h-8 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-white flex items-center justify-center"
+                aria-label="Close"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <p className="text-xs text-slate-600 dark:text-slate-300">
+              Select how the pending balance was received. This clears the recurring reminders for both you and the salesman.
+            </p>
+            <div className="grid grid-cols-2 gap-2.5">
+              <button
+                type="button"
+                disabled={settlingPending}
+                onClick={async () => {
+                  setSettlingPending(true);
+                  try {
+                    await onSettlePendingCash(settleTarget, 'cash');
+                    setSettleTarget(null);
+                  } finally {
+                    setSettlingPending(false);
+                  }
+                }}
+                className="min-h-[44px] px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold flex items-center justify-center gap-1.5 disabled:opacity-60"
+              >
+                <Banknote className="w-4 h-4" />
+                <span>{settlingPending ? 'Saving…' : 'Paid (Cash)'}</span>
+              </button>
+              <button
+                type="button"
+                disabled={settlingPending}
+                onClick={async () => {
+                  setSettlingPending(true);
+                  try {
+                    await onSettlePendingCash(settleTarget, 'transfer');
+                    setSettleTarget(null);
+                  } finally {
+                    setSettlingPending(false);
+                  }
+                }}
+                className="min-h-[44px] px-3 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-bold flex items-center justify-center gap-1.5 disabled:opacity-60"
+              >
+                <Landmark className="w-4 h-4" />
+                <span>{settlingPending ? 'Saving…' : 'Bank Transfer'}</span>
+              </button>
             </div>
           </div>
         </div>

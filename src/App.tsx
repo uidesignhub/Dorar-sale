@@ -1,10 +1,12 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { User, onAuthStateChanged, signInWithPopup, signOut } from 'firebase/auth';
 import {
+  AlertTriangle,
   ArrowLeft,
   BarChart3,
   Boxes,
   Briefcase,
+  ChevronRight,
   ClipboardCheck,
   CloudUpload,
   FileText,
@@ -22,6 +24,7 @@ import {
   Users,
   Wallet,
   Wrench,
+  X,
 } from 'lucide-react';
 import {
   STORAGE_KEY,
@@ -145,14 +148,17 @@ import {
   subscribeBillingInvoices,
 } from './lib/billingStore';
 import {
+  ActionReminderItem,
   completeDeliveryInCloud,
   deleteDeliveryAssignmentInCloud,
   deleteNotificationInCloud,
+  getIncompleteDeliveryReminders,
   markAllNotificationsReadInCloud,
   markNotificationReadInCloud,
   reassignInvoiceSalesmanInCloud,
   resolveSalesmanEmail,
   setAssignmentGpsEnabledInCloud,
+  settleDeliveryPendingCashInCloud,
   showBrowserNotification,
   startDeliveryInCloud,
   subscribeAppNotifications,
@@ -161,6 +167,7 @@ import {
   syncAssignmentForInvoice,
   updateDeliverySettlementInCloud,
   updateSalesmanLocationInCloud,
+  uploadDeliveryInvoiceProofInCloud,
 } from './lib/dispatchStore';
 import {
   addSalesmanReceiptInCloud,
@@ -445,6 +452,15 @@ export function App() {
   const [salesmanDayCloses, setSalesmanDayCloses] = useState<SalesmanDayClose[]>([]);
   const [utilInitialTab, setUtilInitialTab] = useState<'attendance' | 'sync'>('attendance');
   const [delivInitialView, setDelivInitialView] = useState<'deliveries' | 'beat'>('deliveries');
+  const [delivInitialFilter, setDelivInitialFilter] = useState<
+    'all' | 'pending' | 'cash_pending' | 'paid'
+  >('all');
+  const [delivNavNonce, setDelivNavNonce] = useState(0);
+  const [billingNavPreset, setBillingNavPreset] = useState<{
+    mode: 'form' | 'list';
+    payFilter: 'all' | 'to_deliver' | 'cash_pending' | 'paid';
+    nonce: number;
+  }>({ mode: 'form', payFilter: 'all', nonce: 0 });
   const [collectPrefillCustomer, setCollectPrefillCustomer] = useState<string>('');
   const [billingInvoices, setBillingInvoices] = useState<BillingInvoice[]>([]);
   const [billingCustomers, setBillingCustomers] = useState<BillingCustomer[]>([]);
@@ -1000,6 +1016,122 @@ export function App() {
     return unsub;
   }, [authReady, uid, userRole, userEmailForAvatar, reportCloudError, showToast]);
 
+  // Live action reminders for BOTH Admin and Salesman covering ALL 3 incomplete states:
+  // 1) Delivery Pending, 2) Cash Pending, 3) Invoice Photo Missing.
+  // Stops automatically only when all assigned deliveries are completed, fully paid, AND have invoice photos.
+  const actionReminderSummary = useMemo(
+    () =>
+      userRole === 'admin' || userRole === 'salesman'
+        ? getIncompleteDeliveryReminders(deliveryAssignments)
+        : {
+            items: [] as ActionReminderItem[],
+            totalCount: 0,
+            deliveryPendingCount: 0,
+            cashPendingCount: 0,
+            cashPendingTotal: 0,
+            invoiceMissingCount: 0,
+            oldestDays: 0,
+          },
+    [userRole, deliveryAssignments]
+  );
+
+  const [overlayClosedDay, setOverlayClosedDay] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!uid) {
+      setOverlayClosedDay(null);
+      return;
+    }
+    try {
+      const saved = sessionStorage.getItem(`dorar_pending_overlay_closed_${uid}`);
+      setOverlayClosedDay(saved === todayISO() ? saved : null);
+    } catch {
+      setOverlayClosedDay(null);
+    }
+  }, [uid]);
+
+  const isBannerDismissedToday = overlayClosedDay === todayISO();
+
+  const handleCloseReminderOverlay = () => {
+    const today = todayISO();
+    setOverlayClosedDay(today);
+    if (uid) {
+      try {
+        sessionStorage.setItem(`dorar_pending_overlay_closed_${uid}`, today);
+      } catch {
+        // Ignore storage errors
+      }
+    }
+  };
+
+  // Recurring reminder notification (on open if overdue/new items, then every 30 min while open)
+  useEffect(() => {
+    if (!authReady || !uid || (userRole !== 'admin' && userRole !== 'salesman')) return;
+    if (actionReminderSummary.totalCount === 0) return;
+
+    const REMIND_INTERVAL_MS = 30 * 60 * 1000;
+    const storageKey = `dorar_action_remind_v1_${userRole}_${uid}`;
+
+    const fireReminder = () => {
+      const {
+        totalCount,
+        deliveryPendingCount,
+        cashPendingCount,
+        cashPendingTotal,
+        invoiceMissingCount,
+        oldestDays,
+      } = actionReminderSummary;
+      if (totalCount === 0) return;
+
+      const now = Date.now();
+      const todayKey = new Date(now).toISOString().slice(0, 10);
+      try {
+        const raw = localStorage.getItem(storageKey);
+        if (raw) {
+          const parsed = JSON.parse(raw) as { day?: string; ts?: number; count?: number };
+          const countIncreased = typeof parsed.count === 'number' && totalCount > parsed.count;
+          if (
+            !countIncreased &&
+            parsed.day === todayKey &&
+            typeof parsed.ts === 'number' &&
+            now - parsed.ts < REMIND_INTERVAL_MS
+          ) {
+            return;
+          }
+        }
+        localStorage.setItem(
+          storageKey,
+          JSON.stringify({ day: todayKey, ts: now, count: totalCount })
+        );
+      } catch {
+        // Ignore storage errors and still notify
+      }
+
+      const parts: string[] = [];
+      if (deliveryPendingCount > 0) parts.push(`${deliveryPendingCount} To Deliver`);
+      if (cashPendingCount > 0)
+        parts.push(`${cashPendingCount} Cash Pending (${fmtSAR(cashPendingTotal)})`);
+      if (invoiceMissingCount > 0) parts.push(`${invoiceMissingCount} Invoice Missing`);
+      const title = `Pending Action Reminder (${totalCount})`;
+      const daySuffix = oldestDays > 0 ? ` · Oldest ${oldestDays}d` : '';
+      const body = `${parts.join(' · ')}${daySuffix}`;
+      showBrowserNotification(title, body);
+    };
+
+    const initialTimer = window.setTimeout(fireReminder, 2000);
+    const intervalId = window.setInterval(fireReminder, REMIND_INTERVAL_MS);
+    return () => {
+      window.clearTimeout(initialTimer);
+      window.clearInterval(intervalId);
+    };
+  }, [
+    authReady,
+    uid,
+    userRole,
+    actionReminderSummary,
+    showToast,
+  ]);
+
   // Global listener for Google Maps quota exceeded event (Demo Key protection)
   useEffect(() => {
     const onQuota = () => setGmpQuotaExceeded(true);
@@ -1244,6 +1376,14 @@ export function App() {
     configDebounceRef.current = {};
     setSigningIn(false);
     setAuthError(null);
+    if (uid) {
+      try {
+        sessionStorage.removeItem(`dorar_pending_overlay_closed_${uid}`);
+      } catch {
+        // Ignore storage errors
+      }
+    }
+    setOverlayClosedDay(null);
     resetSessionState();
     try {
       await signOut(auth);
@@ -1703,6 +1843,74 @@ export function App() {
     } catch (err) {
       reportCloudError(err, 'Toggle GPS');
     }
+  };
+
+  const handleSettlePendingCash = async (
+    assignment: DeliveryAssignment,
+    mode: 'cash' | 'transfer'
+  ) => {
+    if (!user || userRole !== 'admin') return;
+    try {
+      await settleDeliveryPendingCashInCloud({
+        assignment,
+        mode,
+        uid: user.uid,
+      });
+      showToast(
+        `${assignment.invoiceNo}: Pending cash marked ${mode === 'transfer' ? 'Transfer' : 'Paid'}`
+      );
+    } catch (err) {
+      reportCloudError(err, 'Clear pending cash');
+    }
+  };
+
+  const handleUploadDeliveryInvoiceProof = async (
+    assignment: DeliveryAssignment,
+    invoiceProofData: string
+  ) => {
+    if (!user || userRole !== 'admin') return;
+    try {
+      await uploadDeliveryInvoiceProofInCloud({
+        assignment,
+        invoiceProofData,
+        uid: user.uid,
+      });
+      showToast(`${assignment.invoiceNo}: Invoice photo uploaded`);
+    } catch (err) {
+      reportCloudError(err, 'Upload invoice photo');
+    }
+  };
+
+  const navigateForActionReminder = (
+    target: 'delivery' | 'cash' | 'invoice'
+  ) => {
+    if (userRole === 'admin') {
+      const payFilter =
+        target === 'delivery' ? 'to_deliver' : target === 'cash' ? 'cash_pending' : 'all';
+      setBillingNavPreset((p) => ({
+        mode: 'list',
+        payFilter,
+        nonce: p.nonce + 1,
+      }));
+      switchTab('billing');
+    } else {
+      const filter =
+        target === 'delivery' ? 'pending' : target === 'cash' ? 'cash_pending' : 'all';
+      setDelivInitialView('deliveries');
+      setDelivInitialFilter(filter);
+      setDelivNavNonce((n) => n + 1);
+      switchTab(
+        salesmanCanViewDeliveries
+          ? 'deliveries'
+          : firstAllowedSalesmanTab(userProfile)
+      );
+    }
+  };
+
+  const handleSelectActionReminder = (item: ActionReminderItem) => {
+    if (item.needsDelivery) navigateForActionReminder('delivery');
+    else if (item.needsCash) navigateForActionReminder('cash');
+    else navigateForActionReminder('invoice');
   };
 
   const handleDeleteBillingInvoice = async (invoice: BillingInvoice) => {
@@ -2261,10 +2469,50 @@ export function App() {
 
   if (!authReady) {
     return (
-      <div className="min-h-screen bg-[#eef4f1] dark:bg-[#0a0c0a] flex flex-col items-center justify-center gap-3">
-        <BrandLogo variant="badge" className="w-14 h-14 shadow-lg" alt="Dorar Warehouse logo" />
-        <div className="text-sm font-semibold text-slate-500 dark:text-slate-400">
-          Loading Dorar Warehouse...
+      <div className="dark min-h-dvh bg-[#0a0c0a] text-white relative overflow-hidden flex flex-col items-center justify-center px-6 pt-[env(safe-area-inset-top,0px)] pb-[env(safe-area-inset-bottom,0px)]">
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_75%_60%_at_30%_15%,rgba(45,226,196,0.22),transparent_65%),radial-gradient(ellipse_65%_55%_at_80%_90%,rgba(200,255,77,0.18),transparent_60%)]"
+        />
+        <div className="relative flex flex-col items-center gap-6">
+          <div className="relative flex items-center justify-center w-44 h-44 animate-splash-pop">
+            <span
+              aria-hidden="true"
+              className="absolute w-32 h-32 rounded-full bg-gradient-to-br from-[#2de2c4]/30 to-[#c8ff4d]/30 blur-2xl animate-splash-glow"
+            />
+            <span
+              aria-hidden="true"
+              className="absolute inset-2 rounded-full border border-[#2de2c4]/45 animate-splash-ring"
+            />
+            <span
+              aria-hidden="true"
+              className="absolute inset-2 rounded-full border border-[#c8ff4d]/45 animate-splash-ring-delay-1"
+            />
+            <span
+              aria-hidden="true"
+              className="absolute inset-2 rounded-full border border-[#2de2c4]/30 animate-splash-ring-delay-2"
+            />
+            <div className="relative w-28 h-28 rounded-full bg-white/[0.04] backdrop-blur-sm border border-white/10 shadow-2xl shadow-black/40 flex items-center justify-center animate-splash-float">
+              <BrandLogo
+                variant="mark"
+                className="w-16 h-16"
+                alt="Dorar Warehouse logo"
+              />
+            </div>
+          </div>
+
+          <div className="text-center space-y-1.5 animate-splash-content">
+            <div className="text-2xl font-extrabold tracking-tight text-white">
+              Dorar
+            </div>
+            <div className="text-xs font-medium tracking-wide text-slate-400">
+              Loading Dorar Warehouse...
+            </div>
+          </div>
+
+          <div className="w-28 h-1 rounded-full bg-white/10 overflow-hidden animate-splash-content">
+            <div className="w-1/3 h-full rounded-full bg-gradient-to-r from-[#2de2c4] to-[#c8ff4d] animate-splash-bar" />
+          </div>
         </div>
       </div>
     );
@@ -2468,9 +2716,11 @@ export function App() {
             <NotificationBell
               compact
               notifications={appNotifications}
+              actionReminders={actionReminderSummary.items}
               onMarkRead={markNotificationReadInCloud}
               onMarkAllRead={() => markAllNotificationsReadInCloud(appNotifications)}
               onDelete={deleteNotificationInCloud}
+              onSelectReminder={handleSelectActionReminder}
               onSelectNotification={(n) => {
                 if (userRole === 'admin') {
                   if (n.type === 'location_updated' || n.type === 'delivery_started') {
@@ -2705,7 +2955,7 @@ export function App() {
             />
             <div className="min-w-0 flex-1">
               <div className="text-xs font-semibold text-[#141A17] dark:text-white truncate">
-                {user.email || 'Signed in'}
+                {user.email || user.phoneNumber || 'Signed in'}
               </div>
               <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
                 {isSalesman
@@ -2730,9 +2980,9 @@ export function App() {
         </div>
       </aside>
 
-      {/* Mobile Top App Bar */}
+      {/* Mobile Top App Bar (Apple HIG compact height + safe-area top) */}
       <header className="lg:hidden sticky top-0 z-30 pt-safe bg-white/95 dark:bg-[#0f1512]/90 backdrop-blur-md border-b border-[#cfddd6]/80 dark:border-[#26322c]">
-        <div className="h-14 px-3 flex items-center justify-between gap-2">
+        <div className="h-[48px] px-3 flex items-center justify-between gap-2">
           {tab !== (isSalesman ? firstAllowedSalesmanTab(userProfile) : 'day') ? (
             <button
               type="button"
@@ -2775,9 +3025,11 @@ export function App() {
               <NotificationBell
                 compact
                 notifications={appNotifications}
+                actionReminders={actionReminderSummary.items}
                 onMarkRead={markNotificationReadInCloud}
                 onMarkAllRead={() => markAllNotificationsReadInCloud(appNotifications)}
                 onDelete={deleteNotificationInCloud}
+                onSelectReminder={handleSelectActionReminder}
                 onSelectNotification={(n) => {
                   if (userRole === 'admin') {
                     if (n.type === 'location_updated' || n.type === 'delivery_started') {
@@ -2811,7 +3063,7 @@ export function App() {
       </header>
 
       {/* Main Content Area */}
-      <main className="relative z-10 flex-1 lg:ps-64 pb-[calc(80px+env(safe-area-inset-bottom,0px))] lg:pb-10">
+      <main className="relative flex-1 lg:ps-64 pb-[calc(76px+env(safe-area-inset-bottom,0px))] lg:pb-10">
         <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-3 sm:py-6 space-y-4">
           {tab !== (isSalesman ? firstAllowedSalesmanTab(userProfile) : 'day') &&
             !PAGES_WITH_OWN_BACK.has(tab) && (
@@ -2826,6 +3078,7 @@ export function App() {
                 </button>
               </div>
             )}
+
           {gmpQuotaExceeded && (
             <div className="bg-amber-50 border border-amber-200 text-amber-900 px-4 py-2.5 text-xs md:text-sm text-center sticky top-0 z-50 shadow-sm rounded-xl">
               <span>
@@ -2916,6 +3169,22 @@ export function App() {
               onDateChange={setDate}
               expenses={mergedSalesmanExpenses}
               pendingDeliveriesCount={pendingDeliveryCount}
+              deliveryAssignments={deliveryAssignments}
+              onOpenCashPendingDeliveries={
+                salesmanCanViewDeliveries
+                  ? () => navigateForActionReminder('cash')
+                  : undefined
+              }
+              onOpenDailySalesDeliveries={
+                salesmanCanViewDeliveries
+                  ? (targetFilter) => {
+                      setDelivInitialView('deliveries');
+                      setDelivInitialFilter(targetFilter);
+                      setDelivNavNonce((n) => n + 1);
+                      switchTab('deliveries');
+                    }
+                  : undefined
+              }
               todayCollectionsTotal={salesmanTodayCollectionsTotal}
               monthlyTarget={salesmanMonthTarget}
               todayAttendance={salesmanTodayAttendance}
@@ -2995,7 +3264,7 @@ export function App() {
 
           {tab === 'deliveries' && isSalesman && salesmanCanViewDeliveries && (
             <SalesmanDeliveriesView
-              key={delivInitialView}
+              key={`${delivInitialView}-${delivInitialFilter}-${delivNavNonce}`}
               assignments={deliveryAssignments}
               customers={billingCustomers}
               visits={salesmanVisits}
@@ -3003,6 +3272,7 @@ export function App() {
               userEmail={user.email || ''}
               date={date}
               initialView={delivInitialView}
+              initialFilter={delivInitialFilter}
               onAddVisit={async (item) => {
                 if (!user) return;
                 try {
@@ -3245,6 +3515,22 @@ export function App() {
                   setScope(isShopOnly ? 'shop' : isWarehouseOnly ? 'warehouse' : targetScope);
                   switchTab('stock');
                 }}
+                deliveryAssignments={userRole === 'admin' ? deliveryAssignments : undefined}
+                onOpenCashPendingDeliveries={
+                  userRole === 'admin' ? () => navigateForActionReminder('cash') : undefined
+                }
+                onOpenDailySalesPage={
+                  userRole === 'admin'
+                    ? () => {
+                        setBillingNavPreset((p) => ({
+                          mode: 'list',
+                          payFilter: 'all',
+                          nonce: p.nonce + 1,
+                        }));
+                        switchTab('billing');
+                      }
+                    : undefined
+                }
                 onToast={showToast}
               />
             </>
@@ -3252,6 +3538,7 @@ export function App() {
 
           {tab === 'billing' && userRole === 'admin' && (
             <BillingView
+              key={`billing-${billingNavPreset.nonce}`}
               state={state}
               invoices={billingInvoices}
               customers={billingCustomers}
@@ -3267,6 +3554,10 @@ export function App() {
               assignments={deliveryAssignments}
               onReassignInvoice={handleReassignInvoice}
               onToggleGps={handleToggleAssignmentGps}
+              onSettlePendingCash={handleSettlePendingCash}
+              onUploadInvoiceProof={handleUploadDeliveryInvoiceProof}
+              initialViewMode={billingNavPreset.mode}
+              initialPayFilter={billingNavPreset.payFilter}
               onOpenLiveMap={() => switchTab('live_locations')}
               onOpenAddEntry={() => switchTab('add')}
               onToast={showToast}
@@ -3525,13 +3816,13 @@ export function App() {
         </div>
       </main>
 
-      {/* Mobile Bottom Navigation Bar */}
+      {/* Mobile Bottom Navigation Bar (Apple HIG tab bar proportions + safe-area bottom) */}
       <nav
         aria-label="Mobile navigation"
-        className="lg:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 dark:bg-[#0f1512]/92 backdrop-blur-md border-t border-[#cfddd6] dark:border-[#26322c] pb-safe"
+        className="lg:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 dark:bg-[#0f1512]/92 backdrop-blur-md border-t border-[#cfddd6] dark:border-[#26322c] pb-[max(env(safe-area-inset-bottom,0px),6px)]"
       >
         {isRestrictedStaff ? (
-          <div className={`grid ${mobileRestrictedCols} items-center h-[64px]`}>
+          <div className={`grid ${mobileRestrictedCols} items-center h-[56px]`}>
             {(!isSalesman || salesmanCanViewSales) && (
               <button
                 type="button"
@@ -3596,7 +3887,7 @@ export function App() {
                   type="button"
                   onClick={() => switchTab('add')}
                   aria-label={isSalesman ? t('new_sale') : t('add_entry')}
-                  className={`w-12 h-12 rounded-2xl flex items-center justify-center shadow-lg transition-transform active:scale-95 ${
+                  className={`w-11 h-11 rounded-2xl flex items-center justify-center shadow-lg transition-transform active:scale-95 ${
                     tab === 'add'
                       ? 'bg-[#c8ff4d] text-[#0a0c0a] ring-4 ring-[#a8e328]/20'
                       : 'bg-[#c8ff4d] text-[#0a0c0a]'
@@ -3649,7 +3940,7 @@ export function App() {
             </button>
           </div>
         ) : (
-          <div className="grid grid-cols-5 items-center h-[64px]">
+          <div className="grid grid-cols-5 items-center h-[56px]">
             <button
               type="button"
               onClick={() => switchTab('day')}
@@ -3685,7 +3976,7 @@ export function App() {
                 type="button"
                 onClick={() => switchTab('billing')}
                 aria-label={t('billing')}
-                className={`w-12 h-12 rounded-2xl flex items-center justify-center shadow-lg transition-transform active:scale-95 ${
+                className={`w-11 h-11 rounded-2xl flex items-center justify-center shadow-lg transition-transform active:scale-95 ${
                   tab === 'billing'
                     ? 'bg-[#c8ff4d] text-[#0a0c0a] ring-4 ring-[#a8e328]/20'
                     : 'bg-[#c8ff4d] text-[#0a0c0a]'
@@ -3751,12 +4042,83 @@ export function App() {
         />
       )}
 
+      {/* Floating Header Overlay Notification (Root Level — floats cleanly above Header & Sidebar) */}
+      {actionReminderSummary.totalCount > 0 &&
+        (userRole === 'admin' || (userRole === 'salesman' && salesmanCanViewDeliveries)) &&
+        !isBannerDismissedToday && (() => {
+          const summaryParts: string[] = [];
+          if (actionReminderSummary.deliveryPendingCount > 0) {
+            summaryParts.push(`${actionReminderSummary.deliveryPendingCount} To Deliver`);
+          }
+          if (actionReminderSummary.cashPendingCount > 0) {
+            summaryParts.push(`${actionReminderSummary.cashPendingCount} Cash Pending`);
+          }
+          if (actionReminderSummary.invoiceMissingCount > 0) {
+            summaryParts.push(`${actionReminderSummary.invoiceMissingCount} Invoice Missing`);
+          }
+          return (
+            <div
+              role="alert"
+              className="fixed top-[calc(8px+env(safe-area-inset-top,0px))] sm:top-3 inset-x-3 sm:inset-x-auto sm:left-1/2 sm:-translate-x-1/2 sm:w-full sm:max-w-lg z-[70] pointer-events-auto"
+            >
+              <div className="group w-full bg-white/95 dark:bg-[#141A17]/95 backdrop-blur-md border border-[#dce6e0] dark:border-[#24302a] hover:border-rose-300 dark:hover:border-rose-800/80 rounded-2xl shadow-xl shadow-black/15 dark:shadow-black/50 transition-all flex items-center min-h-[60px] overflow-hidden">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const first = actionReminderSummary.items[0];
+                    if (first) handleSelectActionReminder(first);
+                    else navigateForActionReminder('delivery');
+                  }}
+                  className="flex-1 min-w-0 text-left px-3.5 py-2.5 flex items-center gap-3 active:scale-[0.995] transition-transform"
+                >
+                  <div className="w-9 h-9 rounded-xl bg-rose-50 dark:bg-rose-950/50 text-rose-600 dark:text-rose-400 flex items-center justify-center shrink-0">
+                    <AlertTriangle className="w-[18px] h-[18px]" />
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <div className="text-sm font-semibold text-[#141A17] dark:text-white truncate leading-snug flex items-baseline gap-1.5">
+                      <span>Pending Actions</span>
+                      <span className="text-xs font-num font-semibold text-rose-600 dark:text-rose-400">
+                        {actionReminderSummary.totalCount}
+                      </span>
+                      {actionReminderSummary.oldestDays > 0 && (
+                        <span className="text-[11px] font-medium text-slate-400 dark:text-slate-500">
+                          · {actionReminderSummary.oldestDays}d old
+                        </span>
+                      )}
+                    </div>
+                    <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate mt-0.5">
+                      {summaryParts.join(' · ')}
+                    </div>
+                  </div>
+                  {actionReminderSummary.cashPendingTotal > 0 && (
+                    <div className="text-right shrink-0">
+                      <div className="text-sm font-num font-bold text-rose-600 dark:text-rose-400 leading-snug">
+                        {fmtSAR(actionReminderSummary.cashPendingTotal)}
+                      </div>
+                    </div>
+                  )}
+                  <ChevronRight className="w-4 h-4 text-slate-300 dark:text-slate-600 group-hover:text-rose-500 transition-colors shrink-0 rtl:rotate-180" />
+                </button>
+                <button
+                  type="button"
+                  onClick={handleCloseReminderOverlay}
+                  aria-label="Close notification"
+                  title="Close for today"
+                  className="self-stretch px-3 border-l border-[#eef2ef] dark:border-[#202a25] text-slate-400 hover:text-slate-700 dark:hover:text-white hover:bg-[#f4f8f6] dark:hover:bg-[#1c2420] flex items-center justify-center shrink-0 transition-colors"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+          );
+        })()}
+
       {/* Toast Notification */}
       {toastMsg && (
         <div
           role="status"
           aria-live="polite"
-          className="fixed left-1/2 -translate-x-1/2 bottom-[calc(80px+env(safe-area-inset-bottom,0px))] lg:bottom-6 z-50 px-4 py-2.5 rounded-2xl bg-[#c8ff4d] text-[#0a0c0a] text-xs sm:text-sm font-semibold shadow-xl whitespace-nowrap"
+          className="fixed left-1/2 -translate-x-1/2 bottom-[calc(80px+env(safe-area-inset-bottom,0px))] lg:bottom-6 z-[65] max-w-[calc(100vw-24px)] px-4 py-2.5 rounded-2xl bg-[#c8ff4d] text-[#0a0c0a] text-xs sm:text-sm font-semibold shadow-xl text-center"
         >
           {toastMsg}
         </div>

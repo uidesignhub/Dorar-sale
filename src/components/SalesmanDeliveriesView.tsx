@@ -22,6 +22,8 @@ import {
   formatRelativeTime,
   getCurrentCoords,
   getDeliveryEditRemainingMs,
+  getPendingCashAmount,
+  isDeliveryFullyPaid,
 } from '../lib/dispatchStore';
 import { useI18n } from '../lib/i18n';
 import { processProofPhoto } from '../lib/photoImage';
@@ -40,6 +42,7 @@ interface SalesmanDeliveriesViewProps {
   userEmail?: string;
   date?: string;
   initialView?: 'deliveries' | 'beat';
+  initialFilter?: 'all' | 'pending' | 'cash_pending' | 'paid';
   onAddVisit?: (item: Omit<SalesmanVisit, 'id' | 'createdAtMs'>) => Promise<void>;
   onQuickCollect?: (customerName: string) => void;
   onStartDelivery: (
@@ -60,7 +63,7 @@ interface SalesmanDeliveriesViewProps {
   onToast: (msg: string) => void;
 }
 
-type FilterMode = 'all' | 'pending' | 'completed';
+type FilterMode = 'all' | 'pending' | 'cash_pending' | 'paid';
 
 const DAY_NAMES = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
@@ -113,6 +116,7 @@ export const SalesmanDeliveriesView: React.FC<SalesmanDeliveriesViewProps> = ({
   userEmail = '',
   date = new Date().toISOString().slice(0, 10),
   initialView = 'deliveries',
+  initialFilter = 'all',
   onAddVisit,
   onQuickCollect,
   onStartDelivery,
@@ -122,7 +126,7 @@ export const SalesmanDeliveriesView: React.FC<SalesmanDeliveriesViewProps> = ({
 }) => {
   const { t } = useI18n();
   const [sectionView, setSectionView] = useState<'deliveries' | 'beat'>(initialView);
-  const [filter, setFilter] = useState<FilterMode>('all');
+  const [filter, setFilter] = useState<FilterMode>(initialFilter);
   const [startingId, setStartingId] = useState<string | null>(null);
 
   // Live clock for 10-minute edit lock countdown
@@ -186,24 +190,41 @@ export const SalesmanDeliveriesView: React.FC<SalesmanDeliveriesViewProps> = ({
   const counts = useMemo(() => {
     let enRoute = 0;
     let assigned = 0;
-    let completed = 0;
+    let cashPending = 0;
+    let cashPendingAmt = 0;
+    let paid = 0;
     for (const a of assignments) {
       if (a.status === 'en_route') enRoute++;
-      else if (a.status === 'completed') completed++;
-      else assigned++;
+      else if (a.status === 'completed') {
+        if (isDeliveryFullyPaid(a)) {
+          paid++;
+        } else {
+          cashPending++;
+          cashPendingAmt += getPendingCashAmount(a);
+        }
+      } else {
+        assigned++;
+      }
     }
     return {
       total: assignments.length,
       pending: enRoute + assigned,
       enRoute,
       assigned,
-      completed,
+      cashPending,
+      cashPendingAmt: Math.round(cashPendingAmt * 100) / 100,
+      paid,
     };
   }, [assignments]);
 
   const filtered = useMemo(() => {
     if (filter === 'pending') return assignments.filter((a) => a.status !== 'completed');
-    if (filter === 'completed') return assignments.filter((a) => a.status === 'completed');
+    if (filter === 'cash_pending') {
+      return assignments.filter((a) => a.status === 'completed' && !isDeliveryFullyPaid(a));
+    }
+    if (filter === 'paid') {
+      return assignments.filter((a) => isDeliveryFullyPaid(a));
+    }
     return assignments;
   }, [assignments, filter]);
 
@@ -422,39 +443,41 @@ export const SalesmanDeliveriesView: React.FC<SalesmanDeliveriesViewProps> = ({
   return (
     <div className="space-y-4">
       {/* Header */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-3 min-w-0">
-          <div className="w-11 h-11 rounded-2xl bg-[#133126] dark:bg-[#c8ff4d] text-white dark:text-[#0a0c0a] flex items-center justify-center shrink-0">
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex items-center gap-2.5 min-w-0 flex-1">
+          <div className="w-10 h-10 rounded-2xl bg-[#133126] dark:bg-[#c8ff4d] text-white dark:text-[#0a0c0a] flex items-center justify-center shrink-0">
             {sectionView === 'beat' ? <Route className="w-5 h-5" /> : <Truck className="w-5 h-5" />}
           </div>
-          <div className="min-w-0">
-            <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-[#141A17] dark:text-white truncate">
-              {sectionView === 'beat' ? 'Route / Beat Plan' : t('deliveries')}
+          <div className="min-w-0 flex-1">
+            <h1 className="text-lg sm:text-2xl font-bold tracking-tight text-[#141A17] dark:text-white truncate leading-tight">
+              {sectionView === 'beat' ? 'Beat Plan' : t('deliveries')}
             </h1>
-            <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400">
+            <p className="text-[11px] sm:text-xs text-slate-500 dark:text-slate-400 truncate leading-tight mt-0.5">
               {sectionView === 'beat'
-                ? `${todayDayLabel} stops · ${todayVisits.length} logged today`
-                : 'Assigned invoices from Admin'}
+                ? `${todayDayLabel} · ${todayVisits.length} logged`
+                : counts.enRoute > 0
+                ? `${counts.enRoute} on the way`
+                : 'Assigned invoices'}
             </p>
           </div>
         </div>
 
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="flex items-center gap-1.5 shrink-0">
+          {counts.enRoute > 0 && sectionView === 'deliveries' && (
+            <span className="hidden sm:inline-flex px-2.5 py-1 rounded-xl bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300 text-xs font-bold items-center gap-1.5 whitespace-nowrap">
+              <span className="w-1.5 h-1.5 rounded-full bg-amber-500 animate-pulse" />
+              {counts.enRoute} live
+            </span>
+          )}
           {onAddVisit && (
             <button
               type="button"
               onClick={() => openVisitModal('')}
-              className="min-h-[38px] px-3 rounded-xl bg-[#eef4f1] dark:bg-[#1c2420] border border-[#cfddd6] dark:border-[#314139] text-xs font-bold text-[#141A17] dark:text-white flex items-center gap-1.5"
+              className="min-h-[38px] px-3 rounded-xl bg-[#eef4f1] dark:bg-[#1c2420] border border-[#cfddd6] dark:border-[#314139] text-xs font-bold text-[#141A17] dark:text-white flex items-center gap-1.5 whitespace-nowrap shrink-0"
             >
-              <ClipboardList className="w-3.5 h-3.5 text-[#0e7562] dark:text-[#c8ff4d]" />
+              <ClipboardList className="w-3.5 h-3.5 text-[#0e7562] dark:text-[#c8ff4d] shrink-0" />
               <span>Log Visit</span>
             </button>
-          )}
-          {counts.enRoute > 0 && sectionView === 'deliveries' && (
-            <span className="px-2.5 py-1 rounded-xl bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300 text-xs font-bold flex items-center gap-1.5">
-              <span className="w-1.5 h-1.5 rounded-full bg-amber-500 animate-pulse" />
-              {counts.enRoute} on the way
-            </span>
           )}
         </div>
       </div>
@@ -490,50 +513,93 @@ export const SalesmanDeliveriesView: React.FC<SalesmanDeliveriesViewProps> = ({
       {sectionView === 'deliveries' ? (
         <>
           {/* Summary Metrics */}
-          <div className="grid grid-cols-3 gap-2.5">
-            <div className="rounded-2xl bg-white dark:bg-[#141A17] border border-[#cfddd6] dark:border-[#26322c] p-3 text-center">
+          <div className="grid grid-cols-3 gap-2">
+            <button
+              type="button"
+              onClick={() => setFilter('pending')}
+              className={`rounded-2xl border p-3 text-center transition-colors ${
+                filter === 'pending'
+                  ? 'bg-amber-50 dark:bg-amber-950/35 border-amber-400 dark:border-amber-700'
+                  : 'bg-white dark:bg-[#141A17] border-[#cfddd6] dark:border-[#26322c]'
+              }`}
+            >
               <div className="text-lg sm:text-xl font-num font-bold text-amber-600 dark:text-amber-400">
                 {counts.pending}
               </div>
               <div className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
-                Pending
+                To Deliver
               </div>
-            </div>
-            <div className="rounded-2xl bg-white dark:bg-[#141A17] border border-[#cfddd6] dark:border-[#26322c] p-3 text-center">
-              <div className="text-lg sm:text-xl font-num font-bold text-[#0e7562] dark:text-[#2de2c4]">
-                {counts.enRoute}
+            </button>
+            <button
+              type="button"
+              onClick={() => setFilter('cash_pending')}
+              className={`rounded-2xl border p-3 text-center transition-colors ${
+                filter === 'cash_pending'
+                  ? 'bg-rose-50 dark:bg-rose-950/35 border-rose-400 dark:border-rose-700'
+                  : 'bg-white dark:bg-[#141A17] border-[#cfddd6] dark:border-[#26322c]'
+              }`}
+            >
+              <div className="text-lg sm:text-xl font-num font-bold text-rose-600 dark:text-rose-400">
+                {counts.cashPending}
               </div>
               <div className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
-                On the Way
+                Cash Pending
               </div>
-            </div>
-            <div className="rounded-2xl bg-white dark:bg-[#141A17] border border-[#cfddd6] dark:border-[#26322c] p-3 text-center">
+            </button>
+            <button
+              type="button"
+              onClick={() => setFilter('paid')}
+              className={`rounded-2xl border p-3 text-center transition-colors ${
+                filter === 'paid'
+                  ? 'bg-emerald-50 dark:bg-emerald-950/35 border-emerald-400 dark:border-emerald-700'
+                  : 'bg-white dark:bg-[#141A17] border-[#cfddd6] dark:border-[#26322c]'
+              }`}
+            >
               <div className="text-lg sm:text-xl font-num font-bold text-emerald-600 dark:text-emerald-400">
-                {counts.completed}
+                {counts.paid}
               </div>
               <div className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
-                Completed
+                Paid
               </div>
-            </div>
+            </button>
           </div>
 
-          {/* Filter Tabs */}
+          {/* Separate Status Tabs: All | To Deliver | Cash Pending | Paid */}
           {assignments.length > 0 && (
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
               {(
                 [
-                  { id: 'all', label: `All (${counts.total})` },
-                  { id: 'pending', label: `Pending (${counts.pending})` },
-                  { id: 'completed', label: `Completed (${counts.completed})` },
-                ] as { id: FilterMode; label: string }[]
+                  {
+                    id: 'all',
+                    label: `All (${counts.total})`,
+                    activeCls: 'bg-[#133126] dark:bg-[#c8ff4d] text-white dark:text-[#0a0c0a] border-transparent',
+                  },
+                  {
+                    id: 'pending',
+                    label: `To Deliver (${counts.pending})`,
+                    activeCls: 'bg-amber-500 text-white border-transparent',
+                  },
+                  {
+                    id: 'cash_pending',
+                    label: `Cash Pending (${counts.cashPending})`,
+                    activeCls: 'bg-rose-600 text-white border-transparent',
+                  },
+                  {
+                    id: 'paid',
+                    label: `Paid (${counts.paid})`,
+                    activeCls: 'bg-emerald-600 text-white border-transparent',
+                  },
+                ] as { id: FilterMode; label: string; activeCls: string }[]
               ).map((item) => (
                 <button
                   key={item.id}
                   type="button"
                   onClick={() => setFilter(item.id)}
-                  className={`min-h-[36px] px-3.5 rounded-xl text-xs font-bold transition-colors border ${
+                  className={`min-h-[36px] px-3 rounded-xl text-xs font-bold whitespace-nowrap shrink-0 transition-colors border ${
                     filter === item.id
-                      ? 'bg-[#133126] dark:bg-[#c8ff4d] text-white dark:text-[#0a0c0a] border-transparent'
+                      ? item.activeCls
+                      : item.id === 'cash_pending' && counts.cashPending > 0
+                      ? 'bg-rose-50 dark:bg-rose-950/30 text-rose-700 dark:text-rose-300 border-rose-300 dark:border-rose-800'
                       : 'bg-white dark:bg-[#141A17] text-slate-600 dark:text-slate-300 border-[#cfddd6] dark:border-[#26322c] hover:bg-[#eef4f1] dark:hover:bg-[#1c2420]'
                   }`}
                 >
@@ -554,7 +620,9 @@ export const SalesmanDeliveriesView: React.FC<SalesmanDeliveriesViewProps> = ({
                   ? 'No assigned deliveries yet'
                   : filter === 'pending'
                   ? 'All deliveries completed!'
-                  : 'No completed deliveries yet'}
+                  : filter === 'cash_pending'
+                  ? 'No cash pending deliveries!'
+                  : 'No paid deliveries yet'}
               </div>
               <p className="text-xs text-slate-500 dark:text-slate-400">
                 {assignments.length === 0
@@ -577,10 +645,7 @@ export const SalesmanDeliveriesView: React.FC<SalesmanDeliveriesViewProps> = ({
                   Boolean(a.invoiceProofData);
                 const savedPaid = Number(a.paidAmt) || 0;
                 const savedTransfer = Number(a.transferAmt) || 0;
-                const savedPending =
-                  typeof a.pendingAmt === 'number'
-                    ? a.pendingAmt
-                    : Math.max(0, Math.round((a.payable - savedPaid - savedTransfer) * 100) / 100);
+                const savedPending = getPendingCashAmount(a);
                 const editCalc = isEditing
                   ? calcPending(a.payable, editPaid, editTransfer)
                   : null;
@@ -744,9 +809,13 @@ export const SalesmanDeliveriesView: React.FC<SalesmanDeliveriesViewProps> = ({
                                     </span>
                                   </button>
                                 ) : (
-                                  <span className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-500 dark:text-slate-400">
-                                    <ImageIcon className="w-3.5 h-3.5" />
-                                    <span>No invoice uploaded</span>
+                                  <span className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-sky-100 dark:bg-sky-950/60 text-sky-800 dark:text-sky-300 text-[10px] font-bold">
+                                    <ImageIcon className="w-3 h-3" />
+                                    <span>
+                                      {lock?.canEdit
+                                        ? 'Invoice Missing — upload now'
+                                        : 'Invoice Missing · Admin can upload'}
+                                    </span>
                                   </span>
                                 )}
                               </div>
@@ -777,10 +846,17 @@ export const SalesmanDeliveriesView: React.FC<SalesmanDeliveriesViewProps> = ({
                                     )}
                                   </>
                                 ) : (
-                                  <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-200/80 dark:bg-[#232f29] text-slate-600 dark:text-slate-300 text-[10px] font-bold">
-                                    <Lock className="w-3 h-3" />
-                                    <span>Locked (10m expired)</span>
-                                  </span>
+                                  <div className="flex flex-wrap items-center gap-1.5">
+                                    {savedPending > 0.01 && hasSettlementSaved && (
+                                      <span className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-rose-100 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300 text-[10px] font-bold">
+                                        Pending · Admin clears
+                                      </span>
+                                    )}
+                                    <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-200/80 dark:bg-[#232f29] text-slate-600 dark:text-slate-300 text-[10px] font-bold">
+                                      <Lock className="w-3 h-3" />
+                                      <span>Locked (10m expired)</span>
+                                    </span>
+                                  </div>
                                 )}
                               </div>
                             </div>
@@ -1180,8 +1256,8 @@ export const SalesmanDeliveriesView: React.FC<SalesmanDeliveriesViewProps> = ({
 
       {/* Delivery Completion Modal (with Paid / Transfer / Pending + Invoice Upload) */}
       {completeTarget && completeCalc && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-end sm:items-center justify-center p-3 sm:p-4">
-          <div className="w-full max-w-sm max-h-[92vh] overflow-y-auto bg-white dark:bg-[#141A17] border border-[#cfddd6] dark:border-[#26322c] rounded-3xl p-5 space-y-4 shadow-2xl">
+        <div className="fixed inset-0 z-[80] bg-black/60 backdrop-blur-xs flex items-end sm:items-center justify-center p-3 pb-[calc(84px+env(safe-area-inset-bottom,0px))] sm:p-4">
+          <div className="w-full max-w-sm max-h-[calc(100dvh-108px)] sm:max-h-[92vh] overflow-y-auto bg-white dark:bg-[#141A17] border border-[#cfddd6] dark:border-[#26322c] rounded-3xl p-5 space-y-4 shadow-2xl">
             <div className="flex items-start justify-between gap-2">
               <div className="min-w-0">
                 <h3 className="text-base font-bold text-[#141A17] dark:text-white">
@@ -1400,7 +1476,7 @@ export const SalesmanDeliveriesView: React.FC<SalesmanDeliveriesViewProps> = ({
       {/* Invoice Photo Lightbox Preview */}
       {previewPhoto && (
         <div
-          className="fixed inset-0 z-50 bg-black/80 backdrop-blur-xs flex items-center justify-center p-4"
+          className="fixed inset-0 z-[80] bg-black/80 backdrop-blur-xs flex items-center justify-center p-4 pb-[calc(84px+env(safe-area-inset-bottom,0px))] sm:pb-4"
           onClick={() => setPreviewPhoto(null)}
         >
           <div
@@ -1434,13 +1510,13 @@ export const SalesmanDeliveriesView: React.FC<SalesmanDeliveriesViewProps> = ({
       {/* Visit / No-Sale Log Modal */}
       {visitModalOpen && onAddVisit && (
         <div
-          className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-end sm:items-center justify-center p-3 sm:p-4"
+          className="fixed inset-0 z-[80] bg-black/60 backdrop-blur-xs flex items-end sm:items-center justify-center p-3 pb-[calc(84px+env(safe-area-inset-bottom,0px))] sm:p-4"
           onClick={() => setVisitModalOpen(false)}
         >
           <form
             onSubmit={(e) => void handleSaveVisit(e)}
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-sm bg-white dark:bg-[#141A17] border border-[#cfddd6] dark:border-[#26322c] rounded-3xl p-5 space-y-4 shadow-2xl"
+            className="w-full max-w-sm max-h-[calc(100dvh-108px)] sm:max-h-[88vh] overflow-y-auto bg-white dark:bg-[#141A17] border border-[#cfddd6] dark:border-[#26322c] rounded-3xl p-5 space-y-4 shadow-2xl"
           >
             <div className="flex items-center justify-between gap-2">
               <h3 className="text-base font-bold text-[#141A17] dark:text-white">

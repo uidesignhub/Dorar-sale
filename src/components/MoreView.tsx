@@ -1471,7 +1471,7 @@ export const MoreView: React.FC<MoreViewProps> = ({
 
       {targetModal && onSaveSalesmanTarget && (
         <div
-          className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4"
+          className="fixed inset-0 z-[80] bg-black/60 backdrop-blur-xs flex items-center justify-center p-4 pb-[calc(84px+env(safe-area-inset-bottom,0px))] sm:pb-4"
           onClick={() => setTargetModal(null)}
         >
           <form

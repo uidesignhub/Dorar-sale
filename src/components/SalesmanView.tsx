@@ -2,6 +2,8 @@ import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   BarChart3,
+  CheckCircle2,
+  ChevronRight,
   Clock,
   Landmark,
   Lock,
@@ -41,6 +43,7 @@ import {
   sendEscPosText,
 } from '../lib/thermalPrinter';
 import {
+  DeliveryAssignment,
   Entry,
   Product,
   ReturnUnit,
@@ -51,6 +54,7 @@ import {
   TabId,
   WarehouseState,
 } from '../types/warehouse';
+import { getPendingCashDeliveries } from '../lib/dispatchStore';
 import { DatePickerBar } from './DatePickerBar';
 import { ProfileAvatar } from './ProfileAvatar';
 
@@ -86,6 +90,9 @@ interface SalesmanViewProps {
   onSaveReturn: (sheet: SheetId, entry: Entry, editEntryId?: string) => Promise<void>;
   onEditEntry: (sheet: SheetId, index: number) => void;
   onOpenExpenses: () => void;
+  deliveryAssignments?: DeliveryAssignment[];
+  onOpenCashPendingDeliveries?: () => void;
+  onOpenDailySalesDeliveries?: (filter: 'all' | 'pending' | 'cash_pending' | 'paid') => void;
   onToast: (msg: string) => void;
 }
 
@@ -132,6 +139,9 @@ export const SalesmanView: React.FC<SalesmanViewProps> = ({
   onSaveReturn,
   onEditEntry,
   onOpenExpenses,
+  deliveryAssignments = [],
+  onOpenCashPendingDeliveries,
+  onOpenDailySalesDeliveries,
   onToast,
 }) => {
   const { t } = useI18n();
@@ -139,6 +149,8 @@ export const SalesmanView: React.FC<SalesmanViewProps> = ({
   const [billFilter, setBillFilter] = useState<'all' | 'cash' | 'transfer' | 'pending'>('all');
   const [billSearch, setBillSearch] = useState('');
   const [showReturnForm, setShowReturnForm] = useState(false);
+  const [expandAllSales, setExpandAllSales] = useState(false);
+  const [expandAllPending, setExpandAllPending] = useState(false);
 
   // Simple inline Return form state
   const [retSheet, setRetSheet] = useState<SheetId>(defaultSheet);
@@ -154,6 +166,7 @@ export const SalesmanView: React.FC<SalesmanViewProps> = ({
   const [retResolution, setRetResolution] = useState<'Credit Note' | 'Replacement' | ''>('');
   const [retEditId, setRetEditId] = useState<string | null>(null);
   const [savingRet, setSavingRet] = useState(false);
+  const [activeBill, setActiveBill] = useState<CombinedBill | null>(null);
 
   // Keep inline return form date in sync when top global date changes and user is not editing
   useEffect(() => {
@@ -226,13 +239,11 @@ export const SalesmanView: React.FC<SalesmanViewProps> = ({
       if (billFilter === 'all') return true;
       if (b.entry.t !== 'sale') return false;
       const ps = b.entry.payStatus || 'pending';
-      if (billFilter === 'cash') return ps === 'cash';
-      if (billFilter === 'transfer') return ps === 'transfer';
-      if (billFilter === 'pending') {
-        if (ps === 'pending') return true;
-        const paid = Number(b.entry.paidAmt) > 0 ? Number(b.entry.paidAmt) : b.total;
-        return b.total - paid > 0.01;
-      }
+      const paid = Math.max(0, Number(b.entry.paidAmt) || 0);
+      const isFull = ps !== 'pending' && (b.total <= 0.01 || paid >= b.total - 0.01);
+      if (billFilter === 'cash') return ps === 'cash' && isFull;
+      if (billFilter === 'transfer') return ps === 'transfer' && isFull;
+      if (billFilter === 'pending') return !isFull;
       return true;
     });
   }, [nonReturnBills, billFilter, billSearch]);
@@ -283,20 +294,22 @@ export const SalesmanView: React.FC<SalesmanViewProps> = ({
       }
       const status = entry.payStatus || 'pending';
       if (status === 'cash') {
-        const paid = Number(entry.paidAmt) > 0 ? Number(entry.paidAmt) : total;
+        const paid = Math.max(0, Number(entry.paidAmt) || 0);
         cashPaid += paid;
-        cashCount++;
-        if (total - paid > 0.01) {
+        if (total > 0.01 && paid < total - 0.01) {
           pendingAmt += total - paid;
           pendingCount++;
+        } else {
+          cashCount++;
         }
       } else if (status === 'transfer') {
-        const paid = Number(entry.paidAmt) > 0 ? Number(entry.paidAmt) : total;
+        const paid = Math.max(0, Number(entry.paidAmt) || 0);
         transferPaid += paid;
-        transferCount++;
-        if (total - paid > 0.01) {
+        if (total > 0.01 && paid < total - 0.01) {
           pendingAmt += total - paid;
           pendingCount++;
+        } else {
+          transferCount++;
         }
       } else {
         pendingAmt += total;
@@ -323,6 +336,49 @@ export const SalesmanView: React.FC<SalesmanViewProps> = ({
       expTotal: Math.round(expTotal * 100) / 100,
     };
   }, [visibleBills, dayExpenses]);
+
+  // All Cash Pending sales across ALL dates (so old unpaid bills always stay visible on dashboard)
+  const allPendingSales = useMemo(() => {
+    const list: {
+      sheet: SheetId;
+      idx: number;
+      entry: Entry;
+      qty: number;
+      pendingAmt: number;
+    }[] = [];
+    const scan = (sh: SheetId, sheetData: { P: Product[]; E: Entry[] }) => {
+      sheetData.E.forEach((entry, idx) => {
+        if (entry.t !== 'sale') return;
+        const total =
+          Number(entry.amt) > 0 ? Number(entry.amt) : calcEntryTotal(sheetData.P, entry.q);
+        const ps = entry.payStatus || 'pending';
+        const paid = Math.max(0, Number(entry.paidAmt) || 0);
+        const isFull = ps !== 'pending' && (total <= 0.01 || paid >= total - 0.01);
+        if (isFull) return;
+        const pend =
+          ps === 'pending'
+            ? Math.round(Math.max(0, total) * 100) / 100
+            : Math.max(0, Math.round((total - paid) * 100) / 100);
+        list.push({ sheet: sh, idx, entry, qty: sumQty(entry.q), pendingAmt: pend });
+      });
+    };
+    scan('warehouse', state);
+    scan('shop', state.shop);
+    list.sort((a, b) => a.entry.d.localeCompare(b.entry.d));
+    return list;
+  }, [state]);
+
+  const pendingDeliveryCash = useMemo(
+    () => getPendingCashDeliveries(deliveryAssignments),
+    [deliveryAssignments]
+  );
+
+  const allPendingCashCount = allPendingSales.length + pendingDeliveryCash.length;
+  const allPendingCashTotal = useMemo(() => {
+    const s1 = allPendingSales.reduce((acc, x) => acc + x.pendingAmt, 0);
+    const s2 = pendingDeliveryCash.reduce((acc, x) => acc + x.pendingAmt, 0);
+    return Math.round((s1 + s2) * 100) / 100;
+  }, [allPendingSales, pendingDeliveryCash]);
 
   const monthKey = date.slice(0, 7);
   const monthlyAchieved = useMemo(() => {
@@ -568,185 +624,120 @@ export const SalesmanView: React.FC<SalesmanViewProps> = ({
     const status = entry.payStatus || 'pending';
     const billKey = `${sheet}__${entry.id || idx}`;
     const isReturn = entry.t === 'ret';
+    const paidVal =
+      status === 'cash' || status === 'transfer'
+        ? Number(entry.paidAmt) > 0
+          ? Number(entry.paidAmt)
+          : total
+        : 0;
+    const balVal =
+      status === 'cash' || status === 'transfer'
+        ? Math.max(0, Math.round((total - paidVal) * 100) / 100)
+        : 0;
+    const isPartialOrPending = entry.t === 'sale' && (status === 'pending' || balVal > 0.01);
+    const statusText = isReturn
+      ? retUnitLabel(entry.retUnit)
+      : entry.t !== 'sale'
+      ? ENTRY_LABEL[entry.t]
+      : status === 'cash'
+      ? balVal > 0.01
+        ? `Bal ${fmtSAR(balVal)}`
+        : 'Cash Paid'
+      : status === 'transfer'
+      ? balVal > 0.01
+        ? `Bal ${fmtSAR(balVal)}`
+        : 'Transfer'
+      : 'Pending';
 
     return (
-      <div
+      <button
         key={billKey}
-        className={`bg-white dark:bg-[#141A17] border rounded-2xl p-4 space-y-2.5 ${
+        type="button"
+        onClick={() => setActiveBill(bill)}
+        className={`group w-full text-left bg-white dark:bg-[#141A17] border rounded-2xl px-3.5 py-3 shadow-[0_1px_2px_rgba(16,24,20,0.03)] active:scale-[0.99] transition-all flex items-center gap-3 min-h-[66px] ${
           isDuplicate
             ? 'border-amber-300 dark:border-amber-700/80'
-            : 'border-[#cfddd6] dark:border-[#26322c]'
+            : 'border-[#dce6e0] dark:border-[#24302a] hover:border-[#0e7562]/40 dark:hover:border-[#c8ff4d]/40'
         }`}
       >
-        <div className="flex items-start justify-between gap-2">
-          <div className="min-w-0">
-            <div className="flex items-center gap-2 flex-wrap">
-              <span
-                className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${
-                  sheet === 'shop'
-                    ? 'bg-sky-100 text-sky-800 dark:bg-sky-950/60 dark:text-sky-300'
-                    : 'bg-[#e6fbf5] text-[#0e7562] dark:bg-[#162c22] dark:text-[#2de2c4]'
-                }`}
-              >
-                {sheet === 'shop' ? 'Shop' : 'WH'}
-              </span>
-              <span className="text-sm font-bold text-[#141A17] dark:text-white truncate">
-                {entry.cl || ENTRY_LABEL[entry.t]}
-              </span>
-              {entry.t !== 'sale' && !isReturn && (
-                <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
-                  {ENTRY_LABEL[entry.t]}
-                </span>
-              )}
-              {isReturn && (
-                <span className="px-1.5 py-0.5 rounded bg-violet-100 text-violet-800 dark:bg-violet-950/60 dark:text-violet-300 text-[10px] font-bold">
-                  {retUnitLabel(entry.retUnit)}
-                </span>
-              )}
-              {isDuplicate && (
-                <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300 text-[10px] font-bold">
+        <div
+          className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 text-xs font-bold ${
+            isReturn
+              ? 'bg-violet-50 dark:bg-violet-950/45 text-violet-700 dark:text-violet-300'
+              : isPartialOrPending
+              ? 'bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300'
+              : status === 'transfer'
+              ? 'bg-sky-50 dark:bg-sky-950/45 text-sky-700 dark:text-sky-300'
+              : 'bg-[#e8f8f2] dark:bg-[#162c22] text-[#0e7562] dark:text-[#c8ff4d]'
+          }`}
+        >
+          {(entry.cl || ENTRY_LABEL[entry.t]).trim().slice(0, 2).toUpperCase()}
+        </div>
+
+        <div className="min-w-0 flex-1">
+          <div className="text-sm font-semibold text-[#141A17] dark:text-white truncate leading-snug">
+            {entry.cl || ENTRY_LABEL[entry.t]}
+          </div>
+          <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate mt-0.5 flex items-center gap-1.5">
+            <span>{sheet === 'shop' ? 'Shop' : 'WH'}</span>
+            <span aria-hidden="true">·</span>
+            <span className="truncate">{billItemsText(entry, products)}</span>
+            {isDuplicate && (
+              <>
+                <span aria-hidden="true">·</span>
+                <span className="text-amber-600 dark:text-amber-400 font-semibold shrink-0">
                   Duplicate?
                 </span>
-              )}
-            </div>
-            <div className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 break-words">
-              {billItemsText(entry, products)}
-            </div>
-          </div>
-          <div className="text-right shrink-0">
-            <div className="text-base font-num font-bold text-[#0e7562] dark:text-[#c8ff4d]">
-              {fmt(qty)} {isReturn ? retUnitLabel(entry.retUnit) : 'qty'}
-            </div>
-            {entry.t === 'sale' && (
-              <div className="text-xs font-num font-semibold text-slate-600 dark:text-slate-300">
-                {fmtSAR(total)}
-              </div>
-            )}
-            {isReturn && total > 0 && (
-              <div className="text-xs font-num font-semibold text-violet-700 dark:text-violet-300">
-                {fmtSAR(total)}
-              </div>
+              </>
             )}
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[#e2ece7] dark:border-[#26322c]">
-          {entry.t === 'sale' ? (
-            (() => {
-              const paidVal =
-                status === 'cash' || status === 'transfer'
-                  ? Number(entry.paidAmt) > 0
-                    ? Number(entry.paidAmt)
-                    : total
-                  : 0;
-              const balVal =
-                status === 'cash' || status === 'transfer'
-                  ? Math.max(0, Math.round((total - paidVal) * 100) / 100)
-                  : 0;
-              return (
-                <div className="flex items-center gap-1.5 flex-wrap">
-                  <span
-                    className={`min-h-[30px] px-2.5 py-1 rounded-lg text-[11px] font-bold inline-flex items-center gap-1 ${
-                      status === 'cash'
-                        ? 'bg-[#c8ff4d] text-[#0a0c0a]'
-                        : status === 'transfer'
-                        ? 'bg-[#2de2c4] text-[#0a0c0a]'
-                        : 'bg-amber-400/20 border border-amber-400/60 text-amber-800 dark:text-amber-300'
-                    }`}
-                  >
-                    {status === 'pending' && <Clock className="w-3 h-3" />}
-                    <span>
-                      {status === 'cash'
-                        ? balVal > 0.01
-                          ? `${t('cash_label')} ${fmtSAR(paidVal)}`
-                          : t('cash_paid')
-                        : status === 'transfer'
-                        ? balVal > 0.01
-                          ? `${t('transfer')} ${fmtSAR(paidVal)}`
-                          : t('transfer')
-                        : t('pending')}
-                    </span>
-                  </span>
-                  {balVal > 0.01 && (
-                    <span className="min-h-[30px] px-2 py-1 rounded-lg bg-amber-400/20 border border-amber-400/60 text-[11px] font-num font-bold text-amber-800 dark:text-amber-300 inline-flex items-center">
-                      {t('bal')}: {fmtSAR(balVal)}
-                    </span>
-                  )}
-                  <span
-                    title={t('admin_only')}
-                    aria-label={t('admin_only')}
-                    className="inline-flex items-center gap-0.5 text-[10px] text-slate-400 dark:text-slate-500"
-                  >
-                    <Lock className="w-3 h-3" />
-                    <span className="hidden sm:inline">{t('admin_only')}</span>
-                  </span>
-                </div>
-              );
-            })()
-          ) : (
-            <span className="text-xs text-slate-500 dark:text-slate-400 font-medium">
-              {isReturn ? `${entry.d} · ${entry.retUnit === 'tray' ? t('tray') : t('carton')}` : ENTRY_LABEL[entry.t]}
-            </span>
-          )}
-
-          <div className="flex items-center gap-1.5">
-            <button
-              type="button"
-              onClick={() => onEditEntry(sheet, idx)}
-              className="min-h-[34px] px-2.5 rounded-lg bg-[#eef4f1] dark:bg-[#1c2420] border border-[#cfddd6] dark:border-[#314139] text-[11px] font-bold text-[#141A17] dark:text-white flex items-center gap-1 hover:border-[#c8ff4d]/60"
+        <div className="flex items-center gap-2 shrink-0">
+          <div className="text-right">
+            <div className="text-sm font-num font-bold text-[#141A17] dark:text-white leading-snug">
+              {entry.t === 'sale' || (isReturn && total > 0)
+                ? fmtSAR(total)
+                : `${fmt(qty)} ${isReturn ? retUnitLabel(entry.retUnit) : 'qty'}`}
+            </div>
+            <div
+              className={`text-[10px] font-semibold mt-0.5 ${
+                isReturn
+                  ? 'text-violet-600 dark:text-violet-400'
+                  : isPartialOrPending
+                  ? 'text-amber-600 dark:text-amber-400'
+                  : status === 'transfer'
+                  ? 'text-sky-600 dark:text-sky-400'
+                  : 'text-emerald-600 dark:text-emerald-400'
+              }`}
             >
-              <Pencil className="w-3.5 h-3.5" />
-              <span>{t('edit')}</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => void handlePrintBill(bill)}
-              aria-label="Print receipt"
-              title="Print receipt"
-              className="min-h-[34px] min-w-[34px] rounded-lg bg-[#eef4f1] dark:bg-[#1c2420] border border-[#cfddd6] dark:border-[#314139] text-slate-700 dark:text-slate-200 flex items-center justify-center hover:border-[#c8ff4d]/60 transition-colors"
-            >
-              <Printer className="w-3.5 h-3.5" />
-            </button>
-            <button
-              type="button"
-              onClick={() => handleShareBill(bill)}
-              aria-label={t('share')}
-              title={t('share')}
-              className="min-h-[34px] min-w-[34px] rounded-lg bg-[#e6fbf5] dark:bg-[#162c22] text-[#0e7562] dark:text-[#2de2c4] flex items-center justify-center hover:bg-[#d2f5eb] dark:hover:bg-[#1d3a2c] transition-colors"
-            >
-              <Share2 className="w-3.5 h-3.5" />
-            </button>
+              {statusText}
+            </div>
           </div>
+          <ChevronRight className="w-4 h-4 text-slate-300 dark:text-slate-600 group-hover:text-[#0e7562] dark:group-hover:text-[#c8ff4d] group-hover:translate-x-0.5 transition-all shrink-0 rtl:rotate-180" />
         </div>
-
-        {entry.t === 'sale' && entry.payNote && (
-          <div className="text-[11px] text-slate-500 dark:text-slate-400">
-            {t('note')}: {entry.payNote}
-          </div>
-        )}
-      </div>
+      </button>
     );
   };
 
   return (
     <div className="space-y-4">
       {/* Header with Avatar + Actions */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-3 min-w-0">
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex items-center gap-2.5 min-w-0 flex-1">
           <ProfileAvatar
             src={avatarSrc}
             name={displayName || repName}
             email={userEmail}
             role="salesman"
-            sizeClass="w-12 h-12"
-            textClass="text-base font-bold"
+            sizeClass="w-10 h-10 sm:w-12 sm:h-12"
+            textClass="text-sm sm:text-base font-bold"
           />
-          <div className="min-w-0">
-            <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-[#141A17] dark:text-white truncate">
+          <div className="min-w-0 flex-1">
+            <h1 className="text-lg sm:text-2xl font-bold tracking-tight text-[#141A17] dark:text-white truncate leading-tight">
               {repName || displayName || 'Salesman'}
             </h1>
-            <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400">
-              {t('daily_sales_route')} ·{' '}
+            <p className="text-[11px] sm:text-xs text-slate-500 dark:text-slate-400 truncate leading-tight mt-0.5">
               {sourceFilter === 'all'
                 ? t('wh_and_shop')
                 : sourceFilter === 'shop'
@@ -756,7 +747,7 @@ export const SalesmanView: React.FC<SalesmanViewProps> = ({
           </div>
         </div>
 
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="flex items-center gap-1.5 shrink-0">
           <button
             type="button"
             onClick={handleShareDayReport}
@@ -1080,23 +1071,51 @@ export const SalesmanView: React.FC<SalesmanViewProps> = ({
 
       {/* Section 1: Sales List */}
       <section id="sales-section" className="scroll-mt-4 space-y-3">
-        <div className="flex items-center justify-between gap-2 px-1">
-          <div className="flex items-center gap-2 min-w-0">
-            <span className="w-8 h-8 rounded-xl bg-[#e6fbf5] dark:bg-[#162c22] text-[#0e7562] dark:text-[#c8ff4d] flex items-center justify-center shrink-0">
-              <Package className="w-4 h-4" />
-            </span>
-            <h2 className="text-base font-bold text-[#141A17] dark:text-white tracking-tight">
-              {t('sales')}
-            </h2>
-            <span className="px-2 py-0.5 rounded-full bg-[#e2ece7] dark:bg-[#1c2420] text-[11px] font-num font-bold text-slate-700 dark:text-slate-300">
-              {nonReturnBills.length}
-            </span>
+        <div className="flex items-end justify-between gap-3 px-0.5">
+          <div className="min-w-0">
+            <div className="flex items-baseline gap-2">
+              <h2 className="text-base font-bold tracking-tight text-[#141A17] dark:text-white">
+                Daily Sales
+              </h2>
+              <span className="text-xs font-num font-semibold text-[#0e7562] dark:text-[#c8ff4d]">
+                {nonReturnBills.length}
+              </span>
+            </div>
+            {metrics.qtySold > 0 && (
+              <p className="text-xs font-num font-medium text-slate-500 dark:text-slate-400 mt-0.5">
+                {fmt(metrics.qtySold)} {t('qty')} sold
+              </p>
+            )}
           </div>
-          {metrics.qtySold > 0 && (
-            <span className="text-xs font-num font-bold text-[#0e7562] dark:text-[#c8ff4d] shrink-0">
-              {fmt(metrics.qtySold)} {t('qty')}
-            </span>
-          )}
+          {(filteredNonReturnBills.length > 5 || onOpenDailySalesDeliveries) &&
+            nonReturnBills.length > 0 && (
+              <button
+                type="button"
+                onClick={() => {
+                  const targetFilter =
+                    billFilter === 'pending'
+                      ? 'cash_pending'
+                      : billFilter === 'cash' || billFilter === 'transfer'
+                      ? 'paid'
+                      : 'all';
+                  if (onOpenDailySalesDeliveries) {
+                    onOpenDailySalesDeliveries(targetFilter);
+                  } else {
+                    setExpandAllSales((v) => !v);
+                  }
+                }}
+                className="inline-flex items-center gap-0.5 text-xs font-semibold text-[#0e7562] dark:text-[#c8ff4d] hover:underline whitespace-nowrap shrink-0 py-1"
+              >
+                <span>
+                  {onOpenDailySalesDeliveries
+                    ? 'View all'
+                    : expandAllSales
+                    ? 'Show less'
+                    : 'View all'}
+                </span>
+                <ChevronRight className="w-3.5 h-3.5 rtl:rotate-180" />
+              </button>
+            )}
         </div>
 
         {/* Status Filter Tabs (All / Pending / Paid / Transfer) + Client Search */}
@@ -1209,8 +1228,211 @@ export const SalesmanView: React.FC<SalesmanViewProps> = ({
             </button>
           </div>
         ) : (
-          <div className="space-y-2.5">{filteredNonReturnBills.map(renderBillCard)}</div>
+          <div className="space-y-2">
+            {(expandAllSales ? filteredNonReturnBills : filteredNonReturnBills.slice(0, 5)).map(
+              renderBillCard
+            )}
+            {(() => {
+              const remainingSales = Math.max(0, filteredNonReturnBills.length - 5);
+              if (remainingSales <= 0) return null;
+              const targetFilter =
+                billFilter === 'pending'
+                  ? 'cash_pending'
+                  : billFilter === 'cash' || billFilter === 'transfer'
+                  ? 'paid'
+                  : 'all';
+              return (
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (onOpenDailySalesDeliveries) {
+                      onOpenDailySalesDeliveries(targetFilter);
+                    } else {
+                      setExpandAllSales((v) => !v);
+                    }
+                  }}
+                  className="w-full py-2.5 text-center text-xs font-semibold text-[#0e7562] dark:text-[#c8ff4d] hover:underline inline-flex items-center justify-center gap-1 transition-colors"
+                >
+                  <span>
+                    {onOpenDailySalesDeliveries
+                      ? `+${remainingSales} more sales`
+                      : expandAllSales
+                      ? 'Show less'
+                      : `+${remainingSales} more sales`}
+                  </span>
+                  <ChevronRight className="w-3.5 h-3.5 rtl:rotate-180" />
+                </button>
+              );
+            })()}
+          </div>
         )}
+      </section>
+
+      {/* Section: Cash Pending (Modern Button-Free White Cards, max 5 + View all) */}
+      <section id="cash-pending-section" className="scroll-mt-4 space-y-3 pt-1">
+        {/* Clean Editorial Section Header */}
+        <div className="flex items-end justify-between gap-3 px-0.5">
+          <div className="min-w-0">
+            <div className="flex items-baseline gap-2">
+              <h2 className="text-base font-bold tracking-tight text-[#141A17] dark:text-white truncate">
+                Cash Pending
+              </h2>
+              <span className="text-xs font-num font-semibold text-rose-600 dark:text-rose-400">
+                {allPendingCashCount}
+              </span>
+            </div>
+            <p className="text-xs font-num font-medium text-slate-500 dark:text-slate-400 mt-0.5">
+              {fmtSAR(allPendingCashTotal)} awaiting collection
+            </p>
+          </div>
+          {(allPendingCashCount > 5 || onOpenCashPendingDeliveries) &&
+            allPendingCashCount > 0 && (
+              <button
+                type="button"
+                onClick={() => {
+                  if (onOpenCashPendingDeliveries) {
+                    onOpenCashPendingDeliveries();
+                  } else {
+                    setExpandAllPending((v) => !v);
+                  }
+                }}
+                className="inline-flex items-center gap-0.5 text-xs font-semibold text-rose-600 dark:text-rose-400 hover:underline whitespace-nowrap shrink-0 py-1"
+              >
+                <span>
+                  {onOpenCashPendingDeliveries
+                    ? 'View all'
+                    : expandAllPending
+                    ? 'Show less'
+                    : 'View all'}
+                </span>
+                <ChevronRight className="w-3.5 h-3.5 rtl:rotate-180" />
+              </button>
+            )}
+        </div>
+
+        {(() => {
+          type SalesmanPendingRow =
+            | { kind: 'delivery'; item: (typeof pendingDeliveryCash)[number] }
+            | { kind: 'sale'; item: (typeof allPendingSales)[number] };
+          const allRows: SalesmanPendingRow[] = [
+            ...pendingDeliveryCash.map((item) => ({ kind: 'delivery' as const, item })),
+            ...allPendingSales.map((item) => ({ kind: 'sale' as const, item })),
+          ];
+          const visibleRows = expandAllPending ? allRows : allRows.slice(0, 5);
+          const remaining = Math.max(0, allRows.length - 5);
+
+          if (allRows.length === 0) {
+            return (
+              <div className="bg-white dark:bg-[#141A17] border border-[#dce6e0] dark:border-[#24302a] rounded-2xl p-6 text-center text-xs font-medium text-emerald-700 dark:text-emerald-300 flex items-center justify-center gap-2">
+                <CheckCircle2 className="w-4 h-4 shrink-0" />
+                <span>No cash pending bills</span>
+              </div>
+            );
+          }
+
+          return (
+            <div className="space-y-2">
+              {visibleRows.map((row) =>
+                row.kind === 'delivery' ? (
+                  <button
+                    key={`spd-${row.item.assignment.invoiceId}`}
+                    type="button"
+                    onClick={() => onOpenCashPendingDeliveries?.()}
+                    className="group w-full text-left bg-white dark:bg-[#141A17] border border-[#dce6e0] dark:border-[#24302a] hover:border-rose-300 dark:hover:border-rose-800/80 rounded-2xl px-3.5 py-3 shadow-[0_1px_2px_rgba(16,24,20,0.03)] active:scale-[0.99] transition-all flex items-center gap-3 min-h-[64px]"
+                  >
+                    <div className="w-10 h-10 rounded-xl bg-rose-50 dark:bg-rose-950/45 text-rose-600 dark:text-rose-400 flex items-center justify-center shrink-0">
+                      <Truck className="w-[18px] h-[18px]" />
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <div className="text-sm font-semibold text-[#141A17] dark:text-white truncate leading-snug">
+                        {row.item.assignment.customer || row.item.assignment.invoiceNo}
+                      </div>
+                      <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate mt-0.5 flex items-center gap-1.5">
+                        <span>Delivery</span>
+                        <span aria-hidden="true">·</span>
+                        <span className="font-num">{row.item.assignment.invoiceNo}</span>
+                        <span aria-hidden="true">·</span>
+                        <span>
+                          {row.item.daysPending > 0
+                            ? `${row.item.daysPending}d overdue`
+                            : 'Today'}
+                        </span>
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <div className="text-right">
+                        <div className="text-sm font-num font-bold text-rose-600 dark:text-rose-400 leading-snug">
+                          {fmtSAR(row.item.pendingAmt)}
+                        </div>
+                        <div className="text-[10px] font-medium text-rose-500/80 dark:text-rose-400/80 mt-0.5">
+                          Cash pending
+                        </div>
+                      </div>
+                      <ChevronRight className="w-4 h-4 text-slate-300 dark:text-slate-600 group-hover:text-rose-500 group-hover:translate-x-0.5 transition-all shrink-0 rtl:rotate-180" />
+                    </div>
+                  </button>
+                ) : (
+                  <button
+                    key={`sps-${row.item.sheet}-${row.item.idx}`}
+                    type="button"
+                    onClick={() => onEditEntry(row.item.sheet, row.item.idx)}
+                    className="group w-full text-left bg-white dark:bg-[#141A17] border border-[#dce6e0] dark:border-[#24302a] hover:border-rose-300 dark:hover:border-rose-800/80 rounded-2xl px-3.5 py-3 shadow-[0_1px_2px_rgba(16,24,20,0.03)] active:scale-[0.99] transition-all flex items-center gap-3 min-h-[64px]"
+                  >
+                    <div className="w-10 h-10 rounded-xl bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300 flex items-center justify-center shrink-0 text-xs font-bold">
+                      {(row.item.entry.cl || 'S').trim().slice(0, 2).toUpperCase()}
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <div className="text-sm font-semibold text-[#141A17] dark:text-white truncate leading-snug">
+                        {row.item.entry.cl || 'Walk-in Sale'}
+                      </div>
+                      <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate mt-0.5 flex items-center gap-1.5">
+                        <span>{row.item.sheet === 'shop' ? 'Shop' : 'WH'}</span>
+                        <span aria-hidden="true">·</span>
+                        <span className="font-num">{row.item.entry.d}</span>
+                        <span aria-hidden="true">·</span>
+                        <span className="font-num">{fmt(row.item.qty)} qty</span>
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <div className="text-right">
+                        <div className="text-sm font-num font-bold text-rose-600 dark:text-rose-400 leading-snug">
+                          {fmtSAR(row.item.pendingAmt)}
+                        </div>
+                        <div className="text-[10px] font-medium text-rose-500/80 dark:text-rose-400/80 mt-0.5">
+                          Cash pending
+                        </div>
+                      </div>
+                      <ChevronRight className="w-4 h-4 text-slate-300 dark:text-slate-600 group-hover:text-rose-500 group-hover:translate-x-0.5 transition-all shrink-0 rtl:rotate-180" />
+                    </div>
+                  </button>
+                )
+              )}
+
+              {remaining > 0 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (onOpenCashPendingDeliveries) {
+                      onOpenCashPendingDeliveries();
+                    } else {
+                      setExpandAllPending((v) => !v);
+                    }
+                  }}
+                  className="w-full py-2.5 text-center text-xs font-semibold text-rose-600 dark:text-rose-400 hover:underline inline-flex items-center justify-center gap-1 transition-colors"
+                >
+                  <span>
+                    {onOpenCashPendingDeliveries
+                      ? `+${remaining} more pending`
+                      : expandAllPending
+                      ? 'Show less'
+                      : `+${remaining} more pending`}
+                  </span>
+                  <ChevronRight className="w-3.5 h-3.5 rtl:rotate-180" />
+                </button>
+              )}
+            </div>
+          );
+        })()}
       </section>
 
       {/* Section 2: Returns List (with collapsible Quick Add Return form) */}
@@ -1268,7 +1490,7 @@ export const SalesmanView: React.FC<SalesmanViewProps> = ({
 
         {(showReturnForm || retEditId) && (
           <div
-            className="fixed inset-0 z-50 bg-black/60 backdrop-blur-[2px] flex items-end sm:items-center justify-center p-2.5 sm:p-4"
+            className="fixed inset-0 z-[80] bg-black/60 backdrop-blur-[2px] flex items-end sm:items-center justify-center p-3 pb-[calc(84px+env(safe-area-inset-bottom,0px))] sm:p-4"
             role="dialog"
             aria-modal="true"
             aria-label={retEditId ? t('edit_return') : t('quick_add_return')}
@@ -1278,7 +1500,7 @@ export const SalesmanView: React.FC<SalesmanViewProps> = ({
               id="quick-return-form"
               onSubmit={(e) => void handleQuickReturnSubmit(e)}
               onClick={(e) => e.stopPropagation()}
-              className={`w-full max-w-lg max-h-[90vh] overflow-y-auto bg-white dark:bg-[#141A17] border rounded-3xl p-4 sm:p-5 space-y-3.5 shadow-2xl ${
+              className={`w-full max-w-lg max-h-[calc(100dvh-108px)] sm:max-h-[90vh] overflow-y-auto bg-white dark:bg-[#141A17] border rounded-3xl p-4 sm:p-5 space-y-3.5 shadow-2xl ${
                 retEditId
                   ? 'border-violet-500 ring-2 ring-violet-400/30'
                   : 'border-violet-200 dark:border-violet-900/60'
@@ -1610,13 +1832,158 @@ export const SalesmanView: React.FC<SalesmanViewProps> = ({
         )}
 
         {returnBills.length === 0 ? (
-          <div className="bg-white dark:bg-[#141A17] border border-[#cfddd6] dark:border-[#26322c] rounded-2xl px-4 py-5 text-center text-sm text-slate-500 dark:text-slate-400">
+          <div className="bg-white dark:bg-[#141A17] border border-[#dce6e0] dark:border-[#24302a] rounded-2xl px-4 py-5 text-center text-sm text-slate-500 dark:text-slate-400">
             {t('no_returns_today')} {date}.
           </div>
         ) : (
-          <div className="space-y-2.5">{returnBills.map(renderBillCard)}</div>
+          <div className="space-y-2">{returnBills.map(renderBillCard)}</div>
         )}
       </section>
+
+      {/* Modern Bill Actions Bottom Sheet */}
+      {activeBill && (() => {
+        const { sheet, idx, entry, products, total, qty } = activeBill;
+        const status = entry.payStatus || 'pending';
+        const isReturn = entry.t === 'ret';
+        const paidVal =
+          status === 'cash' || status === 'transfer'
+            ? Number(entry.paidAmt) > 0
+              ? Number(entry.paidAmt)
+              : total
+            : 0;
+        const balVal =
+          status === 'cash' || status === 'transfer'
+            ? Math.max(0, Math.round((total - paidVal) * 100) / 100)
+            : 0;
+        return (
+          <div
+            className="fixed inset-0 z-[80] flex items-end sm:items-center justify-center bg-black/50 backdrop-blur-xs p-3 pb-[calc(84px+env(safe-area-inset-bottom,0px))] sm:p-4"
+            onClick={() => setActiveBill(null)}
+          >
+            <div
+              className="w-full sm:max-w-md max-h-[calc(100dvh-108px)] sm:max-h-[88vh] overflow-y-auto bg-white dark:bg-[#141A17] rounded-3xl border border-[#dce6e0] dark:border-[#24302a] p-5 shadow-2xl space-y-4"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="w-10 h-1 bg-slate-200 dark:bg-slate-700 rounded-full mx-auto sm:hidden" />
+
+              <div className="flex items-start justify-between gap-3">
+                <div className="min-w-0">
+                  <h3 className="text-lg font-bold text-[#141A17] dark:text-white truncate">
+                    {entry.cl || ENTRY_LABEL[entry.t]}
+                  </h3>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 flex items-center gap-1.5 flex-wrap">
+                    <span>{sheet === 'shop' ? 'Shop' : 'Warehouse'}</span>
+                    <span aria-hidden="true">·</span>
+                    <span className="font-num">{entry.d}</span>
+                    {entry.t === 'sale' && (
+                      <>
+                        <span aria-hidden="true">·</span>
+                        <span className="inline-flex items-center gap-1">
+                          <Lock className="w-3 h-3" />
+                          <span>{t('admin_only')}</span>
+                        </span>
+                      </>
+                    )}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setActiveBill(null)}
+                  aria-label="Close"
+                  className="min-h-[38px] min-w-[38px] rounded-full bg-[#eef4f1] dark:bg-[#1c2420] text-slate-500 dark:text-slate-300 flex items-center justify-center shrink-0"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="rounded-2xl bg-[#f4f8f6] dark:bg-[#1a221e] px-4 py-3 space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                      {isReturn ? retUnitLabel(entry.retUnit) : ENTRY_LABEL[entry.t]}
+                    </div>
+                    <div className="text-xl font-num font-bold text-[#141A17] dark:text-white mt-0.5">
+                      {entry.t === 'sale' || (isReturn && total > 0)
+                        ? fmtSAR(total)
+                        : `${fmt(qty)} ${isReturn ? retUnitLabel(entry.retUnit) : 'qty'}`}
+                    </div>
+                  </div>
+                  <div className="text-right">
+                    <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                      {fmt(qty)} {isReturn ? retUnitLabel(entry.retUnit) : 'qty'}
+                    </div>
+                    {entry.t === 'sale' && (
+                      <div
+                        className={`text-xs font-semibold mt-0.5 ${
+                          status === 'pending' || balVal > 0.01
+                            ? 'text-amber-600 dark:text-amber-400'
+                            : status === 'transfer'
+                            ? 'text-sky-600 dark:text-sky-400'
+                            : 'text-emerald-600 dark:text-emerald-400'
+                        }`}
+                      >
+                        {status === 'cash'
+                          ? balVal > 0.01
+                            ? `${t('bal')}: ${fmtSAR(balVal)}`
+                            : t('cash_paid')
+                          : status === 'transfer'
+                          ? balVal > 0.01
+                            ? `${t('bal')}: ${fmtSAR(balVal)}`
+                            : t('transfer')
+                          : t('pending')}
+                      </div>
+                    )}
+                  </div>
+                </div>
+                <div className="text-xs text-slate-600 dark:text-slate-300 border-t border-[#e2ece7] dark:border-[#2a3831] pt-2">
+                  {billItemsText(entry, products)}
+                </div>
+                {entry.payNote && (
+                  <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                    {t('note')}: {entry.payNote}
+                  </div>
+                )}
+              </div>
+
+              <div className="grid grid-cols-3 gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setActiveBill(null);
+                    onEditEntry(sheet, idx);
+                  }}
+                  className="min-h-[46px] rounded-xl bg-[#141A17] dark:bg-[#c8ff4d] text-white dark:text-[#0a0c0a] text-xs font-semibold flex items-center justify-center gap-1.5"
+                >
+                  <Pencil className="w-3.5 h-3.5" />
+                  <span>{t('edit')}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    void handlePrintBill(activeBill);
+                    setActiveBill(null);
+                  }}
+                  className="min-h-[46px] rounded-xl border border-[#cfddd6] dark:border-[#314139] text-[#141A17] dark:text-white text-xs font-semibold flex items-center justify-center gap-1.5 hover:bg-[#eef4f1] dark:hover:bg-[#1c2420]"
+                >
+                  <Printer className="w-3.5 h-3.5" />
+                  <span>Print</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    handleShareBill(activeBill);
+                    setActiveBill(null);
+                  }}
+                  className="min-h-[46px] rounded-xl bg-[#e6fbf5] dark:bg-[#162c22] text-[#0e7562] dark:text-[#2de2c4] text-xs font-semibold flex items-center justify-center gap-1.5"
+                >
+                  <Share2 className="w-3.5 h-3.5" />
+                  <span>{t('share')}</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
     </div>
   );
 };

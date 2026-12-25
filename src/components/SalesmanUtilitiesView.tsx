@@ -145,16 +145,16 @@ export const SalesmanUtilitiesView: React.FC<SalesmanUtilitiesViewProps> = ({
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center gap-3">
-        <span className="w-11 h-11 rounded-2xl bg-[#133126] dark:bg-[#c8ff4d] text-white dark:text-[#0a0c0a] flex items-center justify-center shrink-0">
+      <div className="flex items-center gap-2.5 min-w-0">
+        <span className="w-10 h-10 rounded-2xl bg-[#133126] dark:bg-[#c8ff4d] text-white dark:text-[#0a0c0a] flex items-center justify-center shrink-0">
           <Wrench className="w-5 h-5" />
         </span>
-        <div>
-          <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-[#141A17] dark:text-white">
+        <div className="min-w-0 flex-1">
+          <h1 className="text-lg sm:text-2xl font-bold tracking-tight text-[#141A17] dark:text-white truncate leading-tight">
             Attendance & Sync
           </h1>
-          <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400">
-            Shift check-in/out and offline cloud sync status
+          <p className="text-[11px] sm:text-xs text-slate-500 dark:text-slate-400 truncate leading-tight mt-0.5">
+            Shift & cloud sync
           </p>
         </div>
       </div>

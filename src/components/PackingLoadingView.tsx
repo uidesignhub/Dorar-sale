@@ -730,8 +730,8 @@ export const PackingLoadingView: React.FC<PackingLoadingViewProps> = ({
 
       {/* Daily Packing Modal */}
       {pkModal && (
-        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-[#0a0c0a]/75 p-0 sm:p-4">
-          <div className="w-full sm:max-w-lg bg-white dark:bg-[#141A17] rounded-t-3xl sm:rounded-2xl shadow-xl border border-[#cfddd6] dark:border-[#26322c] max-h-[92vh] overflow-y-auto">
+        <div className="fixed inset-0 z-[80] flex items-end sm:items-center justify-center bg-[#0a0c0a]/75 p-3 pb-[calc(84px+env(safe-area-inset-bottom,0px))] sm:p-4">
+          <div className="w-full sm:max-w-lg bg-white dark:bg-[#141A17] rounded-3xl sm:rounded-2xl shadow-xl border border-[#cfddd6] dark:border-[#26322c] max-h-[calc(100dvh-108px)] sm:max-h-[92vh] overflow-y-auto">
             <div className="px-5 py-4 border-b border-[#e2ece7] dark:border-[#26322c] flex items-center justify-between">
               <h2 className="text-base font-bold">
                 {pkEditId ? 'Edit Packing Day' : 'Add Packing Day'}
@@ -835,8 +835,8 @@ export const PackingLoadingView: React.FC<PackingLoadingViewProps> = ({
 
       {/* Munna Load Modal */}
       {mlModal && (
-        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-[#0a0c0a]/75 p-0 sm:p-4">
-          <div className="w-full sm:max-w-md bg-white dark:bg-[#141A17] rounded-t-3xl sm:rounded-2xl shadow-xl border border-[#cfddd6] dark:border-[#26322c]">
+        <div className="fixed inset-0 z-[80] flex items-end sm:items-center justify-center bg-[#0a0c0a]/75 p-3 pb-[calc(84px+env(safe-area-inset-bottom,0px))] sm:p-4">
+          <div className="w-full sm:max-w-md max-h-[calc(100dvh-108px)] sm:max-h-[88vh] overflow-y-auto bg-white dark:bg-[#141A17] rounded-3xl sm:rounded-2xl shadow-xl border border-[#cfddd6] dark:border-[#26322c]">
             <div className="px-5 py-4 border-b border-[#e2ece7] dark:border-[#26322c] flex items-center justify-between">
               <h2 className="text-base font-bold">
                 {mlEditId ? 'Edit Munna Load' : 'New Munna Load'}

@@ -613,7 +613,7 @@ export const AdminFieldReviewView: React.FC<AdminFieldReviewViewProps> = ({
       {/* Selfie Lightbox Modal */}
       {selfiePreview && (
         <div
-          className="fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-center justify-center p-4"
+          className="fixed inset-0 z-[80] bg-black/75 backdrop-blur-xs flex items-center justify-center p-4 pb-[calc(84px+env(safe-area-inset-bottom,0px))] sm:pb-4"
           role="dialog"
           aria-modal="true"
           aria-label="Attendance selfie preview"

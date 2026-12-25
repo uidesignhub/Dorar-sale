@@ -65,6 +65,175 @@ function roundMoney(n: number): number {
   return Math.min(10000000, Math.round(num * 100) / 100);
 }
 
+export interface PendingCashItem {
+  assignment: DeliveryAssignment;
+  pendingAmt: number;
+  daysPending: number;
+}
+
+/**
+ * Returns the remaining pending cash amount for a completed delivery.
+ * Strict rule: an item is only paid when actual received (paidAmt + transferAmt)
+ * covers the full payable amount. Unrecorded or partially paid completed
+ * deliveries remain in Cash Pending until settled in full.
+ */
+export function getPendingCashAmount(
+  a: Pick<
+    DeliveryAssignment,
+    'status' | 'payable' | 'paidAmt' | 'transferAmt' | 'pendingAmt'
+  >
+): number {
+  if (a.status !== 'completed') return 0;
+  const total = Math.max(0, Number(a.payable) || 0);
+  const received = Math.max(0, Number(a.paidAmt) || 0) + Math.max(0, Number(a.transferAmt) || 0);
+  const calcPending = Math.max(0, Math.round((total - received) * 100) / 100);
+  const explicitPending =
+    typeof a.pendingAmt === 'number' && a.pendingAmt > 0.01
+      ? Math.round(a.pendingAmt * 100) / 100
+      : 0;
+  return Math.max(calcPending, explicitPending);
+}
+
+export function isDeliveryFullyPaid(
+  a: Pick<
+    DeliveryAssignment,
+    'status' | 'payable' | 'paidAmt' | 'transferAmt' | 'pendingAmt'
+  >
+): boolean {
+  if (a.status !== 'completed') return false;
+  const total = Math.max(0, Number(a.payable) || 0);
+  const received = Math.max(0, Number(a.paidAmt) || 0) + Math.max(0, Number(a.transferAmt) || 0);
+  if (getPendingCashAmount(a) > 0.01) return false;
+  if (total > 0.01 && received < total - 0.01) return false;
+  return true;
+}
+
+export type DeliveryReminderReason = 'delivery' | 'cash' | 'invoice';
+
+export interface ActionReminderItem {
+  assignment: DeliveryAssignment;
+  reasons: DeliveryReminderReason[];
+  pendingAmt: number;
+  daysPending: number;
+  needsDelivery: boolean;
+  needsCash: boolean;
+  needsInvoice: boolean;
+}
+
+export interface ActionReminderSummary {
+  items: ActionReminderItem[];
+  totalCount: number;
+  deliveryPendingCount: number;
+  cashPendingCount: number;
+  cashPendingTotal: number;
+  invoiceMissingCount: number;
+  oldestDays: number;
+}
+
+/**
+ * Classifies every assigned delivery that is NOT fully closed across all 3 requirements:
+ * 1) Delivery completed, 2) Full payment received, 3) Invoice photo uploaded.
+ * An item remains in reminders until all three are complete.
+ */
+export function getIncompleteDeliveryReminders(
+  assignments: DeliveryAssignment[],
+  nowMs: number = Date.now()
+): ActionReminderSummary {
+  const items: ActionReminderItem[] = [];
+  let deliveryPendingCount = 0;
+  let cashPendingCount = 0;
+  let cashPendingTotal = 0;
+  let invoiceMissingCount = 0;
+  let oldestDays = 0;
+
+  for (const a of assignments) {
+    const needsDelivery = a.status !== 'completed';
+    const needsCash = a.status === 'completed' && !isDeliveryFullyPaid(a);
+    const pendingAmt = needsCash ? getPendingCashAmount(a) : 0;
+    const needsInvoice = a.status === 'completed' && !a.invoiceProofData;
+
+    if (!needsDelivery && !needsCash && !needsInvoice) continue;
+
+    const reasons: DeliveryReminderReason[] = [];
+    if (needsDelivery) {
+      reasons.push('delivery');
+      deliveryPendingCount += 1;
+    }
+    if (needsCash) {
+      reasons.push('cash');
+      cashPendingCount += 1;
+      cashPendingTotal += pendingAmt;
+    }
+    if (needsInvoice) {
+      reasons.push('invoice');
+      invoiceMissingCount += 1;
+    }
+
+    const baseMs = needsDelivery
+      ? a.startedAtMs || a.assignedAtMs || nowMs
+      : a.settlementSavedAtMs || a.completedAtMs || a.assignedAtMs || nowMs;
+    const daysPending = Math.max(0, Math.floor((nowMs - baseMs) / (24 * 60 * 60 * 1000)));
+    if (daysPending > oldestDays) oldestDays = daysPending;
+
+    items.push({
+      assignment: a,
+      reasons,
+      pendingAmt,
+      daysPending,
+      needsDelivery,
+      needsCash,
+      needsInvoice,
+    });
+  }
+
+  items.sort((x, y) => {
+    const rank = (it: ActionReminderItem) => {
+      if (it.needsDelivery) return it.assignment.status === 'en_route' ? 0 : 1;
+      if (it.needsCash) return 2;
+      return 3;
+    };
+    const rd = rank(x) - rank(y);
+    if (rd !== 0) return rd;
+    const xm = x.needsDelivery
+      ? x.assignment.startedAtMs || x.assignment.assignedAtMs || 0
+      : x.assignment.settlementSavedAtMs || x.assignment.completedAtMs || 0;
+    const ym = y.needsDelivery
+      ? y.assignment.startedAtMs || y.assignment.assignedAtMs || 0
+      : y.assignment.settlementSavedAtMs || y.assignment.completedAtMs || 0;
+    return xm - ym;
+  });
+
+  return {
+    items,
+    totalCount: items.length,
+    deliveryPendingCount,
+    cashPendingCount,
+    cashPendingTotal: Math.round(cashPendingTotal * 100) / 100,
+    invoiceMissingCount,
+    oldestDays,
+  };
+}
+
+export function getPendingCashDeliveries(
+  assignments: DeliveryAssignment[],
+  nowMs: number = Date.now()
+): PendingCashItem[] {
+  const list: PendingCashItem[] = [];
+  for (const a of assignments) {
+    const pendingAmt = getPendingCashAmount(a);
+    if (pendingAmt <= 0.01) continue;
+    const baseMs = a.settlementSavedAtMs || a.completedAtMs || a.assignedAtMs || nowMs;
+    const daysPending = Math.max(0, Math.floor((nowMs - baseMs) / (24 * 60 * 60 * 1000)));
+    list.push({ assignment: a, pendingAmt, daysPending });
+  }
+  list.sort((x, y) => {
+    const xm = x.assignment.settlementSavedAtMs || x.assignment.completedAtMs || 0;
+    const ym = y.assignment.settlementSavedAtMs || y.assignment.completedAtMs || 0;
+    return xm - ym;
+  });
+  return list;
+}
+
 function entryCol(sheet: SheetId): string {
   return sheet === 'shop' ? 'shop_entries' : 'warehouse_entries';
 }
@@ -650,6 +819,102 @@ export async function updateDeliverySettlementInCloud(params: {
 
   try {
     await updateDoc(doc(db, ASSIGNMENTS_COLLECTION, assignId), updateFields);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, `${ASSIGNMENTS_COLLECTION}/${assignId}`);
+  }
+}
+
+export async function settleDeliveryPendingCashInCloud(params: {
+  assignment: DeliveryAssignment;
+  mode: 'cash' | 'transfer';
+  uid: string;
+}): Promise<void> {
+  const { assignment, mode, uid } = params;
+  const assignId = assignment.id || assignment.invoiceId;
+  const pendingAmt = getPendingCashAmount(assignment);
+  if (pendingAmt <= 0.01) return;
+
+  const prevPaid = roundMoney(assignment.paidAmt || 0);
+  const prevTransfer = roundMoney(assignment.transferAmt || 0);
+  const nextPaid = mode === 'cash' ? roundMoney(prevPaid + pendingAmt) : prevPaid;
+  const nextTransfer = mode === 'transfer' ? roundMoney(prevTransfer + pendingAmt) : prevTransfer;
+
+  const batch = writeBatch(db);
+  batch.update(doc(db, ASSIGNMENTS_COLLECTION, assignId), {
+    paidAmt: nextPaid,
+    transferAmt: nextTransfer,
+    pendingAmt: 0,
+    updatedAt: serverTimestamp(),
+  });
+
+  const salesmanEmail = normEmail(assignment.assignedEmail);
+  if (salesmanEmail) {
+    const notifId = makeDocId('ntf');
+    const modeLabel = mode === 'transfer' ? 'Bank Transfer' : 'Cash Paid';
+    batch.set(doc(db, NOTIFICATIONS_COLLECTION, notifId), {
+      targetRole: 'salesman',
+      targetEmail: salesmanEmail,
+      title: `Cash Cleared: ${assignment.invoiceNo}`,
+      message: `${assignment.customer} · SAR ${pendingAmt.toFixed(2)} marked ${modeLabel} by Admin.`.slice(
+        0,
+        260
+      ),
+      type: 'delivery_completed',
+      refId: assignId,
+      read: false,
+      createdBy: uid,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+  }
+
+  try {
+    await batch.commit();
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, `${ASSIGNMENTS_COLLECTION}/${assignId}`);
+  }
+}
+
+export async function uploadDeliveryInvoiceProofInCloud(params: {
+  assignment: DeliveryAssignment;
+  invoiceProofData: string;
+  uid: string;
+}): Promise<void> {
+  const { assignment, invoiceProofData, uid } = params;
+  const assignId = assignment.id || assignment.invoiceId;
+  if (
+    !invoiceProofData ||
+    !invoiceProofData.startsWith('data:image/') ||
+    invoiceProofData.length > 45000
+  ) {
+    throw new Error('Invalid or oversized invoice image.');
+  }
+
+  const batch = writeBatch(db);
+  batch.update(doc(db, ASSIGNMENTS_COLLECTION, assignId), {
+    invoiceProofData,
+    updatedAt: serverTimestamp(),
+  });
+
+  const salesmanEmail = normEmail(assignment.assignedEmail);
+  if (salesmanEmail) {
+    const notifId = makeDocId('ntf');
+    batch.set(doc(db, NOTIFICATIONS_COLLECTION, notifId), {
+      targetRole: 'salesman',
+      targetEmail: salesmanEmail,
+      title: `Invoice Uploaded: ${assignment.invoiceNo}`,
+      message: `${assignment.customer} · Signed invoice photo uploaded by Admin.`.slice(0, 260),
+      type: 'delivery_completed',
+      refId: assignId,
+      read: false,
+      createdBy: uid,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+  }
+
+  try {
+    await batch.commit();
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, `${ASSIGNMENTS_COLLECTION}/${assignId}`);
   }

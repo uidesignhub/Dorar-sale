@@ -83,6 +83,114 @@
   scrollbar-width: none;
 }
 
+/* Splash & Auth entrance animations — unified calm easing, zero jerk */
+@keyframes dorar-splash-float {
+  0%, 100% {
+    transform: translate3d(0, 0px, 0);
+  }
+  50% {
+    transform: translate3d(0, -5px, 0);
+  }
+}
+
+@keyframes dorar-splash-glow {
+  0%, 100% {
+    transform: scale(0.95);
+    opacity: 0.4;
+  }
+  50% {
+    transform: scale(1.06);
+    opacity: 0.72;
+  }
+}
+
+@keyframes dorar-splash-ring {
+  0% {
+    transform: scale(0.86);
+    opacity: 0;
+  }
+  28% {
+    opacity: 0.42;
+  }
+  100% {
+    transform: scale(1.28);
+    opacity: 0;
+  }
+}
+
+@keyframes dorar-splash-pop {
+  0% {
+    transform: translate3d(0, 8px, 0) scale(0.96);
+    opacity: 0;
+  }
+  100% {
+    transform: translate3d(0, 0, 0) scale(1);
+    opacity: 1;
+  }
+}
+
+@keyframes dorar-slide-in-up {
+  0% {
+    transform: translate3d(0, 8px, 0);
+    opacity: 0;
+  }
+  100% {
+    transform: translate3d(0, 0, 0);
+    opacity: 1;
+  }
+}
+
+@keyframes dorar-splash-bar {
+  0% {
+    transform: translate3d(-110%, 0, 0);
+  }
+  100% {
+    transform: translate3d(340%, 0, 0);
+  }
+}
+
+.animate-splash-float {
+  animation: dorar-splash-float 5.2s cubic-bezier(0.37, 0, 0.63, 1) infinite;
+  will-change: transform;
+}
+
+.animate-splash-glow {
+  animation: dorar-splash-glow 5.2s cubic-bezier(0.37, 0, 0.63, 1) infinite;
+  will-change: transform, opacity;
+}
+
+.animate-splash-ring {
+  animation: dorar-splash-ring 4.2s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+  will-change: transform, opacity;
+}
+
+.animate-splash-ring-delay-1 {
+  animation: dorar-splash-ring 4.2s cubic-bezier(0.22, 1, 0.36, 1) 1.4s infinite;
+  will-change: transform, opacity;
+}
+
+.animate-splash-ring-delay-2 {
+  animation: dorar-splash-ring 4.2s cubic-bezier(0.22, 1, 0.36, 1) 2.8s infinite;
+  will-change: transform, opacity;
+}
+
+.animate-splash-pop {
+  animation: dorar-splash-pop 0.72s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.animate-splash-content {
+  animation: dorar-slide-in-up 0.72s cubic-bezier(0.22, 1, 0.36, 1) 0.1s both;
+}
+
+.animate-slide-in-up {
+  animation: dorar-slide-in-up 0.5s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.animate-splash-bar {
+  animation: dorar-splash-bar 2s cubic-bezier(0.45, 0, 0.55, 1) infinite;
+  will-change: transform;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     animation-duration: 0.01ms !important;

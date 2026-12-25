@@ -219,17 +219,16 @@ export const SalesmanExpensesView: React.FC<SalesmanExpensesViewProps> = ({
   return (
     <div className="space-y-4">
       {/* Header */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-3 min-w-0">
-          <span className="w-11 h-11 rounded-2xl bg-rose-100 dark:bg-rose-950/70 text-rose-700 dark:text-rose-300 flex items-center justify-center shrink-0">
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex items-center gap-2.5 min-w-0 flex-1">
+          <span className="w-10 h-10 rounded-2xl bg-rose-100 dark:bg-rose-950/70 text-rose-700 dark:text-rose-300 flex items-center justify-center shrink-0">
             <Receipt className="w-5 h-5" />
           </span>
-          <div className="min-w-0">
-            <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-[#141A17] dark:text-white truncate">
+          <div className="min-w-0 flex-1">
+            <h1 className="text-lg sm:text-2xl font-bold tracking-tight text-[#141A17] dark:text-white truncate leading-tight">
               {t('my_expenses')}
             </h1>
-            <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 truncate">
-              {repName || displayName || userEmail} ·{' '}
+            <p className="text-[11px] sm:text-xs text-slate-500 dark:text-slate-400 truncate leading-tight mt-0.5">
               {sourceFilter === 'all'
                 ? t('wh_and_shop')
                 : sourceFilter === 'shop'
@@ -239,21 +238,21 @@ export const SalesmanExpensesView: React.FC<SalesmanExpensesViewProps> = ({
           </div>
         </div>
 
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="flex items-center gap-1.5 shrink-0">
           <button
             type="button"
             onClick={openAddModal}
-            className="min-h-[42px] px-3.5 py-2 rounded-xl bg-[#c8ff4d] hover:bg-[#b6f035] text-xs font-bold text-[#0a0c0a] flex items-center gap-1.5 transition-colors"
+            className="min-h-[38px] px-3 rounded-xl bg-[#c8ff4d] hover:bg-[#b6f035] text-xs font-bold text-[#0a0c0a] flex items-center gap-1 whitespace-nowrap shrink-0 transition-colors"
           >
             <Plus className="w-4 h-4 stroke-[2.5]" />
-            <span>{t('add_expense')}</span>
+            <span>{t('add')}</span>
           </button>
           <button
             type="button"
             onClick={handleShare}
             aria-label={t('share')}
             title={t('share')}
-            className="min-h-[42px] min-w-[42px] rounded-xl border border-[#cfddd6] dark:border-[#314139] bg-white dark:bg-[#141A17] text-[#0e7562] dark:text-[#2de2c4] flex items-center justify-center hover:bg-[#eef4f1] dark:hover:bg-[#1c2420] transition-colors"
+            className="min-h-[38px] min-w-[38px] rounded-xl border border-[#cfddd6] dark:border-[#314139] bg-white dark:bg-[#141A17] text-[#0e7562] dark:text-[#2de2c4] flex items-center justify-center hover:bg-[#eef4f1] dark:hover:bg-[#1c2420] shrink-0 transition-colors"
           >
             <Share2 className="w-4 h-4" />
           </button>
@@ -508,7 +507,7 @@ export const SalesmanExpensesView: React.FC<SalesmanExpensesViewProps> = ({
       {/* Add Expense Popup Modal */}
       {showAddModal && (
         <div
-          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-3 sm:p-4 bg-black/60 backdrop-blur-[2px]"
+          className="fixed inset-0 z-[80] flex items-end sm:items-center justify-center p-3 pb-[calc(84px+env(safe-area-inset-bottom,0px))] sm:p-4 bg-black/60 backdrop-blur-[2px]"
           role="dialog"
           aria-modal="true"
           aria-label={t('add_expense')}
@@ -678,7 +677,7 @@ export const SalesmanExpensesView: React.FC<SalesmanExpensesViewProps> = ({
       {/* Receipt Photo Preview Modal */}
       {previewPhoto && (
         <div
-          className="fixed inset-0 z-50 bg-black/80 backdrop-blur-xs flex items-center justify-center p-4"
+          className="fixed inset-0 z-[80] bg-black/80 backdrop-blur-xs flex items-center justify-center p-4 pb-[calc(84px+env(safe-area-inset-bottom,0px))] sm:pb-4"
           role="dialog"
           aria-modal="true"
           onClick={() => setPreviewPhoto(null)}
