@@ -191,6 +191,226 @@
   will-change: transform;
 }
 
+/* Split DORAR | DAMMAM -> unified monogram morph animation (3.2s first-load sequence) */
+@keyframes dorar-split-text-left {
+  0% {
+    opacity: 0;
+    transform: translate3d(-30px, 0, 0) scale(0.95);
+    filter: blur(8px);
+  }
+  18% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+    filter: blur(0px);
+  }
+  42% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+    filter: blur(0px);
+  }
+  58% {
+    opacity: 0;
+    transform: translate3d(28px, 0, 0) scale(0.8);
+    filter: blur(8px);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(28px, 0, 0) scale(0.8);
+    filter: blur(8px);
+  }
+}
+
+@keyframes dorar-split-text-right {
+  0% {
+    opacity: 0;
+    transform: translate3d(30px, 0, 0) scale(0.95);
+    filter: blur(8px);
+  }
+  18% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+    filter: blur(0px);
+  }
+  42% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+    filter: blur(0px);
+  }
+  58% {
+    opacity: 0;
+    transform: translate3d(-28px, 0, 0) scale(0.8);
+    filter: blur(8px);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(-28px, 0, 0) scale(0.8);
+    filter: blur(8px);
+  }
+}
+
+@keyframes dorar-split-seam {
+  0% {
+    opacity: 0;
+    transform: scaleY(0);
+  }
+  15% {
+    opacity: 0.85;
+    transform: scaleY(1);
+  }
+  44% {
+    opacity: 0.92;
+    transform: scaleY(1);
+  }
+  58% {
+    opacity: 1;
+    transform: scaleY(1.38);
+  }
+  72% {
+    opacity: 0;
+    transform: scaleY(0.12);
+  }
+  100% {
+    opacity: 0;
+    transform: scaleY(0);
+  }
+}
+
+@keyframes dorar-split-half-left {
+  0%, 48% {
+    opacity: 0;
+    transform: translateX(-165px) scale(0.84);
+  }
+  58% {
+    opacity: 0.95;
+  }
+  76% {
+    opacity: 1;
+    transform: translateX(3px) scale(1.02);
+  }
+  84%, 100% {
+    opacity: 1;
+    transform: translateX(0px) scale(1);
+  }
+}
+
+@keyframes dorar-split-half-right {
+  0%, 48% {
+    opacity: 0;
+    transform: translateX(165px) scale(0.84);
+  }
+  58% {
+    opacity: 0.95;
+  }
+  76% {
+    opacity: 1;
+    transform: translateX(-3px) scale(1.02);
+  }
+  84%, 100% {
+    opacity: 1;
+    transform: translateX(0px) scale(1);
+  }
+}
+
+@keyframes dorar-split-shell {
+  0%, 58% {
+    opacity: 0;
+    transform: scale(0.86);
+  }
+  80%, 100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes dorar-split-lock-flash {
+  0%, 71% {
+    opacity: 0;
+    transform: scale(0.86);
+  }
+  78% {
+    opacity: 0.78;
+    transform: scale(1);
+  }
+  98%, 100% {
+    opacity: 0;
+    transform: scale(1.42);
+  }
+}
+
+@keyframes dorar-split-caption {
+  0%, 74% {
+    opacity: 0;
+    transform: translate3d(0, 10px, 0);
+  }
+  92%, 100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.animate-split-text-left {
+  animation: dorar-split-text-left 3.15s cubic-bezier(0.22, 1, 0.36, 1) both;
+  will-change: transform, opacity, filter;
+}
+
+.animate-split-text-right {
+  animation: dorar-split-text-right 3.15s cubic-bezier(0.22, 1, 0.36, 1) both;
+  will-change: transform, opacity, filter;
+}
+
+.animate-split-seam {
+  animation: dorar-split-seam 3.15s cubic-bezier(0.22, 1, 0.36, 1) both;
+  will-change: transform, opacity;
+  transform-origin: center;
+}
+
+.animate-split-half-left {
+  animation: dorar-split-half-left 3.15s cubic-bezier(0.22, 1, 0.36, 1) both;
+  will-change: transform, opacity;
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+.animate-split-half-right {
+  animation: dorar-split-half-right 3.15s cubic-bezier(0.22, 1, 0.36, 1) both;
+  will-change: transform, opacity;
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+.animate-split-shell {
+  animation: dorar-split-shell 3.15s cubic-bezier(0.22, 1, 0.36, 1) both;
+  will-change: transform, opacity;
+}
+
+.animate-split-lock-flash {
+  animation: dorar-split-lock-flash 3.15s cubic-bezier(0.22, 1, 0.36, 1) both;
+  will-change: transform, opacity;
+}
+
+.animate-split-caption {
+  animation: dorar-split-caption 3.15s cubic-bezier(0.22, 1, 0.36, 1) both;
+  will-change: transform, opacity;
+}
+
+.animate-split-ring-delay-0 {
+  opacity: 0;
+  animation: dorar-splash-ring 4.2s cubic-bezier(0.22, 1, 0.36, 1) 2.35s infinite;
+  will-change: transform, opacity;
+}
+
+.animate-split-ring-delay-1 {
+  opacity: 0;
+  animation: dorar-splash-ring 4.2s cubic-bezier(0.22, 1, 0.36, 1) 3.75s infinite;
+  will-change: transform, opacity;
+}
+
+.animate-split-ring-delay-2 {
+  opacity: 0;
+  animation: dorar-splash-ring 4.2s cubic-bezier(0.22, 1, 0.36, 1) 5.15s infinite;
+  will-change: transform, opacity;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     animation-duration: 0.01ms !important;

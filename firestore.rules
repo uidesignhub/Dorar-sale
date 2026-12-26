@@ -22,14 +22,51 @@ service cloud.firestore {
       return request.auth != null;
     }
 
-    function isVerified() {
+    function hasVerifiedEmail() {
       return isSignedIn()
+        && ('email' in request.auth.token)
         && request.auth.token.email != null
         && request.auth.token.email_verified == true;
     }
 
+    function hasVerifiedPhone() {
+      return isSignedIn()
+        && ('phone_number' in request.auth.token)
+        && request.auth.token.phone_number is string
+        && request.auth.token.phone_number.matches('^\\+[1-9][0-9]{7,14}$');
+    }
+
+    function phoneKeyFromToken() {
+      return request.auth.token.phone_number[1:request.auth.token.phone_number.size()];
+    }
+
+    function hasPhoneMapping() {
+      return hasVerifiedPhone()
+        && exists(/databases/$(database)/documents/phone_directory/$(phoneKeyFromToken()));
+    }
+
+    function isVerified() {
+      return hasVerifiedEmail() || hasPhoneMapping();
+    }
+
     function userEmail() {
-      return request.auth.token.email.lower();
+      return hasVerifiedEmail()
+        ? request.auth.token.email.lower()
+        : get(/databases/$(database)/documents/phone_directory/$(phoneKeyFromToken())).data.email;
+    }
+
+    function isValidPhoneKey(phoneKey) {
+      return phoneKey is string
+        && phoneKey.size() >= 8
+        && phoneKey.size() <= 15
+        && phoneKey.matches('^[1-9][0-9]{7,14}$');
+    }
+
+    function isValidE164Phone(phone) {
+      return phone is string
+        && phone.size() >= 9
+        && phone.size() <= 16
+        && phone.matches('^\\+[1-9][0-9]{7,14}$');
     }
 
     function isValidId(id) {
@@ -105,7 +142,7 @@ service cloud.firestore {
     function isValidStaffAccess(data, emailKey) {
       return data.keys().hasAll(['email', 'role', 'name', 'addedBy', 'createdAt', 'updatedAt'])
         && data.keys().hasOnly([
-          'email', 'role', 'name', 'repName', 'assignedSheet',
+          'email', 'role', 'name', 'repName', 'assignedSheet', 'phone',
           'canViewSales', 'canViewDeliveries', 'canAddSale', 'canViewStock', 'canViewExpenses',
           'canViewCustomers', 'canViewCollections', 'canViewReports', 'canViewUtilities',
           'addedBy', 'createdAt', 'updatedAt'
@@ -116,6 +153,7 @@ service cloud.firestore {
         && data.name is string && data.name.size() <= 80
         && (!('repName' in data) || (data.repName is string && data.repName.size() <= 80))
         && (!('assignedSheet' in data) || (data.assignedSheet is string && data.assignedSheet.size() <= 12 && data.assignedSheet in ['warehouse', 'shop']))
+        && (!('phone' in data) || isValidE164Phone(data.phone))
         && (!('canViewSales' in data) || data.canViewSales is bool)
         && (!('canViewDeliveries' in data) || data.canViewDeliveries is bool)
         && (!('canAddSale' in data) || data.canAddSale is bool)
@@ -125,6 +163,18 @@ service cloud.firestore {
         && (!('canViewCollections' in data) || data.canViewCollections is bool)
         && (!('canViewReports' in data) || data.canViewReports is bool)
         && (!('canViewUtilities' in data) || data.canViewUtilities is bool)
+        && data.addedBy is string && data.addedBy.size() >= 1 && data.addedBy.size() <= 128
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPhoneDirectory(data, phoneKey) {
+      return data.keys().hasAll(['phone', 'email', 'role', 'addedBy', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['phone', 'email', 'role', 'addedBy', 'createdAt', 'updatedAt'])
+        && isValidE164Phone(data.phone)
+        && data.phone[1:data.phone.size()] == phoneKey
+        && isValidEmailKey(data.email)
+        && data.role is string && data.role.size() <= 20 && data.role in ['admin', 'shop_staff', 'warehouse_staff', 'salesman']
         && data.addedBy is string && data.addedBy.size() >= 1 && data.addedBy.size() <= 128
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
@@ -669,7 +719,7 @@ service cloud.firestore {
         && isValidEmailKey(emailKey)
         && isValidStaffAccess(incoming(), emailKey)
         && incoming().diff(existing()).affectedKeys().hasOnly([
-          'role', 'name', 'repName', 'assignedSheet',
+          'role', 'name', 'repName', 'assignedSheet', 'phone',
           'canViewSales', 'canViewDeliveries', 'canAddSale', 'canViewStock', 'canViewExpenses',
           'canViewCustomers', 'canViewCollections', 'canViewReports', 'canViewUtilities',
           'addedBy', 'updatedAt'
@@ -679,6 +729,34 @@ service cloud.firestore {
         && incoming().updatedAt == request.time
         && isAdmin();
       allow delete: if isVerified() && isValidEmailKey(emailKey) && isAdmin();
+    }
+
+    // ------------------------------------------------------------------
+    // Phone Directory Lookup Collection (Verified Phone OTP -> Staff Email)
+    // - Owner (verified phone token matching doc ID) can get their own mapping doc.
+    // - Admin can list, create, update, and delete phone mappings.
+    // ------------------------------------------------------------------
+    match /phone_directory/{phoneKey} {
+      allow get: if (hasVerifiedPhone() && isValidPhoneKey(phoneKey) && phoneKeyFromToken() == phoneKey)
+        || isAdmin();
+      allow list: if isAdmin();
+      allow create: if isVerified()
+        && isValidPhoneKey(phoneKey)
+        && isValidPhoneDirectory(incoming(), phoneKey)
+        && incoming().addedBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && isAdmin();
+      allow update: if isVerified()
+        && isValidPhoneKey(phoneKey)
+        && isValidPhoneDirectory(incoming(), phoneKey)
+        && incoming().diff(existing()).affectedKeys().hasOnly(['email', 'role', 'addedBy', 'updatedAt'])
+        && incoming().phone == existing().phone
+        && incoming().createdAt == existing().createdAt
+        && incoming().addedBy == request.auth.uid
+        && incoming().updatedAt == request.time
+        && isAdmin();
+      allow delete: if isVerified() && isValidPhoneKey(phoneKey) && isAdmin();
     }
 
     // ------------------------------------------------------------------

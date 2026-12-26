@@ -67,6 +67,8 @@ void setPersistence(auth, browserLocalPersistence).catch(() => {
   // Ignore if browser storage blocks persistence inside sandboxed iframe
 });
 export const googleProvider = new GoogleAuthProvider();
+googleProvider.addScope('email');
+googleProvider.addScope('profile');
 googleProvider.setCustomParameters({ prompt: 'select_account' });
 
 export enum OperationType {

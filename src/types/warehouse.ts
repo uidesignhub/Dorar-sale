@@ -51,6 +51,8 @@ export interface StaffMember {
   repName?: string;
   /** Assigned sheet ('warehouse' | 'shop') for salesman accounts */
   assignedSheet?: SheetId;
+  /** Optional E.164 phone number linked for Phone OTP sign-in */
+  phone?: string;
   /** Admin-controlled flags: which pages a salesman can access (all default to true) */
   canViewSales?: boolean;
   canViewDeliveries?: boolean;
@@ -68,6 +70,7 @@ export interface StaffProfile {
   name: string;
   repName: string;
   assignedSheet: SheetId;
+  phone?: string;
   canViewSales?: boolean;
   canViewDeliveries?: boolean;
   canAddSale?: boolean;

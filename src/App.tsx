@@ -1,5 +1,12 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { User, onAuthStateChanged, signInWithPopup, signOut } from 'firebase/auth';
+import {
+  User,
+  getRedirectResult,
+  onAuthStateChanged,
+  signInWithPopup,
+  signInWithRedirect,
+  signOut,
+} from 'firebase/auth';
 import {
   AlertTriangle,
   ArrowLeft,
@@ -85,6 +92,7 @@ import { MoreView } from './components/MoreView';
 import { NotificationBell } from './components/NotificationBell';
 import { PWAInstallButton } from './components/PWAInstallButton';
 import { BrandLogo } from './components/BrandLogo';
+import { SplitLogoSplash } from './components/SplitLogoSplash';
 import { DuplicateMergeModal } from './components/DuplicateMergeModal';
 import { ProfileAvatar } from './components/ProfileAvatar';
 import { PackingLoadingView } from './components/PackingLoadingView';
@@ -123,6 +131,7 @@ import {
   mergeDuplicateEntriesInCloud,
   removeStaffAccess,
   replaceCloudFromState,
+  resolvePhoneIdentity,
   resolveUserProfile,
   restoreFullCloudBackup,
   saveCollectionInCloud,
@@ -183,6 +192,8 @@ import {
   subscribeSalesmanVisits,
   upsertSalesmanTargetInCloud,
 } from './lib/fieldOpsStore';
+import { subscribeDetailedExpenses } from './lib/ledgersStore';
+import { DetailedExpenseItem } from './types/ledgers';
 
 function mergeById<T extends { id?: string; d: string }>(live: T[], archived: T[]): T[] {
   if (archived.length === 0) return live;
@@ -420,9 +431,11 @@ const emptySheetData = (): SheetData => ({
 export function App() {
   const { t } = useI18n();
   const [authReady, setAuthReady] = useState(false);
+  const [splashMinDone, setSplashMinDone] = useState(false);
   const [user, setUser] = useState<User | null>(null);
   const [userRole, setUserRole] = useState<UserRole | null>(null);
   const [userProfile, setUserProfile] = useState<StaffProfile | null>(null);
+  const [linkedPhoneEmail, setLinkedPhoneEmail] = useState<string>('');
   const [signingIn, setSigningIn] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
   const [fatalError, setFatalError] = useState<Error | null>(null);
@@ -445,6 +458,7 @@ export function App() {
   const [staffList, setStaffList] = useState<StaffMember[]>([]);
   const [avatarMap, setAvatarMap] = useState<Record<string, string>>({});
   const [salesmanExpenses, setSalesmanExpenses] = useState<SalesmanExpenseItem[]>([]);
+  const [detailedExpenses, setDetailedExpenses] = useState<DetailedExpenseItem[]>([]);
   const [salesmanReceipts, setSalesmanReceipts] = useState<SalesmanReceipt[]>([]);
   const [salesmanVisits, setSalesmanVisits] = useState<SalesmanVisit[]>([]);
   const [salesmanAttendance, setSalesmanAttendance] = useState<SalesmanAttendance[]>([]);
@@ -563,6 +577,7 @@ export function App() {
     setUser(null);
     setUserRole(null);
     setUserProfile(null);
+    setLinkedPhoneEmail('');
     setWhConfig({ P: [], R: [], sb: 0, exists: true });
     setWhConfigLoaded(false);
     setWhEntries([]);
@@ -576,6 +591,7 @@ export function App() {
     setStaffList([]);
     setAvatarMap({});
     setSalesmanExpenses([]);
+    setDetailedExpenses([]);
     setSalesmanReceipts([]);
     setSalesmanVisits([]);
     setSalesmanAttendance([]);
@@ -597,8 +613,30 @@ export function App() {
     setDraft(emptyDraft('warehouse'));
   }, []);
 
-  // Auth listener
+  // Single-shot minimum splash playback so the first-load DORAR | DAMMAM -> icon morph finishes smoothly
   useEffect(() => {
+    const prefersReduced =
+      typeof window !== 'undefined' &&
+      window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    const ms = prefersReduced ? 300 : 3400;
+    const timer = window.setTimeout(() => setSplashMinDone(true), ms);
+    return () => window.clearTimeout(timer);
+  }, []);
+
+  // Auth listener + redirect result recovery for standalone PWAs
+  useEffect(() => {
+    void getRedirectResult(auth).catch((err) => {
+      const code = (err as { code?: string })?.code || '';
+      if (code && code !== 'auth/no-auth-event') {
+        const message = err instanceof Error ? err.message : 'Sign-in failed';
+        setAuthError(
+          code === 'auth/unauthorized-domain'
+            ? `This domain (${window.location.hostname}) is not authorized in Firebase Auth. Add it in Firebase Console → Authentication → Authorized Domains.`
+            : message
+        );
+      }
+    });
+
     const unsub = onAuthStateChanged(auth, async (nextUser) => {
       setAuthError(null);
       if (!nextUser) {
@@ -610,7 +648,10 @@ export function App() {
       signingOutRef.current = false;
       setUser(nextUser);
       try {
-        const profile = await resolveUserProfile(nextUser.email);
+        const resolvedEmail =
+          nextUser.email || (await resolvePhoneIdentity(nextUser.phoneNumber)) || '';
+        setLinkedPhoneEmail(!nextUser.email && resolvedEmail ? resolvedEmail : '');
+        const profile = resolvedEmail ? await resolveUserProfile(resolvedEmail) : null;
         const resolved = profile?.role ?? null;
         setUserProfile(profile);
         setUserRole(resolved);
@@ -736,6 +777,14 @@ export function App() {
       if (signingOutRef.current || !auth.currentUser) return;
       reportCloudError(err, 'Targets sync');
     });
+    const unsubReceipts = subscribeSalesmanReceipts(null, setSalesmanReceipts, (err) => {
+      if (signingOutRef.current || !auth.currentUser) return;
+      reportCloudError(err, 'Receipts sync');
+    });
+    const unsubDetailedExp = subscribeDetailedExpenses(setDetailedExpenses, (err) => {
+      if (signingOutRef.current || !auth.currentUser) return;
+      reportCloudError(err, 'Office expenses sync');
+    });
     return () => {
       unsub();
       unsubInv();
@@ -743,16 +792,14 @@ export function App() {
       unsubAssign();
       unsubLoc();
       unsubTargets();
+      unsubReceipts();
+      unsubDetailedExp();
     };
   }, [authReady, uid, userRole, reportCloudError]);
 
   // Lazy Admin live subscription for Field Review (only when tab === 'field_review' to keep reads low)
   useEffect(() => {
     if (!authReady || !uid || userRole !== 'admin' || tab !== 'field_review') return;
-    const unsubReceipts = subscribeSalesmanReceipts(null, setSalesmanReceipts, (err) => {
-      if (signingOutRef.current || !auth.currentUser) return;
-      reportCloudError(err, 'Receipts review sync');
-    });
     const unsubVisits = subscribeSalesmanVisits(null, setSalesmanVisits, (err) => {
       if (signingOutRef.current || !auth.currentUser) return;
       reportCloudError(err, 'Visits review sync');
@@ -766,7 +813,6 @@ export function App() {
       reportCloudError(err, 'Day close review sync');
     });
     return () => {
-      unsubReceipts();
       unsubVisits();
       unsubAttendance();
       unsubDayCloses();
@@ -776,7 +822,8 @@ export function App() {
   // Dual-source Salesman layer subscription (Salesman ONLY — own entries across BOTH WH & Shop + own expenses)
   const salesmanSheet = userProfile?.assignedSheet || 'warehouse';
   const salesmanRepName = (userProfile?.repName || '').trim();
-  const userEmailForAvatar = user?.email || '';
+  const effectiveEmail = user?.email || linkedPhoneEmail;
+  const userEmailForAvatar = effectiveEmail;
 
   const pendingDeliveryCount = useMemo(
     () => deliveryAssignments.filter((a) => a.status !== 'completed').length,
@@ -807,10 +854,10 @@ export function App() {
       coords: { lat: number; lng: number; accuracy: number },
       opts?: { notifyAdmin?: boolean; note?: string }
     ) => {
-      if (!user || !user.email) return;
+      if (!user || !effectiveEmail) return;
       try {
         await updateSalesmanLocationInCloud({
-          email: user.email,
+          email: effectiveEmail,
           rep: salesmanRepName,
           name: userProfile?.name || user.displayName || salesmanRepName || 'Salesman',
           lat: coords.lat,
@@ -825,7 +872,7 @@ export function App() {
         reportCloudError(err, 'Share location');
       }
     },
-    [user, salesmanRepName, userProfile?.name, hasEnRouteDelivery, reportCloudError]
+    [user, effectiveEmail, salesmanRepName, userProfile?.name, hasEnRouteDelivery, reportCloudError]
   );
 
   const shareLocationRef = useRef(handleSalesmanShareLocation);
@@ -1040,6 +1087,16 @@ export function App() {
   useEffect(() => {
     if (!uid) {
       setOverlayClosedDay(null);
+      try {
+        for (let i = sessionStorage.length - 1; i >= 0; i--) {
+          const k = sessionStorage.key(i);
+          if (k && k.startsWith('dorar_pending_overlay_closed_')) {
+            sessionStorage.removeItem(k);
+          }
+        }
+      } catch {
+        // Ignore storage errors
+      }
       return;
     }
     try {
@@ -1309,18 +1366,44 @@ export function App() {
   const handleSignIn = async () => {
     setSigningIn(true);
     setAuthError(null);
+    const inIframe = (() => {
+      try {
+        return typeof window !== 'undefined' && window.self !== window.top;
+      } catch {
+        return true;
+      }
+    })();
+
     try {
       await signInWithPopup(auth, googleProvider);
     } catch (err) {
       const code = (err as { code?: string })?.code || '';
       const message = err instanceof Error ? err.message : 'Sign-in failed';
+
+      // Safe fallback only outside embedded iframes when popups are blocked/unsupported (e.g. Android/iOS standalone PWA)
+      if (
+        !inIframe &&
+        (code === 'auth/popup-blocked' ||
+          code === 'auth/operation-not-supported-in-this-environment')
+      ) {
+        try {
+          await signInWithRedirect(auth, googleProvider);
+          return;
+        } catch (redirectErr) {
+          const rMsg =
+            redirectErr instanceof Error ? redirectErr.message : 'Redirect sign-in failed';
+          setAuthError(rMsg);
+          return;
+        }
+      }
+
       if (code === 'auth/popup-blocked') {
         setAuthError(
-          'Browser blocked the Google sign-in popup inside the preview frame. Tap "Open in New Tab" below and sign in there.'
+          'Browser blocked the Google sign-in popup. Please allow popups for this site and tap Continue with Google again.'
         );
       } else if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
         setAuthError(
-          'Sign-in popup was closed before finishing. Try again, or tap "Open in New Tab" below to sign in directly.'
+          'Google sign-in was canceled before finishing. Tap Continue with Google to try again.'
         );
       } else if (code === 'auth/unauthorized-domain') {
         setAuthError(
@@ -1333,11 +1416,11 @@ export function App() {
         message.toLowerCase().includes('internal error')
       ) {
         setAuthError(
-          'Google sign-in hit a browser/frame internal error. Tap "Open in New Tab to Sign In" below and sign in there.'
+          'Google sign-in hit a browser error. Refresh the app or open it directly in Chrome, then try again.'
         );
       } else if (code === 'auth/web-storage-unsupported') {
         setAuthError(
-          'Browser storage is blocked in this frame. Tap "Open in New Tab to Sign In" below and allow cookies.'
+          'Browser storage/cookies are blocked. Enable cookies for this site and try signing in again.'
         );
       } else {
         setAuthError(message);
@@ -1349,7 +1432,10 @@ export function App() {
 
   const handleRefreshRole = async () => {
     if (!user) return;
-    const profile = await resolveUserProfile(user.email);
+    const resolvedEmail =
+      user.email || (await resolvePhoneIdentity(user.phoneNumber)) || '';
+    setLinkedPhoneEmail(!user.email && resolvedEmail ? resolvedEmail : '');
+    const profile = resolvedEmail ? await resolveUserProfile(resolvedEmail) : null;
     const resolved = profile?.role ?? null;
     setUserProfile(profile);
     setUserRole(resolved);
@@ -1602,7 +1688,7 @@ export function App() {
       rep: effectiveRep,
       cl: draft.cl.trim() || (targetType === 'xfer' ? 'Shop transfer' : ''),
       q: cleanQ,
-      ...(targetType === 'ret' ? { retUnit: draft.retUnit } : {}),
+      ...(targetType === 'ret' || targetType === 'loose' ? { retUnit: draft.retUnit } : {}),
       amt: targetType === 'sale' ? finalAmt : 0,
       payStatus: finalPayStatus,
       paidAmt: finalPaidAmt,
@@ -1634,6 +1720,8 @@ export function App() {
           ? 'Transferred to Shop'
           : targetType === 'ret'
           ? `Return saved (${draft.retUnit === 'tray' ? 'Tray' : 'Carton'})`
+          : targetType === 'loose'
+          ? `Loose saved (${draft.retUnit === 'tray' ? 'Tray' : 'Carton'})`
           : `${targetSheet === 'shop' ? 'Shop' : 'Warehouse'} saved${
               targetType === 'sale' && finalAmt > 0 ? ` · ${fmtSAR(finalAmt)}` : ''
             }`
@@ -1884,6 +1972,7 @@ export function App() {
   const navigateForActionReminder = (
     target: 'delivery' | 'cash' | 'invoice'
   ) => {
+    handleCloseReminderOverlay();
     if (userRole === 'admin') {
       const payFilter =
         target === 'delivery' ? 'to_deliver' : target === 'cash' ? 'cash_pending' : 'all';
@@ -2351,7 +2440,8 @@ export function App() {
     name: string,
     repName?: string,
     assignedSheet?: SheetId,
-    pageFlags?: Partial<Record<SalesmanPageKey, boolean>>
+    pageFlags?: Partial<Record<SalesmanPageKey, boolean>>,
+    phone?: string
   ) => {
     if (!user || userRole !== 'admin') return;
     let finalRep = repName?.trim();
@@ -2365,7 +2455,7 @@ export function App() {
       if (exactMatch) finalRep = exactMatch.trim();
     }
     try {
-      await upsertStaffAccess(email, role, name, user.uid, finalRep, assignedSheet, pageFlags);
+      await upsertStaffAccess(email, role, name, user.uid, finalRep, assignedSheet, pageFlags, phone);
       const roleLabel =
         role === 'admin'
           ? 'Main Admin'
@@ -2374,7 +2464,11 @@ export function App() {
           : role === 'warehouse_staff'
           ? 'Warehouse Only'
           : 'Shop Only';
-      showToast(`${email} assigned ${roleLabel}`);
+      showToast(
+        phone
+          ? `${email} assigned ${roleLabel} · Phone ${phone}`
+          : `${email} assigned ${roleLabel}`
+      );
     } catch (err) {
       reportCloudError(err, 'Staff access');
     }
@@ -2467,50 +2561,17 @@ export function App() {
     }
   };
 
-  if (!authReady) {
+  if (!authReady || !splashMinDone) {
     return (
       <div className="dark min-h-dvh bg-[#0a0c0a] text-white relative overflow-hidden flex flex-col items-center justify-center px-6 pt-[env(safe-area-inset-top,0px)] pb-[env(safe-area-inset-bottom,0px)]">
         <div
           aria-hidden="true"
           className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_75%_60%_at_30%_15%,rgba(45,226,196,0.22),transparent_65%),radial-gradient(ellipse_65%_55%_at_80%_90%,rgba(200,255,77,0.18),transparent_60%)]"
         />
-        <div className="relative flex flex-col items-center gap-6">
-          <div className="relative flex items-center justify-center w-44 h-44 animate-splash-pop">
-            <span
-              aria-hidden="true"
-              className="absolute w-32 h-32 rounded-full bg-gradient-to-br from-[#2de2c4]/30 to-[#c8ff4d]/30 blur-2xl animate-splash-glow"
-            />
-            <span
-              aria-hidden="true"
-              className="absolute inset-2 rounded-full border border-[#2de2c4]/45 animate-splash-ring"
-            />
-            <span
-              aria-hidden="true"
-              className="absolute inset-2 rounded-full border border-[#c8ff4d]/45 animate-splash-ring-delay-1"
-            />
-            <span
-              aria-hidden="true"
-              className="absolute inset-2 rounded-full border border-[#2de2c4]/30 animate-splash-ring-delay-2"
-            />
-            <div className="relative w-28 h-28 rounded-full bg-white/[0.04] backdrop-blur-sm border border-white/10 shadow-2xl shadow-black/40 flex items-center justify-center animate-splash-float">
-              <BrandLogo
-                variant="mark"
-                className="w-16 h-16"
-                alt="Dorar Warehouse logo"
-              />
-            </div>
-          </div>
+        <div className="relative flex flex-col items-center gap-6 w-full">
+          <SplitLogoSplash mode="cinematic" size="loading" />
 
-          <div className="text-center space-y-1.5 animate-splash-content">
-            <div className="text-2xl font-extrabold tracking-tight text-white">
-              Dorar
-            </div>
-            <div className="text-xs font-medium tracking-wide text-slate-400">
-              Loading Dorar Warehouse...
-            </div>
-          </div>
-
-          <div className="w-28 h-1 rounded-full bg-white/10 overflow-hidden animate-splash-content">
+          <div className="w-28 h-[3px] rounded-full bg-white/10 overflow-hidden animate-split-caption">
             <div className="w-1/3 h-full rounded-full bg-gradient-to-r from-[#2de2c4] to-[#c8ff4d] animate-splash-bar" />
           </div>
         </div>
@@ -2563,7 +2624,13 @@ export function App() {
     salesmanTargets.find((tg) => tg.month === date.slice(0, 7)) || null;
   const salesmanTodayAttendance =
     salesmanAttendance.find((a) => a.d === date) || null;
-  const currentUserAvatar = user.email ? avatarMap[normalizeEmail(user.email)] : undefined;
+  const salesmanDisplayName = (
+    salesmanRepName ||
+    userProfile?.name ||
+    user.displayName ||
+    ''
+  ).trim();
+  const currentUserAvatar = effectiveEmail ? avatarMap[normalizeEmail(effectiveEmail)] : undefined;
   const staffNavItems = isSalesman
     ? SALESMAN_NAV_ITEMS.filter((item) => isSalesmanTabAllowed(item.id, userProfile))
     : isShopOnly
@@ -2704,7 +2771,7 @@ export function App() {
             </div>
             <div className="text-xs text-slate-500 dark:text-slate-400 truncate">
               {isSalesman
-                ? `${salesmanRepName || t('salesman_mode')} · ${t('wh')} & ${t('shop')}`
+                ? salesmanDisplayName
                 : isShopOnly
                 ? t('shop_entry_mode')
                 : isWarehouseOnly
@@ -2948,18 +3015,18 @@ export function App() {
             <ProfileAvatar
               src={currentUserAvatar}
               name={user.displayName || undefined}
-              email={user.email || undefined}
+              email={effectiveEmail || undefined}
               role={userRole}
               sizeClass="w-9 h-9"
               textClass="text-xs font-bold"
             />
             <div className="min-w-0 flex-1">
               <div className="text-xs font-semibold text-[#141A17] dark:text-white truncate">
-                {user.email || user.phoneNumber || 'Signed in'}
+                {effectiveEmail || user.phoneNumber || 'Signed in'}
               </div>
               <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
                 {isSalesman
-                  ? `${t('salesman_mode')} · ${salesmanRepName || t('pending')}`
+                  ? salesmanDisplayName || t('pending')
                   : isShopOnly
                   ? t('shop_staff')
                   : isWarehouseOnly
@@ -3162,7 +3229,7 @@ export function App() {
               state={state}
               defaultSheet={salesmanSheet}
               repName={salesmanRepName}
-              userEmail={user.email || ''}
+              userEmail={effectiveEmail}
               displayName={userProfile?.name || user.displayName || undefined}
               avatarSrc={currentUserAvatar}
               date={date}
@@ -3269,7 +3336,7 @@ export function App() {
               customers={billingCustomers}
               visits={salesmanVisits}
               repName={salesmanRepName}
-              userEmail={user.email || ''}
+              userEmail={effectiveEmail}
               date={date}
               initialView={delivInitialView}
               initialFilter={delivInitialFilter}
@@ -3368,7 +3435,7 @@ export function App() {
             <SalesmanCollectionsView
               defaultSheet={salesmanSheet}
               repName={salesmanRepName}
-              userEmail={user.email || ''}
+              userEmail={effectiveEmail}
               date={date}
               onDateChange={setDate}
               customers={billingCustomers}
@@ -3400,7 +3467,7 @@ export function App() {
           {tab === 'sm_reports' && isSalesman && salesmanCanViewReports && (
             <SalesmanReportsView
               repName={salesmanRepName}
-              userEmail={user.email || ''}
+              userEmail={effectiveEmail}
               date={date}
               onDateChange={setDate}
               entries={salesmanCombinedEntries}
@@ -3425,7 +3492,7 @@ export function App() {
             <SalesmanUtilitiesView
               key={utilInitialTab}
               repName={salesmanRepName}
-              userEmail={user.email || ''}
+              userEmail={effectiveEmail}
               date={date}
               attendance={salesmanAttendance}
               initialTab={utilInitialTab}
@@ -3455,7 +3522,7 @@ export function App() {
             <SalesmanExpensesView
               defaultSheet={salesmanSheet}
               repName={salesmanRepName}
-              userEmail={user.email || ''}
+              userEmail={effectiveEmail}
               displayName={userProfile?.name || user.displayName || undefined}
               date={date}
               onDateChange={setDate}
@@ -3492,7 +3559,7 @@ export function App() {
               <DayView
                 state={state}
                 userRole={userRole}
-                userEmail={user.email || ''}
+                userEmail={effectiveEmail}
                 scope={isShopOnly ? 'shop' : isWarehouseOnly ? 'warehouse' : scope}
                 onScopeChange={isRestrictedStaff ? () => {} : setScope}
                 date={date}
@@ -3516,6 +3583,16 @@ export function App() {
                   switchTab('stock');
                 }}
                 deliveryAssignments={userRole === 'admin' ? deliveryAssignments : undefined}
+                billingInvoices={userRole === 'admin' ? billingInvoices : undefined}
+                salesmanReceipts={userRole === 'admin' ? salesmanReceipts : undefined}
+                salesmanExpenses={userRole === 'admin' ? mergedSalesmanExpenses : undefined}
+                detailedExpenses={userRole === 'admin' ? detailedExpenses : undefined}
+                onOpenCollections={
+                  userRole === 'admin' ? () => switchTab('collect') : undefined
+                }
+                onOpenExpenses={
+                  userRole === 'admin' ? () => switchTab('expenses') : undefined
+                }
                 onOpenCashPendingDeliveries={
                   userRole === 'admin' ? () => navigateForActionReminder('cash') : undefined
                 }
@@ -3754,8 +3831,9 @@ export function App() {
             <MoreView
               state={state}
               userRole={userRole}
-              userEmail={user.email || ''}
+              userEmail={effectiveEmail}
               assignedRepName={isSalesman ? salesmanRepName : undefined}
+              assignedDisplayName={isSalesman ? salesmanDisplayName : undefined}
               assignedSheet={isSalesman ? salesmanSheet : undefined}
               staffList={staffList}
               avatarMap={avatarMap}
@@ -3927,7 +4005,7 @@ export function App() {
               {currentUserAvatar ? (
                 <ProfileAvatar
                   src={currentUserAvatar}
-                  email={user.email || undefined}
+                  email={effectiveEmail || undefined}
                   role={userRole}
                   sizeClass={`w-5 h-5 ${tab === 'more' ? 'ring-2 ring-[#c8ff4d]' : ''}`}
                 />
@@ -4013,7 +4091,7 @@ export function App() {
               {currentUserAvatar ? (
                 <ProfileAvatar
                   src={currentUserAvatar}
-                  email={user.email || undefined}
+                  email={effectiveEmail || undefined}
                   role={userRole}
                   sizeClass={`w-5 h-5 ${tab === 'more' ? 'ring-2 ring-[#c8ff4d]' : ''}`}
                 />
@@ -4045,7 +4123,8 @@ export function App() {
       {/* Floating Header Overlay Notification (Root Level — floats cleanly above Header & Sidebar) */}
       {actionReminderSummary.totalCount > 0 &&
         (userRole === 'admin' || (userRole === 'salesman' && salesmanCanViewDeliveries)) &&
-        !isBannerDismissedToday && (() => {
+        !isBannerDismissedToday &&
+        !((userRole === 'admin' && tab === 'billing') || (userRole === 'salesman' && tab === 'deliveries')) && (() => {
           const summaryParts: string[] = [];
           if (actionReminderSummary.deliveryPendingCount > 0) {
             summaryParts.push(`${actionReminderSummary.deliveryPendingCount} To Deliver`);
@@ -4103,7 +4182,7 @@ export function App() {
                   type="button"
                   onClick={handleCloseReminderOverlay}
                   aria-label="Close notification"
-                  title="Close for today"
+                  title="Hide until next login"
                   className="self-stretch px-3 border-l border-[#eef2ef] dark:border-[#202a25] text-slate-400 hover:text-slate-700 dark:hover:text-white hover:bg-[#f4f8f6] dark:hover:bg-[#1c2420] flex items-center justify-center shrink-0 transition-colors"
                 >
                   <X className="w-4 h-4" />

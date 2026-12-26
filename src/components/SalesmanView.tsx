@@ -737,13 +737,6 @@ export const SalesmanView: React.FC<SalesmanViewProps> = ({
             <h1 className="text-lg sm:text-2xl font-bold tracking-tight text-[#141A17] dark:text-white truncate leading-tight">
               {repName || displayName || 'Salesman'}
             </h1>
-            <p className="text-[11px] sm:text-xs text-slate-500 dark:text-slate-400 truncate leading-tight mt-0.5">
-              {sourceFilter === 'all'
-                ? t('wh_and_shop')
-                : sourceFilter === 'shop'
-                ? t('shop_only')
-                : t('wh_only')}
-            </p>
           </div>
         </div>
 

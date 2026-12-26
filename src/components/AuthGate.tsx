@@ -7,7 +7,6 @@ import {
 } from 'firebase/auth';
 import {
   ArrowLeft,
-  ExternalLink,
   Lock,
   LogOut,
   Phone,
@@ -15,6 +14,7 @@ import {
 } from 'lucide-react';
 import { auth } from '../lib/firebase';
 import { BrandLogo } from './BrandLogo';
+import { SplitLogoSplash } from './SplitLogoSplash';
 import { PWAInstallButton } from './PWAInstallButton';
 import { LanguageSwitcher, useI18n } from '../lib/i18n';
 
@@ -38,27 +38,6 @@ const COUNTRY_CODES = [
   { code: '+92', label: 'PK +92' },
   { code: '+880', label: 'BD +880' },
 ];
-
-const INTRO_SLIDES = [
-  {
-    key: 'hub',
-    title: 'Dorar Warehouse Hub',
-    tagline: 'SWIPE TO DISCOVER MORE',
-    desc: 'Manage warehouse stock, shop sales, and team access in one calm workspace.',
-  },
-  {
-    key: 'delivery',
-    title: 'Track Stock & Deliveries',
-    tagline: 'LIVE BEAT & DISPATCH',
-    desc: 'Assign salesman deliveries, upload invoice photos, and follow status updates live.',
-  },
-  {
-    key: 'cash',
-    title: 'Collect Cash & Invoices',
-    tagline: 'CLEAR PENDING FAST',
-    desc: 'See every pending cash bill across teams and keep paid records accurate.',
-  },
-] as const;
 
 /** Unified Dorar primary button style — single color across ALL auth & onboarding screens in both light and dark modes. */
 const PRIMARY_BTN_CLASS =
@@ -90,9 +69,14 @@ function mapPhoneAuthError(err: unknown): string {
   const message = err instanceof Error ? err.message : 'Phone sign-in failed';
   switch (code) {
     case 'auth/operation-not-allowed':
-      return 'Phone sign-in is not enabled yet. Open Firebase Console → Authentication → Sign-in method → enable Phone, then try again.';
+      return 'Phone OTP is not enabled yet in Firebase Console. Enable Authentication → Sign-in method → Phone, then try again.';
+    case 'auth/billing-not-enabled':
+      return 'Live SMS OTP requires Firebase Blaze (SMS) billing or a Test Phone Number added under Firebase Console → Authentication → Sign-in method → Phone.';
+    case 'auth/invalid-app-credential':
+    case 'auth/app-not-authorized':
+      return 'Phone verification credential failed for this domain. Verify Authorized Domains in Firebase Console → Authentication → Settings.';
     case 'auth/invalid-phone-number':
-      return 'Please enter a valid mobile number.';
+      return 'Please enter a valid mobile number with the right country code.';
     case 'auth/missing-phone-number':
       return 'Please enter your mobile number.';
     case 'auth/invalid-verification-code':
@@ -100,9 +84,9 @@ function mapPhoneAuthError(err: unknown): string {
     case 'auth/code-expired':
       return 'This OTP code has expired. Tap Resend code to get a new one.';
     case 'auth/too-many-requests':
-      return 'Too many attempts. Please wait a few minutes and try again.';
+      return 'Too many OTP attempts from this device. Please wait a few minutes and try again.';
     case 'auth/captcha-check-failed':
-      return 'Verification check failed. Refresh the page and try again.';
+      return 'Security verification failed. Refresh the page and try again.';
     case 'auth/unauthorized-domain':
       return `This domain (${window.location.hostname}) is not authorized in Firebase Auth. Add it in Firebase Console → Authentication → Authorized Domains.`;
     case 'auth/quota-exceeded':
@@ -115,103 +99,11 @@ function mapPhoneAuthError(err: unknown): string {
 }
 
 /**
- * Pure animated circular Dorar logo centerpiece — zero corner badges/icons,
- * silky triple-ripple rings, ambient breathing glow, and gentle float.
+ * Calm assembled Dorar emblem with gentle float and breathing rings.
+ * (The cinematic DORAR | DAMMAM split morph plays once on initial app loading.)
  */
-const AnimatedSplashLogo: React.FC<{ size?: 'mobile' | 'desktop' }> = ({ size = 'mobile' }) => {
-  const outerSize = size === 'desktop' ? 'w-60 h-60' : 'w-52 h-52';
-  const glowSize = size === 'desktop' ? 'w-44 h-44' : 'w-36 h-36';
-  const ringCircle = size === 'desktop' ? 'w-40 h-40' : 'w-36 h-36';
-  const markSize = size === 'desktop' ? 'w-24 h-24' : 'w-20 h-20';
-  return (
-    <div className={`relative flex items-center justify-center shrink-0 ${outerSize} animate-splash-pop`}>
-      <span
-        aria-hidden="true"
-        className={`absolute ${glowSize} rounded-full bg-gradient-to-br from-[#2de2c4]/30 to-[#c8ff4d]/30 blur-2xl animate-splash-glow`}
-      />
-      <span
-        aria-hidden="true"
-        className="absolute inset-2 rounded-full border border-[#2de2c4]/45 animate-splash-ring"
-      />
-      <span
-        aria-hidden="true"
-        className="absolute inset-2 rounded-full border border-[#c8ff4d]/45 animate-splash-ring-delay-1"
-      />
-      <span
-        aria-hidden="true"
-        className="absolute inset-2 rounded-full border border-[#2de2c4]/30 animate-splash-ring-delay-2"
-      />
-      <div
-        className={`relative ${ringCircle} rounded-full bg-white/[0.04] backdrop-blur-sm border border-white/10 shadow-2xl shadow-black/40 flex items-center justify-center animate-splash-float`}
-      >
-        <BrandLogo
-          variant="mark"
-          className={markSize}
-          alt="Dorar Warehouse logo"
-        />
-      </div>
-    </div>
-  );
-};
-
-/**
- * Smooth cross-fading slide copy stack — keeps all slides in the exact same grid slot
- * so layout height never shifts and the logo above NEVER jerks.
- */
-const SlideCopyStack: React.FC<{
-  activeIdx: number;
-  align: 'left' | 'center';
-}> = ({ activeIdx, align }) => (
-  <div
-    className={`grid w-full animate-splash-content ${
-      align === 'left' ? 'max-w-md text-left' : 'max-w-[320px] text-center'
-    }`}
-  >
-    {INTRO_SLIDES.map((slide, idx) => {
-      const isActive = idx === activeIdx;
-      return (
-        <div
-          key={slide.key}
-          aria-hidden={!isActive}
-          className={`col-start-1 row-start-1 space-y-3 transition-all duration-700 ease-[cubic-bezier(0.22,1,0.36,1)] ${
-            isActive
-              ? 'opacity-100 translate-y-0 pointer-events-auto'
-              : 'opacity-0 translate-y-2 pointer-events-none select-none'
-          }`}
-        >
-          {align === 'left' ? (
-            <h2
-              className="text-4xl xl:text-[42px] font-bold tracking-[-0.03em] leading-[1.12] text-white"
-              style={{ textWrap: 'balance' }}
-            >
-              {slide.title}
-            </h2>
-          ) : (
-            <h1
-              className="text-[30px] sm:text-[33px] font-bold tracking-[-0.03em] leading-[1.12] text-white"
-              style={{ textWrap: 'balance' }}
-            >
-              {slide.title}
-            </h1>
-          )}
-          <p
-            className={`${
-              align === 'left' ? 'text-base' : 'text-sm'
-            } text-slate-300 leading-relaxed`}
-          >
-            {slide.desc}
-          </p>
-          <p
-            className={`pt-1 ${
-              align === 'left' ? 'text-[11px] tracking-[0.18em]' : 'text-[10px] tracking-[0.16em]'
-            } font-semibold uppercase text-[#c8ff4d]/85`}
-          >
-            {slide.tagline}
-          </p>
-        </div>
-      );
-    })}
-  </div>
+const AnimatedSplashLogo: React.FC<{ size?: 'mobile' | 'desktop' }> = ({ size = 'mobile' }) => (
+  <SplitLogoSplash mode="emblem" size={size} />
 );
 
 export const SignInScreen: React.FC<SignInScreenProps> = ({
@@ -220,11 +112,8 @@ export const SignInScreen: React.FC<SignInScreenProps> = ({
   errorMsg,
 }) => {
   const { t } = useI18n();
-  const isEmbedded = typeof window !== 'undefined' && window.self !== window.top;
-  const currentUrl = typeof window !== 'undefined' ? window.location.href : '#';
 
   const [step, setStep] = useState<AuthStep>('intro');
-  const [slideIdx, setSlideIdx] = useState(0);
 
   // Phone OTP states
   const [dialCode, setDialCode] = useState('+966');
@@ -236,7 +125,6 @@ export const SignInScreen: React.FC<SignInScreenProps> = ({
   const [resendLeft, setResendLeft] = useState(0);
 
   const recaptchaRef = useRef<RecaptchaVerifier | null>(null);
-  const swipeStartXRef = useRef<number | null>(null);
 
   const clearRecaptcha = () => {
     try {
@@ -245,6 +133,12 @@ export const SignInScreen: React.FC<SignInScreenProps> = ({
       // Ignore cleanup errors
     }
     recaptchaRef.current = null;
+    if (typeof document !== 'undefined') {
+      const container = document.getElementById('dorar-recaptcha-container');
+      if (container) {
+        container.innerHTML = '';
+      }
+    }
   };
 
   useEffect(() => {
@@ -259,36 +153,21 @@ export const SignInScreen: React.FC<SignInScreenProps> = ({
     return () => window.clearTimeout(timer);
   }, [resendLeft]);
 
-  // Smooth auto-advance on splash carousel
-  useEffect(() => {
-    const prefersReduced =
-      typeof window !== 'undefined' &&
-      window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-    if (prefersReduced) return;
-    const timer = window.setInterval(() => {
-      setSlideIdx((i) => (i + 1) % INTRO_SLIDES.length);
-    }, 5500);
-    return () => window.clearInterval(timer);
-  }, []);
-
-  const handleSwipeStart = (clientX: number) => {
-    swipeStartXRef.current = clientX;
-  };
-
-  const handleSwipeEnd = (clientX: number) => {
-    if (swipeStartXRef.current === null) return;
-    const dx = clientX - swipeStartXRef.current;
-    swipeStartXRef.current = null;
-    if (Math.abs(dx) < 36) return;
-    if (dx < 0) {
-      setSlideIdx((i) => Math.min(INTRO_SLIDES.length - 1, i + 1));
-    } else {
-      setSlideIdx((i) => Math.max(0, i - 1));
-    }
-  };
-
   const normalizedE164 = () => {
-    const digits = localPhone.replace(/\D/g, '').replace(/^0+/, '');
+    const trimmed = localPhone.trim();
+    if (trimmed.startsWith('+')) {
+      const full = `+${trimmed.replace(/\D/g, '')}`;
+      return full.length > 1 ? full : '';
+    }
+    let digits = trimmed.replace(/\D/g, '');
+    if (digits.startsWith('00')) {
+      return `+${digits.slice(2)}`;
+    }
+    const dialDigits = dialCode.replace(/\D/g, '');
+    if (digits.startsWith(dialDigits) && digits.length > dialDigits.length + 6) {
+      digits = digits.slice(dialDigits.length);
+    }
+    digits = digits.replace(/^0+/, '');
     return digits ? `${dialCode}${digits}` : '';
   };
 
@@ -296,7 +175,8 @@ export const SignInScreen: React.FC<SignInScreenProps> = ({
     e?.preventDefault();
     setPhoneError(null);
     const fullNumber = normalizedE164();
-    if (fullNumber.length < 8) {
+    const numericCount = fullNumber.replace(/\D/g, '').length;
+    if (!fullNumber || numericCount < 9 || numericCount > 15) {
       setPhoneError('Please enter a valid mobile number.');
       return;
     }
@@ -304,10 +184,22 @@ export const SignInScreen: React.FC<SignInScreenProps> = ({
     setPhoneBusy(true);
     try {
       clearRecaptcha();
-      const verifier = new RecaptchaVerifier(auth, 'dorar-recaptcha-container', {
+      const container = document.getElementById('dorar-recaptcha-container');
+      if (!container) {
+        throw new Error('Verification container is unavailable. Please refresh and try again.');
+      }
+      const verifier = new RecaptchaVerifier(auth, container, {
         size: 'invisible',
+        callback: () => {
+          // reCAPTCHA solved automatically
+        },
+        'expired-callback': () => {
+          clearRecaptcha();
+          setPhoneError('Verification expired. Please tap Send OTP Code again.');
+        },
       });
       recaptchaRef.current = verifier;
+      await verifier.render();
       const result = await signInWithPhoneNumber(auth, fullNumber, verifier);
       setConfirmation(result);
       setOtpCode('');
@@ -361,33 +253,21 @@ export const SignInScreen: React.FC<SignInScreenProps> = ({
           </p>
         </div>
 
-        {/* Clean 2-Option Stack: 1-Tap Google Primary + Phone OTP Secondary */}
+        {/* Clean 2-Option Stack: White Google Sign-In + Lime Phone OTP */}
         <div className="space-y-3.5">
           <button
             type="button"
             onClick={() => void onSignIn()}
             disabled={signingIn}
-            className={PRIMARY_BTN_CLASS}
+            className="w-full h-[50px] px-6 rounded-full border border-[#cfddd6] dark:border-white/20 bg-white hover:bg-[#eef4f1] dark:bg-white dark:hover:bg-[#eef4f1] active:scale-[0.99] disabled:opacity-60 text-[#0a0c0a] text-[15px] font-semibold flex items-center justify-center gap-2.5 shadow-[0_1px_3px_rgba(10,12,10,0.08)] transition-all"
           >
             {signingIn ? (
-              <RefreshCw className="w-4 h-4 animate-spin shrink-0" />
+              <RefreshCw className="w-4 h-4 animate-spin shrink-0 text-[#0a0c0a]" />
             ) : (
               <GoogleMark className="w-5 h-5" />
             )}
             <span>{signingIn ? t('signing_in') : t('continue_google')}</span>
           </button>
-
-          {isEmbedded && (
-            <a
-              href={currentUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="w-full min-h-[44px] px-4 rounded-full border border-[#cfddd6] dark:border-[#26322c] bg-white dark:bg-[#1c2420] text-[#0a0c0a] dark:text-white text-xs font-semibold flex items-center justify-center gap-2 transition-colors hover:bg-[#eef4f1] dark:hover:bg-[#222c27]"
-            >
-              <ExternalLink className="w-3.5 h-3.5 shrink-0" />
-              <span>{t('open_new_tab_signin')}</span>
-            </a>
-          )}
 
           <div className="flex items-center gap-3 py-0.5" aria-hidden="true">
             <span className="h-px flex-1 bg-[#cfddd6] dark:bg-[#26322c]" />
@@ -400,9 +280,9 @@ export const SignInScreen: React.FC<SignInScreenProps> = ({
           <button
             type="button"
             onClick={openPhoneSignIn}
-            className="w-full h-[50px] px-6 rounded-full border border-[#cfddd6] dark:border-[#26322c] bg-white hover:bg-[#eef4f1] dark:bg-[#1c2420] dark:hover:bg-[#222c27] active:scale-[0.99] text-[#0a0c0a] dark:text-white text-[15px] font-semibold flex items-center justify-center gap-2.5 shadow-[0_1px_2px_rgba(10,12,10,0.04)] transition-all"
+            className={PRIMARY_BTN_CLASS}
           >
-            <Phone className="w-[18px] h-[18px] text-[#0a0c0a]/80 dark:text-[#2de2c4] shrink-0" />
+            <Phone className="w-[18px] h-[18px] shrink-0" />
             <span>Sign in with Phone (OTP)</span>
           </button>
 
@@ -422,7 +302,9 @@ export const SignInScreen: React.FC<SignInScreenProps> = ({
           <Lock className="w-3.5 h-3.5 shrink-0 text-[#0a0c0a]/60 dark:text-[#2de2c4]" />
           <span>Approved Dorar accounts only · Stay signed in securely</span>
         </p>
-        <PWAInstallButton variant="card" />
+        <div className="hidden lg:block">
+          <PWAInstallButton variant="card" />
+        </div>
       </div>
     </div>
   );
@@ -468,7 +350,10 @@ export const SignInScreen: React.FC<SignInScreenProps> = ({
                 autoComplete="tel-national"
                 autoFocus
                 value={localPhone}
-                onChange={(e) => setLocalPhone(e.target.value)}
+                onChange={(e) => {
+                  setLocalPhone(e.target.value);
+                  if (phoneError) setPhoneError(null);
+                }}
                 placeholder="5X XXX XXXX"
                 aria-label="Mobile number"
                 className="flex-1 min-w-0 min-h-[46px] px-2 bg-transparent text-base font-num font-semibold text-[#0a0c0a] dark:text-white placeholder:text-slate-400 focus:outline-none"
@@ -485,7 +370,10 @@ export const SignInScreen: React.FC<SignInScreenProps> = ({
                 autoFocus
                 maxLength={6}
                 value={otpCode}
-                onChange={(e) => setOtpCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                onChange={(e) => {
+                  setOtpCode(e.target.value.replace(/\D/g, '').slice(0, 6));
+                  if (phoneError) setPhoneError(null);
+                }}
                 placeholder="000000"
                 aria-label="6-digit OTP code"
                 className="w-full min-h-[50px] bg-transparent text-center text-2xl font-num font-bold tracking-[0.42em] text-[#0a0c0a] dark:text-white placeholder:text-slate-300 dark:placeholder:text-slate-600 focus:outline-none"
@@ -535,7 +423,10 @@ export const SignInScreen: React.FC<SignInScreenProps> = ({
         <button
           type="submit"
           form={confirmation ? 'phone-verify-form' : 'phone-send-form'}
-          disabled={phoneBusy}
+          disabled={
+            phoneBusy ||
+            (confirmation ? otpCode.replace(/\D/g, '').length !== 6 : localPhone.replace(/\D/g, '').length < 6)
+          }
           className={PRIMARY_BTN_CLASS}
         >
           {phoneBusy && <RefreshCw className="w-4 h-4 animate-spin shrink-0" />}
@@ -576,8 +467,8 @@ export const SignInScreen: React.FC<SignInScreenProps> = ({
         isMobileSplash ? 'bg-[#0a0c0a]' : 'bg-[#eef4f1] dark:bg-[#0a0c0a]'
       } text-[#0a0c0a] dark:text-white`}
     >
-      {/* Hidden container for Firebase invisible reCAPTCHA (mounted once for mobile & desktop) */}
-      <div id="dorar-recaptcha-container" className="hidden" aria-hidden="true" />
+      {/* Mounted container for Firebase invisible reCAPTCHA (must NOT use display:none / hidden) */}
+      <div id="dorar-recaptcha-container" />
 
       {/* Previous web intro splash ambient radial glow (Carbon + Aqua + Lime) */}
       <div
@@ -596,82 +487,39 @@ export const SignInScreen: React.FC<SignInScreenProps> = ({
 
       {/* Centered unified layout: desktop shows dark splash canvas on left + clean form card moved right */}
       <div className="relative z-10 w-full flex-1 lg:flex-none lg:max-w-5xl lg:mx-auto lg:grid lg:grid-cols-[1fr_430px] lg:gap-12 xl:gap-16 lg:items-center lg:px-10 lg:py-10">
-        {/* DESKTOP LEFT: Floating splash showcase on dark Carbon + Aqua/Lime theme */}
-        <section
-          className="dark hidden lg:flex flex-col items-start justify-center gap-8 select-none pr-4 text-white"
-          onPointerDown={(e) => handleSwipeStart(e.clientX)}
-          onPointerUp={(e) => handleSwipeEnd(e.clientX)}
-        >
-          <div className="flex items-center gap-2.5 animate-splash-content">
-            <BrandLogo variant="mark" className="w-9 h-9" alt="Dorar logo" />
-            <span className="text-xl font-extrabold tracking-tight text-white">
-              Dorar Warehouse
-            </span>
-          </div>
-
+        {/* DESKTOP LEFT: Clean centered Dorar Dammam emblem showcase (no top logo, no sliding text) */}
+        <section className="dark hidden lg:flex flex-col items-center justify-center select-none pr-4 text-white">
           <AnimatedSplashLogo size="desktop" />
-
-          <SlideCopyStack activeIdx={slideIdx} align="left" />
-
-          <div
-            className="flex items-center gap-2"
-            role="tablist"
-            aria-label="Intro slides"
-          >
-            {INTRO_SLIDES.map((s, idx) => {
-              const active = idx === slideIdx;
-              return (
-                <button
-                  key={s.key}
-                  type="button"
-                  role="tab"
-                  aria-selected={active}
-                  aria-label={`Slide ${idx + 1}: ${s.title}`}
-                  onClick={() => setSlideIdx(idx)}
-                  className={`h-2 rounded-full transition-all duration-300 ${
-                    active
-                      ? 'w-7 bg-[#c8ff4d]'
-                      : 'w-2 bg-white/20 hover:bg-[#2de2c4]/70'
-                  }`}
-                />
-              );
-            })}
-          </div>
         </section>
 
         {/* RIGHT SIDE (desktop card moved right, preserves user light/dark theme) / FULL MOBILE APP FLOW */}
         <main className="w-full min-h-dvh lg:min-h-[620px] flex flex-col px-6 pt-[calc(max(env(safe-area-inset-top,0px),12px)+6px)] pb-[calc(max(env(safe-area-inset-bottom,0px),12px)+14px)] lg:p-8 lg:rounded-[36px] lg:bg-white/95 lg:dark:bg-[#141a17]/95 lg:backdrop-blur-md lg:border lg:border-[#cfddd6] lg:dark:border-[#26322c] lg:shadow-2xl lg:shadow-black/40">
-          {/* Top Bar: Apple HIG 44px height */}
-          <div className="flex items-center justify-between gap-3 h-11 shrink-0 mb-2 lg:mb-3">
-            {/* Mobile back/brand logic (dark mode forced on intro splash only) */}
-            <div className={`lg:hidden flex items-center min-w-0 ${isMobileSplash ? 'dark' : ''}`}>
-              {step === 'intro' ? (
-                <div className="flex items-center gap-2 min-w-0">
-                  <BrandLogo variant="mark" className="w-6 h-6 shrink-0" alt="Dorar mark" />
-                  <span className="text-sm font-bold tracking-tight text-white">
-                    Dorar
-                  </span>
-                </div>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setPhoneError(null);
-                    if (step === 'phone' && confirmation) {
-                      setConfirmation(null);
-                      setOtpCode('');
-                    } else if (step === 'phone') {
-                      setStep('method');
-                    } else {
-                      setStep('intro');
-                    }
-                  }}
-                  aria-label="Go back"
-                  className="w-10 h-10 -ms-2 rounded-full flex items-center justify-center text-[#0a0c0a] dark:text-white hover:bg-[#dfe9e4] dark:hover:bg-[#1c2420] transition-colors"
-                >
-                  <ArrowLeft className="w-5 h-5 rtl:rotate-180" />
-                </button>
-              )}
+          {/* Top Bar: Hidden on mobile splash so no Dorar logo or Language switcher appears there */}
+          <div
+            className={`${
+              isMobileSplash ? 'hidden lg:flex' : 'flex'
+            } items-center justify-between gap-3 h-11 shrink-0 mb-2 lg:mb-3`}
+          >
+            {/* Mobile back button (method / phone steps) */}
+            <div className="lg:hidden flex items-center min-w-0">
+              <button
+                type="button"
+                onClick={() => {
+                  setPhoneError(null);
+                  if (step === 'phone' && confirmation) {
+                    setConfirmation(null);
+                    setOtpCode('');
+                  } else if (step === 'phone') {
+                    setStep('method');
+                  } else {
+                    setStep('intro');
+                  }
+                }}
+                aria-label="Go back"
+                className="w-10 h-10 -ms-2 rounded-full flex items-center justify-center text-[#0a0c0a] dark:text-white hover:bg-[#dfe9e4] dark:hover:bg-[#1c2420] transition-colors"
+              >
+                <ArrowLeft className="w-5 h-5 rtl:rotate-180" />
+              </button>
             </div>
 
             {/* Desktop back button (only when inside Phone OTP step) */}
@@ -701,61 +549,17 @@ export const SignInScreen: React.FC<SignInScreenProps> = ({
               )}
             </div>
 
-            {isMobileSplash ? (
-              <>
-                <div className="dark lg:hidden">
-                  <LanguageSwitcher variant="compact" />
-                </div>
-                <div className="hidden lg:block">
-                  <LanguageSwitcher variant="compact" />
-                </div>
-              </>
-            ) : (
-              <LanguageSwitcher variant="compact" />
-            )}
+            <LanguageSwitcher variant="compact" />
           </div>
 
-          {/* MOBILE ONLY: Step 1 — Smooth Animated Splash / Intro Screen (dark Carbon + Aqua/Lime theme) */}
+          {/* MOBILE ONLY: Clean Splash Screen — bare emblem + fixed DORAR DAMMAM + static CTA (no header, no slider) */}
           {step === 'intro' && (
-            <div
-              className="dark lg:hidden flex-1 flex flex-col justify-between pt-4 pb-1 select-none text-white"
-              onTouchStart={(e) => handleSwipeStart(e.touches[0].clientX)}
-              onTouchEnd={(e) => handleSwipeEnd(e.changedTouches[0].clientX)}
-              onPointerDown={(e) => handleSwipeStart(e.clientX)}
-              onPointerUp={(e) => handleSwipeEnd(e.clientX)}
-            >
-              <div className="flex-1 flex flex-col items-center justify-center text-center gap-7">
+            <div className="dark lg:hidden flex-1 flex flex-col justify-between pt-4 pb-1 select-none text-white">
+              <div className="flex-1 flex flex-col items-center justify-center text-center">
                 <AnimatedSplashLogo size="mobile" />
-
-                <SlideCopyStack activeIdx={slideIdx} align="center" />
               </div>
 
               <div className="space-y-4 pt-5">
-                <div
-                  className="flex items-center justify-center gap-2"
-                  role="tablist"
-                  aria-label="Intro slides"
-                >
-                  {INTRO_SLIDES.map((s, idx) => {
-                    const active = idx === slideIdx;
-                    return (
-                      <button
-                        key={s.key}
-                        type="button"
-                        role="tab"
-                        aria-selected={active}
-                        aria-label={`Slide ${idx + 1}: ${s.title}`}
-                        onClick={() => setSlideIdx(idx)}
-                        className={`h-2 rounded-full transition-all duration-300 ${
-                          active
-                            ? 'w-6 bg-[#c8ff4d]'
-                            : 'w-2 bg-white/20'
-                        }`}
-                      />
-                    );
-                  })}
-                </div>
-
                 <button
                   type="button"
                   onClick={() => setStep('method')}
@@ -851,7 +655,7 @@ export const AccessPendingScreen: React.FC<AccessPendingScreenProps> = ({
           </p>
           <p className="pt-1 text-sm text-[#4f6359] dark:text-slate-300 leading-relaxed">
             {isPhoneOnly
-              ? 'Your phone number is verified, but workspace roles are currently linked by Gmail email. Please sign in with your approved Gmail account or ask Main Admin to grant access.'
+              ? 'Your phone number is verified, but it is not linked to any staff profile yet. Ask Main Admin to add this phone number to your profile in Staff Access, or sign in with your approved Gmail account.'
               : t('access_pending_desc')}
           </p>
         </div>

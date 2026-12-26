@@ -121,7 +121,7 @@ export const AccountsHubView: React.FC<AccountsHubViewProps> = ({ onNavigate }) 
   return (
     <div className="space-y-5">
       {/* Carbon + Moss Shade + Aqua Glow Focal Hero Card */}
-      <section className="relative overflow-hidden bg-gradient-to-b from-[#133126] via-[#1c2420] to-[#0a0c0a] border border-[#2de2c4]/25 text-white rounded-[28px] p-5 sm:p-7 space-y-5 shadow-lg shadow-black/25">
+      <section className="relative overflow-hidden bg-gradient-to-b from-[#133126] via-[#1c2420] to-[#0a0c0a] border border-[#2de2c4]/25 text-white rounded-3xl p-5 sm:p-7 space-y-5 shadow-lg shadow-black/25">
         <div
           className="pointer-events-none absolute -top-20 left-1/3 w-72 h-44 rounded-full bg-[#2de2c4]/18 blur-3xl"
           aria-hidden="true"
@@ -148,7 +148,7 @@ export const AccountsHubView: React.FC<AccountsHubViewProps> = ({ onNavigate }) 
           </button>
         </div>
 
-        <div className="grid grid-cols-3 sm:grid-cols-9 gap-1.5 pt-1">
+        <div className="grid grid-cols-3 sm:grid-cols-5 lg:grid-cols-9 gap-2 pt-1">
           {HUB_CARDS.map((card) => {
             const label = card.titleKey ? t(card.titleKey) : card.titleFallback || '';
             return (
@@ -168,41 +168,37 @@ export const AccountsHubView: React.FC<AccountsHubViewProps> = ({ onNavigate }) 
         </div>
       </section>
 
-      {/* Clean White Hairline Register Cards */}
-      <div className="space-y-2.5">
-        <div className="flex items-center justify-between px-1">
-          <h2 className="text-base font-bold text-[#141A17] dark:text-white">{t('all_ledgers')}</h2>
+      {/* Uniform Register Cards */}
+      <div className="space-y-3">
+        <div className="flex items-baseline justify-between px-0.5">
+          <h2 className="text-base font-bold tracking-tight text-[#141A17] dark:text-white">
+            {t('all_ledgers')}
+          </h2>
           <span className="text-xs text-slate-500 dark:text-slate-400 font-num">
             {HUB_CARDS.length} {t('sheets_count')}
           </span>
         </div>
 
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
-          {HUB_CARDS.map(({ id, shortTag, titleKey, titleFallback, subtitleKey, subtitleFallback, metaKey, metaFallback, darkTile, Icon }) => (
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-3 items-stretch">
+          {HUB_CARDS.map(({ id, shortTag, titleKey, titleFallback, subtitleKey, subtitleFallback, metaKey, metaFallback, Icon }) => (
             <button
               key={id}
               type="button"
               onClick={() => onNavigate(id)}
-              className="group w-full text-start bg-white dark:bg-[#141A17] border border-[#cfddd6] dark:border-[#26322c] hover:border-[#141A17]/30 dark:hover:border-[#c8ff4d]/40 rounded-[22px] p-4 flex items-center gap-4 transition-colors"
+              className="group w-full h-full text-start bg-white dark:bg-[#141A17] border border-[#dce6e0] dark:border-[#24302a] hover:border-[#0e7562]/40 dark:hover:border-[#c8ff4d]/40 rounded-2xl p-4 flex items-center gap-3.5 transition-colors"
             >
-              <div
-                className={`w-12 h-12 rounded-2xl flex flex-col items-center justify-center shrink-0 transition-transform group-hover:scale-[1.03] ${
-                  darkTile
-                    ? 'bg-[#c8ff4d] text-[#0a0c0a]'
-                    : 'bg-[#eef4f1] dark:bg-[#1c2420] text-[#141A17] dark:text-[#c8ff4d] border border-[#cfddd6] dark:border-[#314139]'
-                }`}
-              >
-                <Icon className="w-5 h-5" />
-                <span className="text-[9px] font-bold leading-none mt-0.5 tracking-wide opacity-80">
+              <div className="w-11 h-11 rounded-xl bg-[#eef4f1] dark:bg-[#1c2420] text-[#0e7562] dark:text-[#c8ff4d] border border-[#dce6e0] dark:border-[#24302a] flex flex-col items-center justify-center shrink-0 transition-transform group-hover:scale-[1.03]">
+                <Icon className="w-[18px] h-[18px]" />
+                <span className="text-[8px] font-bold leading-none mt-0.5 tracking-wide opacity-80">
                   {shortTag}
                 </span>
               </div>
 
               <div className="min-w-0 flex-1">
-                <div className="flex items-center gap-2 text-[11px] text-slate-500 dark:text-slate-400">
-                  <span>{metaKey ? t(metaKey) : metaFallback || ''}</span>
+                <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                  {metaKey ? t(metaKey) : metaFallback || ''}
                 </div>
-                <h3 className="text-base font-bold text-[#141A17] dark:text-white truncate">
+                <h3 className="text-sm sm:text-base font-bold text-[#141A17] dark:text-white truncate leading-snug">
                   {titleKey ? t(titleKey) : titleFallback || ''}
                 </h3>
                 <p className="text-xs text-slate-500 dark:text-slate-400 truncate mt-0.5">
@@ -210,7 +206,7 @@ export const AccountsHubView: React.FC<AccountsHubViewProps> = ({ onNavigate }) 
                 </p>
               </div>
 
-              <ChevronRight className="w-5 h-5 text-slate-400 group-hover:text-[#141A17] dark:group-hover:text-[#c8ff4d] group-hover:translate-x-0.5 transition-all shrink-0" />
+              <ChevronRight className="w-4 h-4 text-slate-300 dark:text-slate-600 group-hover:text-[#0e7562] dark:group-hover:text-[#c8ff4d] group-hover:translate-x-0.5 transition-all shrink-0 rtl:rotate-180" />
             </button>
           ))}
         </div>

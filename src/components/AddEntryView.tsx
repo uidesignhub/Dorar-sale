@@ -122,6 +122,7 @@ export const AddEntryView: React.FC<AddEntryViewProps> = ({
   const [priceDrafts, setPriceDrafts] = useState<Record<number, string>>({});
   const [clientFocused, setClientFocused] = useState(false);
   const [customRepMode, setCustomRepMode] = useState(false);
+  const isSimpleStockIn = draft.t === 'in';
 
   // Sync rows only when parent resets draft.q externally (e.g. after Save, Cancel, or clicking Edit on another entry)
   const lastDraftKeyRef = useRef<string>(`${draft.sheet}|${draft.editIndex}|${JSON.stringify(draft.q)}`);
@@ -471,7 +472,9 @@ export const AddEntryView: React.FC<AddEntryViewProps> = ({
               : t('new_entry')}
           </h1>
           <p className="text-[11px] sm:text-xs text-slate-500 dark:text-slate-400 truncate leading-tight mt-0.5">
-            {isSalesman
+            {isSimpleStockIn
+              ? `${effectiveSheet === 'shop' ? 'Shop' : 'WH'} Stock In · ${date}`
+              : isSalesman
               ? `${effectiveSheet === 'shop' ? 'Shop' : 'WH'} · ${lockedRepName || 'No rep'}`
               : isShopOnly
               ? 'Shop bill'
@@ -546,17 +549,23 @@ export const AddEntryView: React.FC<AddEntryViewProps> = ({
           })}
         </div>
 
-        {draft.t === 'ret' && (
+        {(draft.t === 'ret' || draft.t === 'loose') && (
           <div className="p-3 rounded-xl bg-[#eef4f1] dark:bg-[#1c2420] border border-[#cfddd6] dark:border-[#314139] flex flex-wrap items-center justify-between gap-2.5">
             <div>
               <div className="text-xs font-bold text-[#141A17] dark:text-white">
-                Return Unit *
+                {draft.t === 'loose' ? 'Loose Unit *' : 'Return Unit *'}
               </div>
               <div className="text-[11px] text-slate-500 dark:text-slate-400">
-                Count this return by Tray or Carton
+                {draft.t === 'loose'
+                  ? 'Count this loose sale by Tray or Carton'
+                  : 'Count this return by Tray or Carton'}
               </div>
             </div>
-            <div className="grid grid-cols-2 gap-1.5" role="radiogroup" aria-label="Return unit">
+            <div
+              className="grid grid-cols-2 gap-1.5"
+              role="radiogroup"
+              aria-label={draft.t === 'loose' ? 'Loose unit' : 'Return unit'}
+            >
               {(['tray', 'carton'] as ReturnUnit[]).map((unit) => {
                 const active = draft.retUnit === unit;
                 return (
@@ -590,125 +599,127 @@ export const AddEntryView: React.FC<AddEntryViewProps> = ({
           </div>
         )}
 
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-          <div>
-            <label
-              htmlFor="entry-date"
-              className="block text-xs font-semibold text-slate-500 dark:text-slate-400 mb-1"
-            >
-              Date
-            </label>
-            <input
-              id="entry-date"
-              type="date"
-              value={date}
-              onChange={(e) => e.target.value && onDateChange(e.target.value)}
-              className="w-full min-h-[44px] px-3 py-2 rounded-xl bg-[#eef4f1] dark:bg-[#1c2420] border border-[#cfddd6] dark:border-[#314139] text-sm font-medium text-[#141A17] dark:text-white focus:outline-none focus:ring-2 focus:ring-[#c8ff4d]/40 focus:border-[#a8e328]"
-            />
-          </div>
-
-          <div>
-            <label
-              htmlFor="entry-rep"
-              className="block text-xs font-semibold text-slate-500 dark:text-slate-400 mb-1"
-            >
-              {effectiveSheet === 'shop' ? 'Sales Person' : 'Sales Rep'}
-              {draft.t === 'sale' ? ' *' : ''}
-            </label>
-            {isSalesman ? (
+        {isSimpleStockIn ? null : (
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div>
+              <label
+                htmlFor="entry-date"
+                className="block text-xs font-semibold text-slate-500 dark:text-slate-400 mb-1"
+              >
+                Date
+              </label>
               <input
-                id="entry-rep"
-                type="text"
-                readOnly
-                value={lockedRepName || ''}
-                placeholder="Ask Admin to assign Rep Name"
-                className="w-full min-h-[44px] px-3 py-2 rounded-xl bg-[#eef4f1] dark:bg-[#1c2420] border border-[#cfddd6] dark:border-[#314139] text-sm font-bold text-[#0e7562] dark:text-[#c8ff4d]"
+                id="entry-date"
+                type="date"
+                value={date}
+                onChange={(e) => e.target.value && onDateChange(e.target.value)}
+                className="w-full min-h-[44px] px-3 py-2 rounded-xl bg-[#eef4f1] dark:bg-[#1c2420] border border-[#cfddd6] dark:border-[#314139] text-sm font-medium text-[#141A17] dark:text-white focus:outline-none focus:ring-2 focus:ring-[#c8ff4d]/40 focus:border-[#a8e328]"
               />
-            ) : customRepMode ? (
-              <div className="flex items-center gap-1.5">
+            </div>
+
+            <div>
+              <label
+                htmlFor="entry-rep"
+                className="block text-xs font-semibold text-slate-500 dark:text-slate-400 mb-1"
+              >
+                {effectiveSheet === 'shop' ? 'Sales Person' : 'Sales Rep'}
+                {draft.t === 'sale' ? ' *' : ''}
+              </label>
+              {isSalesman ? (
                 <input
                   id="entry-rep"
                   type="text"
-                  value={draft.rep}
-                  onChange={(e) => setRep(e.target.value)}
-                  placeholder="Type new name"
-                  className="flex-1 min-w-0 min-h-[44px] px-3 py-2 rounded-xl bg-white dark:bg-[#0d110f] border border-[#b4c9bf] dark:border-[#3a4f45] text-sm text-[#141A17] dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#c8ff4d]/40 focus:border-[#a8e328]"
+                  readOnly
+                  value={lockedRepName || ''}
+                  placeholder="Ask Admin to assign Rep Name"
+                  className="w-full min-h-[44px] px-3 py-2 rounded-xl bg-[#eef4f1] dark:bg-[#1c2420] border border-[#cfddd6] dark:border-[#314139] text-sm font-bold text-[#0e7562] dark:text-[#c8ff4d]"
                 />
-                <button
-                  type="button"
-                  onClick={() => setCustomRepMode(false)}
-                  aria-label="Choose from list"
-                  className="min-h-[44px] px-3 rounded-xl border border-[#cfddd6] dark:border-[#314139] bg-[#eef4f1] dark:bg-[#1c2420] text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-[#e2ece7] dark:hover:bg-[#26332d] whitespace-nowrap shrink-0"
+              ) : customRepMode ? (
+                <div className="flex items-center gap-1.5">
+                  <input
+                    id="entry-rep"
+                    type="text"
+                    value={draft.rep}
+                    onChange={(e) => setRep(e.target.value)}
+                    placeholder="Type new name"
+                    className="flex-1 min-w-0 min-h-[44px] px-3 py-2 rounded-xl bg-white dark:bg-[#0d110f] border border-[#b4c9bf] dark:border-[#3a4f45] text-sm text-[#141A17] dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#c8ff4d]/40 focus:border-[#a8e328]"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setCustomRepMode(false)}
+                    aria-label="Choose from list"
+                    className="min-h-[44px] px-3 rounded-xl border border-[#cfddd6] dark:border-[#314139] bg-[#eef4f1] dark:bg-[#1c2420] text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-[#e2ece7] dark:hover:bg-[#26332d] whitespace-nowrap shrink-0"
+                  >
+                    List
+                  </button>
+                </div>
+              ) : (
+                <select
+                  id="entry-rep"
+                  value={reps.includes(draft.rep) ? draft.rep : draft.rep ? '__custom__' : ''}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    if (val === '__new__') {
+                      setRep('');
+                      setCustomRepMode(true);
+                      requestAnimationFrame(() => {
+                        document.getElementById('entry-rep')?.focus();
+                      });
+                      return;
+                    }
+                    if (val === '__custom__') return;
+                    setRep(val);
+                  }}
+                  className="w-full min-h-[44px] px-3 py-2 rounded-xl bg-white dark:bg-[#0d110f] border border-[#b4c9bf] dark:border-[#3a4f45] text-sm font-medium text-[#141A17] dark:text-white focus:outline-none focus:ring-2 focus:ring-[#c8ff4d]/40 focus:border-[#a8e328] dark:focus:border-[#c8ff4d]"
                 >
-                  List
-                </button>
-              </div>
-            ) : (
-              <select
-                id="entry-rep"
-                value={reps.includes(draft.rep) ? draft.rep : draft.rep ? '__custom__' : ''}
-                onChange={(e) => {
-                  const val = e.target.value;
-                  if (val === '__new__') {
-                    setRep('');
-                    setCustomRepMode(true);
-                    requestAnimationFrame(() => {
-                      document.getElementById('entry-rep')?.focus();
-                    });
-                    return;
-                  }
-                  if (val === '__custom__') return;
-                  setRep(val);
-                }}
-                className="w-full min-h-[44px] px-3 py-2 rounded-xl bg-white dark:bg-[#0d110f] border border-[#b4c9bf] dark:border-[#3a4f45] text-sm font-medium text-[#141A17] dark:text-white focus:outline-none focus:ring-2 focus:ring-[#c8ff4d]/40 focus:border-[#a8e328] dark:focus:border-[#c8ff4d]"
-              >
-                <option value="">Select sales person...</option>
-                {reps.map((r) => (
-                  <option key={r} value={r}>
-                    {r}
-                  </option>
-                ))}
-                {draft.rep && !reps.includes(draft.rep) && (
-                  <option value="__custom__">{draft.rep}</option>
-                )}
-                <option value="__new__">+ Type new name...</option>
-              </select>
-            )}
-          </div>
-
-          <div>
-            <label
-              htmlFor="entry-client"
-              className="block text-xs font-semibold text-slate-500 dark:text-slate-400 mb-1"
-            >
-              Client / Note
-            </label>
-            <div className="relative">
-              <input
-                id="entry-client"
-                type="text"
-                value={draft.cl}
-                onFocus={() => setClientFocused(true)}
-                onBlur={() => setTimeout(() => setClientFocused(false), 160)}
-                onChange={(e) => setClient(e.target.value)}
-                placeholder="Customer or note"
-                className="w-full min-h-[44px] px-3 pr-9 py-2 rounded-xl bg-[#eef4f1] dark:bg-[#1c2420] border border-[#cfddd6] dark:border-[#314139] text-sm text-[#141A17] dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#c8ff4d]/40 focus:border-[#a8e328]"
-              />
-              {draft.cl && (
-                <button
-                  type="button"
-                  onClick={() => setClient('')}
-                  aria-label="Clear client"
-                  className="absolute right-1 top-1/2 -translate-y-1/2 min-h-[36px] min-w-[36px] flex items-center justify-center text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
-                >
-                  <X className="w-4 h-4" />
-                </button>
+                  <option value="">Select sales person...</option>
+                  {reps.map((r) => (
+                    <option key={r} value={r}>
+                      {r}
+                    </option>
+                  ))}
+                  {draft.rep && !reps.includes(draft.rep) && (
+                    <option value="__custom__">{draft.rep}</option>
+                  )}
+                  <option value="__new__">+ Type new name...</option>
+                </select>
               )}
             </div>
-          </div>
-        </div>
 
-        {clientFocused && clientSuggestions.length > 0 && (
+            <div>
+              <label
+                htmlFor="entry-client"
+                className="block text-xs font-semibold text-slate-500 dark:text-slate-400 mb-1"
+              >
+                Client / Note
+              </label>
+              <div className="relative">
+                <input
+                  id="entry-client"
+                  type="text"
+                  value={draft.cl}
+                  onFocus={() => setClientFocused(true)}
+                  onBlur={() => setTimeout(() => setClientFocused(false), 160)}
+                  onChange={(e) => setClient(e.target.value)}
+                  placeholder="Customer or note"
+                  className="w-full min-h-[44px] px-3 pr-9 py-2 rounded-xl bg-[#eef4f1] dark:bg-[#1c2420] border border-[#cfddd6] dark:border-[#314139] text-sm text-[#141A17] dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#c8ff4d]/40 focus:border-[#a8e328]"
+                />
+                {draft.cl && (
+                  <button
+                    type="button"
+                    onClick={() => setClient('')}
+                    aria-label="Clear client"
+                    className="absolute right-1 top-1/2 -translate-y-1/2 min-h-[36px] min-w-[36px] flex items-center justify-center text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {!isSimpleStockIn && clientFocused && clientSuggestions.length > 0 && (
           <div className="flex items-center gap-1.5 flex-wrap pt-1">
             {clientSuggestions.map((c) => (
               <button
@@ -744,45 +755,49 @@ export const AddEntryView: React.FC<AddEntryViewProps> = ({
               </span>
             </h2>
             <p className="text-xs text-slate-500 dark:text-slate-400">
-              {itemViewMode === 'quick'
+              {isSimpleStockIn
+                ? 'Tap brand & size, enter qty — auto-adds to list'
+                : itemViewMode === 'quick'
                 ? 'Tap brand & size, tap qty — auto-saves to list'
                 : 'Classic dropdown rows for keyboard entry'}
             </p>
           </div>
 
-          <div
-            className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-[#e2ece7] dark:bg-[#1c2420]"
-            role="group"
-            aria-label="Item entry mode"
-          >
-            <button
-              type="button"
-              onClick={() => setItemViewMode('quick')}
-              className={`min-h-[34px] px-2.5 rounded-lg text-xs font-bold flex items-center gap-1 transition-all ${
-                itemViewMode === 'quick'
-                  ? 'bg-white dark:bg-[#0a0c0a] text-[#0e7562] dark:text-[#c8ff4d] shadow-xs'
-                  : 'text-slate-500 dark:text-slate-400'
-              }`}
+          {!isSimpleStockIn && (
+            <div
+              className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-[#e2ece7] dark:bg-[#1c2420]"
+              role="group"
+              aria-label="Item entry mode"
             >
-              <LayoutGrid className="w-3.5 h-3.5" />
-              <span>Quick</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setItemViewMode('table')}
-              className={`min-h-[34px] px-2.5 rounded-lg text-xs font-bold flex items-center gap-1 transition-all ${
-                itemViewMode === 'table'
-                  ? 'bg-white dark:bg-[#0a0c0a] text-[#0e7562] dark:text-[#c8ff4d] shadow-xs'
-                  : 'text-slate-500 dark:text-slate-400'
-              }`}
-            >
-              <Table2 className="w-3.5 h-3.5" />
-              <span>Table</span>
-            </button>
-          </div>
+              <button
+                type="button"
+                onClick={() => setItemViewMode('quick')}
+                className={`min-h-[34px] px-2.5 rounded-lg text-xs font-bold flex items-center gap-1 transition-all ${
+                  itemViewMode === 'quick'
+                    ? 'bg-white dark:bg-[#0a0c0a] text-[#0e7562] dark:text-[#c8ff4d] shadow-xs'
+                    : 'text-slate-500 dark:text-slate-400'
+                }`}
+              >
+                <LayoutGrid className="w-3.5 h-3.5" />
+                <span>Quick</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setItemViewMode('table')}
+                className={`min-h-[34px] px-2.5 rounded-lg text-xs font-bold flex items-center gap-1 transition-all ${
+                  itemViewMode === 'table'
+                    ? 'bg-white dark:bg-[#0a0c0a] text-[#0e7562] dark:text-[#c8ff4d] shadow-xs'
+                    : 'text-slate-500 dark:text-slate-400'
+                }`}
+              >
+                <Table2 className="w-3.5 h-3.5" />
+                <span>Table</span>
+              </button>
+            </div>
+          )}
         </div>
 
-        {itemViewMode === 'quick' ? (
+        {isSimpleStockIn || itemViewMode === 'quick' ? (
           <div className="p-4 space-y-4">
             {/* 1. Clickable Brand Chips */}
             <div className="space-y-2">
@@ -833,62 +848,182 @@ export const AddEntryView: React.FC<AddEntryViewProps> = ({
                     })}
                   </div>
 
-                  {/* 2. Clickable Size Chips for selected brand */}
+                  {/* 2. For Stock In: ALL sizes of selected brand editable at once; otherwise Size Chips */}
                   {quickGroupItems.length > 0 && (
-                    <div className="flex flex-wrap gap-1.5 pt-0.5">
-                      {quickGroupItems.map(({ p, idx }) => {
-                        const key = String(idx);
-                        const active = quickEffectiveProductIdx === key;
-                        const avail = liveStock[idx]?.c ?? 0;
-                        const inDraftQty = draft.q[key] || 0;
-                        return (
-                          <button
-                            key={key}
-                            type="button"
-                            onClick={() => handleSelectQuickSize(key)}
-                            className={`min-h-[40px] px-3 rounded-xl text-xs font-bold border transition-all flex items-center gap-1.5 ${
-                              active
-                                ? 'bg-[#2de2c4] border-[#2de2c4] text-[#0a0c0a] shadow-xs'
-                                : inDraftQty > 0
-                                ? 'bg-[#e6fbf5] dark:bg-[#162c22] border-[#2de2c4]/60 text-[#0e7562] dark:text-[#c8ff4d]'
-                                : 'bg-white dark:bg-[#0d110f] border-[#cfddd6] dark:border-[#314139] text-slate-700 dark:text-slate-200 hover:border-[#2de2c4]/60'
-                            }`}
-                          >
-                            <span>{p.s}</span>
-                            <span
-                              className={`font-num text-[10px] ${
-                                active
-                                  ? 'text-[#0a0c0a]/75'
-                                  : avail <= 0
-                                  ? 'text-red-500 font-bold'
-                                  : 'text-slate-400'
+                    isSimpleStockIn ? (
+                      <div className="rounded-2xl border border-[#cfddd6] dark:border-[#2a3932] divide-y divide-[#e2ece7] dark:divide-[#24302a] overflow-hidden">
+                        {quickGroupItems.map(({ p, idx }) => {
+                          const key = String(idx);
+                          const avail = liveStock[idx]?.c ?? 0;
+                          const qtyNum = draft.q[key] || 0;
+                          const hasQty = qtyNum > 0;
+                          const isActiveRow = quickEffectiveProductIdx === key;
+                          return (
+                            <div
+                              key={key}
+                              className={`px-3.5 py-2.5 transition-colors ${
+                                hasQty
+                                  ? 'bg-[#f4fde0]/75 dark:bg-[#1a2b1d]/80'
+                                  : 'bg-white dark:bg-[#0f1512]'
                               }`}
                             >
-                              ({fmt(avail)})
-                            </span>
-                            {inDraftQty > 0 && (
-                              <span className="px-1.5 py-0.5 rounded bg-[#0a0c0a] text-[#c8ff4d] font-num text-[10px]">
-                                ×{fmt(inDraftQty)}
+                              <div className="flex items-center justify-between gap-3">
+                                <div className="min-w-0 flex-1">
+                                  <div className="text-sm font-bold text-[#141A17] dark:text-white truncate">
+                                    {p.s}
+                                  </div>
+                                  <div className="text-[11px] font-num text-slate-500 dark:text-slate-400 flex items-center gap-1.5 flex-wrap">
+                                    <span className={avail <= 0 ? 'text-rose-500 font-semibold' : ''}>
+                                      Avail: {fmt(avail)}
+                                    </span>
+                                    {hasQty && !isEditing && (
+                                      <span className="font-bold text-[#0e7562] dark:text-[#c8ff4d]">
+                                        → New: {fmt(Math.round((avail + qtyNum) * 100) / 100)}
+                                      </span>
+                                    )}
+                                  </div>
+                                </div>
+
+                                <div className="flex items-center gap-1.5 shrink-0">
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setQuickProductIdx(key);
+                                      setProductQtyDirect(key, Math.max(0, Math.round((qtyNum - 1) * 100) / 100));
+                                    }}
+                                    aria-label={`Decrease ${p.g} ${p.s}`}
+                                    className="min-h-[42px] min-w-[38px] rounded-xl bg-[#eef4f1] dark:bg-[#1c2420] border border-[#cfddd6] dark:border-[#314139] text-base font-bold text-[#141A17] dark:text-white hover:border-[#c8ff4d]/60"
+                                  >
+                                    −
+                                  </button>
+                                  <input
+                                    id={`stockin-size-qty-${key}`}
+                                    type="text"
+                                    inputMode="decimal"
+                                    autoComplete="off"
+                                    value={hasQty ? String(qtyNum) : ''}
+                                    onFocus={(e) => {
+                                      setQuickProductIdx(key);
+                                      e.target.select();
+                                    }}
+                                    onChange={(e) => {
+                                      const clean = sanitizeDecimalInput(e.target.value);
+                                      if (clean.trim() === '') {
+                                        setProductQtyDirect(key, 0);
+                                        return;
+                                      }
+                                      const parsed = parseFloat(clean);
+                                      if (Number.isFinite(parsed) && parsed >= 0) {
+                                        setProductQtyDirect(key, parsed);
+                                      }
+                                    }}
+                                    placeholder="0"
+                                    aria-label={`${p.g} ${p.s} quantity`}
+                                    className={`w-20 min-h-[42px] px-2 rounded-xl border text-center text-base font-num font-bold focus:outline-none focus:ring-2 focus:ring-[#c8ff4d]/50 ${
+                                      hasQty
+                                        ? 'bg-white dark:bg-[#0d110f] border-[#82be1f] dark:border-[#c8ff4d] text-[#0e7562] dark:text-[#c8ff4d]'
+                                        : 'bg-white dark:bg-[#0d110f] border-[#cfddd6] dark:border-[#314139] text-[#141A17] dark:text-white'
+                                    }`}
+                                  />
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setQuickProductIdx(key);
+                                      setProductQtyDirect(key, Math.round((qtyNum + 1) * 100) / 100);
+                                    }}
+                                    aria-label={`Increase ${p.g} ${p.s}`}
+                                    className="min-h-[42px] min-w-[38px] rounded-xl bg-[#eef4f1] dark:bg-[#1c2420] border border-[#cfddd6] dark:border-[#314139] text-base font-bold text-[#141A17] dark:text-white hover:border-[#c8ff4d]/60"
+                                  >
+                                    +
+                                  </button>
+                                </div>
+                              </div>
+
+                              {(isActiveRow || hasQty) && (
+                                <div className="mt-2 flex items-center gap-1.5 flex-wrap">
+                                  {[10, 25, 50, 100].map((step) => (
+                                    <button
+                                      key={step}
+                                      type="button"
+                                      onClick={() =>
+                                        setProductQtyDirect(key, Math.round((qtyNum + step) * 100) / 100)
+                                      }
+                                      className="min-h-[30px] px-2.5 rounded-lg bg-white dark:bg-[#1c2420] border border-[#cfddd6] dark:border-[#314139] text-[11px] font-num font-bold text-[#0e7562] dark:text-[#2de2c4] hover:border-[#c8ff4d]/70"
+                                    >
+                                      +{step}
+                                    </button>
+                                  ))}
+                                  {hasQty && (
+                                    <button
+                                      type="button"
+                                      onClick={() => setProductQtyDirect(key, 0)}
+                                      className="ml-auto min-h-[30px] px-2 rounded-lg text-[11px] font-semibold text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/30"
+                                    >
+                                      Clear
+                                    </button>
+                                  )}
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    ) : (
+                      <div className="flex flex-wrap gap-1.5 pt-0.5">
+                        {quickGroupItems.map(({ p, idx }) => {
+                          const key = String(idx);
+                          const active = quickEffectiveProductIdx === key;
+                          const avail = liveStock[idx]?.c ?? 0;
+                          const inDraftQty = draft.q[key] || 0;
+                          return (
+                            <button
+                              key={key}
+                              type="button"
+                              onClick={() => handleSelectQuickSize(key)}
+                              className={`min-h-[40px] px-3 rounded-xl text-xs font-bold border transition-all flex items-center gap-1.5 ${
+                                active
+                                  ? 'bg-[#2de2c4] border-[#2de2c4] text-[#0a0c0a] shadow-xs'
+                                  : inDraftQty > 0
+                                  ? 'bg-[#e6fbf5] dark:bg-[#162c22] border-[#2de2c4]/60 text-[#0e7562] dark:text-[#c8ff4d]'
+                                  : 'bg-white dark:bg-[#0d110f] border-[#cfddd6] dark:border-[#314139] text-slate-700 dark:text-slate-200 hover:border-[#2de2c4]/60'
+                              }`}
+                            >
+                              <span>{p.s}</span>
+                              <span
+                                className={`font-num text-[10px] ${
+                                  active
+                                    ? 'text-[#0a0c0a]/75'
+                                    : avail <= 0
+                                    ? 'text-red-500 font-bold'
+                                    : 'text-slate-400'
+                                }`}
+                              >
+                                ({fmt(avail)})
                               </span>
-                            )}
-                          </button>
-                        );
-                      })}
-                    </div>
+                              {inDraftQty > 0 && (
+                                <span className="px-1.5 py-0.5 rounded bg-[#0a0c0a] text-[#c8ff4d] font-num text-[10px]">
+                                  ×{fmt(inDraftQty)}
+                                </span>
+                              )}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )
                   )}
                 </>
               )}
             </div>
 
-            {/* 3. Qty Stepper + Price + Next Item */}
-            {quickProduct && (
+            {/* 3. Qty Stepper (+ Price & Next Item for non-Stock In) */}
+            {!isSimpleStockIn && quickProduct && (
               <div className="rounded-2xl bg-[#eef4f1]/70 dark:bg-[#18221d] border border-[#cfddd6] dark:border-[#2a3932] p-3.5 space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                   <div className="font-bold text-[#141A17] dark:text-white">
                     {quickProduct.g} {quickProduct.s}
                   </div>
                   <div
-                    className={`font-num font-semibold ${
+                    className={`font-num font-semibold flex items-center gap-1.5 flex-wrap ${
                       quickStock <= 0
                         ? 'text-red-600 dark:text-red-400'
                         : quickStock <= 20
@@ -896,99 +1031,139 @@ export const AddEntryView: React.FC<AddEntryViewProps> = ({
                         : 'text-[#0e7562] dark:text-[#2de2c4]'
                     }`}
                   >
-                    {effectiveSheet === 'shop' ? 'Shop' : 'WH'} avail: {fmt(quickStock)}
-                    {quickUnitPrice > 0 ? ` · ${fmtSAR(quickUnitPrice)}` : ''}
+                    <span>
+                      {effectiveSheet === 'shop' ? 'Shop' : 'WH'} avail: {fmt(quickStock)}
+                    </span>
+                    {isSimpleStockIn && !isEditing && (draft.q[quickEffectiveProductIdx] || 0) > 0 && (
+                      <span className="font-bold text-[#0e7562] dark:text-[#c8ff4d]">
+                        → New: {fmt(Math.round((quickStock + (draft.q[quickEffectiveProductIdx] || 0)) * 100) / 100)}
+                      </span>
+                    )}
+                    {!isSimpleStockIn && quickUnitPrice > 0 ? ` · ${fmtSAR(quickUnitPrice)}` : ''}
                   </div>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-end">
-                  <div className="sm:col-span-5">
-                    <label
-                      htmlFor="quick-entry-qty"
-                      className="block text-[11px] font-semibold text-slate-500 dark:text-slate-400 mb-1"
+                {isSimpleStockIn ? (
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => bumpQuickQty(-1)}
+                      aria-label="Decrease quantity"
+                      className="min-h-[48px] min-w-[48px] rounded-xl bg-white dark:bg-[#0d110f] border border-[#cfddd6] dark:border-[#314139] text-xl font-bold text-[#141A17] dark:text-white hover:border-[#c8ff4d]/60"
                     >
-                      Qty{draft.t === 'ret' ? ` (${draft.retUnit === 'carton' ? 'Carton' : 'Tray'})` : ''}
-                    </label>
-                    <div className="flex items-center gap-1.5">
-                      <button
-                        type="button"
-                        onClick={() => bumpQuickQty(-1)}
-                        aria-label="Decrease quantity"
-                        className="min-h-[44px] min-w-[42px] rounded-xl bg-white dark:bg-[#0d110f] border border-[#cfddd6] dark:border-[#314139] text-lg font-bold text-[#141A17] dark:text-white hover:border-[#c8ff4d]/60"
+                      −
+                    </button>
+                    <input
+                      id="quick-entry-qty"
+                      type="text"
+                      inputMode="decimal"
+                      autoComplete="off"
+                      value={quickQtyValue}
+                      onFocus={(e) => e.target.select()}
+                      onChange={(e) => handleQuickQtyChange(e.target.value)}
+                      placeholder="Enter qty"
+                      aria-label="Stock in quantity"
+                      className="flex-1 min-w-0 min-h-[48px] px-3 rounded-xl bg-white dark:bg-[#0d110f] border border-[#82be1f] dark:border-[#c8ff4d]/70 text-center text-lg font-num font-bold text-[#141A17] dark:text-[#c8ff4d] focus:outline-none focus:ring-2 focus:ring-[#c8ff4d]/50"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => bumpQuickQty(1)}
+                      aria-label="Increase quantity"
+                      className="min-h-[48px] min-w-[48px] rounded-xl bg-white dark:bg-[#0d110f] border border-[#cfddd6] dark:border-[#314139] text-xl font-bold text-[#141A17] dark:text-white hover:border-[#c8ff4d]/60"
+                    >
+                      +
+                    </button>
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-end">
+                    <div className="sm:col-span-5">
+                      <label
+                        htmlFor="quick-entry-qty"
+                        className="block text-[11px] font-semibold text-slate-500 dark:text-slate-400 mb-1"
                       >
-                        −
-                      </button>
-                      <input
-                        id="quick-entry-qty"
-                        type="text"
-                        inputMode="decimal"
-                        autoComplete="off"
-                        value={quickQtyValue}
-                        onFocus={(e) => e.target.select()}
-                        onChange={(e) => handleQuickQtyChange(e.target.value)}
-                        onKeyDown={(e) => {
-                          if (e.key === 'Enter') {
-                            e.preventDefault();
-                            handleQuickNextItem();
+                        Qty{draft.t === 'ret' || draft.t === 'loose' ? ` (${draft.retUnit === 'carton' ? 'Carton' : 'Tray'})` : ''}
+                      </label>
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => bumpQuickQty(-1)}
+                          aria-label="Decrease quantity"
+                          className="min-h-[44px] min-w-[42px] rounded-xl bg-white dark:bg-[#0d110f] border border-[#cfddd6] dark:border-[#314139] text-lg font-bold text-[#141A17] dark:text-white hover:border-[#c8ff4d]/60"
+                        >
+                          −
+                        </button>
+                        <input
+                          id="quick-entry-qty"
+                          type="text"
+                          inputMode="decimal"
+                          autoComplete="off"
+                          value={quickQtyValue}
+                          onFocus={(e) => e.target.select()}
+                          onChange={(e) => handleQuickQtyChange(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') {
+                              e.preventDefault();
+                              handleQuickNextItem();
+                            }
+                          }}
+                          placeholder="0"
+                          className="flex-1 min-w-0 min-h-[44px] px-2 rounded-xl bg-white dark:bg-[#0d110f] border border-[#b4c9bf] dark:border-[#3a4f45] text-center text-base font-num font-bold text-[#141A17] dark:text-[#c8ff4d] focus:outline-none focus:ring-2 focus:ring-[#c8ff4d]/40"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => bumpQuickQty(1)}
+                          aria-label="Increase quantity"
+                          className="min-h-[44px] min-w-[42px] rounded-xl bg-white dark:bg-[#0d110f] border border-[#cfddd6] dark:border-[#314139] text-lg font-bold text-[#141A17] dark:text-white hover:border-[#c8ff4d]/60"
+                        >
+                          +
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="sm:col-span-4">
+                      <label
+                        htmlFor="quick-entry-price"
+                        className="block text-[11px] font-semibold text-slate-500 dark:text-slate-400 mb-1"
+                      >
+                        Unit Price (SAR)
+                      </label>
+                      {canEditPrice ? (
+                        <input
+                          id="quick-entry-price"
+                          type="text"
+                          inputMode="decimal"
+                          autoComplete="off"
+                          value={getPriceValue(Number(quickEffectiveProductIdx), quickUnitPrice)}
+                          onFocus={(e) => e.target.select()}
+                          onChange={(e) =>
+                            handlePriceChange(Number(quickEffectiveProductIdx), e.target.value)
                           }
-                        }}
-                        placeholder="0"
-                        className="flex-1 min-w-0 min-h-[44px] px-2 rounded-xl bg-white dark:bg-[#0d110f] border border-[#b4c9bf] dark:border-[#3a4f45] text-center text-base font-num font-bold text-[#141A17] dark:text-[#c8ff4d] focus:outline-none focus:ring-2 focus:ring-[#c8ff4d]/40"
-                      />
+                          placeholder="Price"
+                          className="w-full min-h-[44px] px-3 rounded-xl bg-white dark:bg-[#0d110f] border border-[#b4c9bf] dark:border-[#3a4f45] text-sm font-num font-semibold text-[#141A17] dark:text-white text-center focus:outline-none focus:ring-2 focus:ring-[#c8ff4d]/40"
+                        />
+                      ) : (
+                        <div className="min-h-[44px] px-3 rounded-xl bg-white/70 dark:bg-[#0d110f]/60 border border-[#dce7e2] dark:border-[#26322c] flex items-center justify-center text-sm font-num font-medium text-slate-600 dark:text-slate-300">
+                          {quickUnitPrice > 0 ? fmtSAR(quickUnitPrice) : 'No price'}
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="sm:col-span-3">
                       <button
                         type="button"
-                        onClick={() => bumpQuickQty(1)}
-                        aria-label="Increase quantity"
-                        className="min-h-[44px] min-w-[42px] rounded-xl bg-white dark:bg-[#0d110f] border border-[#cfddd6] dark:border-[#314139] text-lg font-bold text-[#141A17] dark:text-white hover:border-[#c8ff4d]/60"
+                        onClick={handleQuickNextItem}
+                        className="w-full min-h-[44px] px-3 rounded-xl border border-dashed border-[#0e7562] dark:border-[#2de2c4] bg-[#e6fbf5] dark:bg-[#162c22] text-xs font-bold text-[#0e7562] dark:text-[#2de2c4] flex items-center justify-center gap-1 hover:bg-[#d7f7ee] dark:hover:bg-[#1c382b]"
                       >
-                        +
+                        <Plus className="w-3.5 h-3.5 stroke-[2.5]" />
+                        <span>Next Item</span>
                       </button>
                     </div>
                   </div>
-
-                  <div className="sm:col-span-4">
-                    <label
-                      htmlFor="quick-entry-price"
-                      className="block text-[11px] font-semibold text-slate-500 dark:text-slate-400 mb-1"
-                    >
-                      Unit Price (SAR)
-                    </label>
-                    {canEditPrice ? (
-                      <input
-                        id="quick-entry-price"
-                        type="text"
-                        inputMode="decimal"
-                        autoComplete="off"
-                        value={getPriceValue(Number(quickEffectiveProductIdx), quickUnitPrice)}
-                        onFocus={(e) => e.target.select()}
-                        onChange={(e) =>
-                          handlePriceChange(Number(quickEffectiveProductIdx), e.target.value)
-                        }
-                        placeholder="Price"
-                        className="w-full min-h-[44px] px-3 rounded-xl bg-white dark:bg-[#0d110f] border border-[#b4c9bf] dark:border-[#3a4f45] text-sm font-num font-semibold text-[#141A17] dark:text-white text-center focus:outline-none focus:ring-2 focus:ring-[#c8ff4d]/40"
-                      />
-                    ) : (
-                      <div className="min-h-[44px] px-3 rounded-xl bg-white/70 dark:bg-[#0d110f]/60 border border-[#dce7e2] dark:border-[#26322c] flex items-center justify-center text-sm font-num font-medium text-slate-600 dark:text-slate-300">
-                        {quickUnitPrice > 0 ? fmtSAR(quickUnitPrice) : 'No price'}
-                      </div>
-                    )}
-                  </div>
-
-                  <div className="sm:col-span-3">
-                    <button
-                      type="button"
-                      onClick={handleQuickNextItem}
-                      className="w-full min-h-[44px] px-3 rounded-xl border border-dashed border-[#0e7562] dark:border-[#2de2c4] bg-[#e6fbf5] dark:bg-[#162c22] text-xs font-bold text-[#0e7562] dark:text-[#2de2c4] flex items-center justify-center gap-1 hover:bg-[#d7f7ee] dark:hover:bg-[#1c382b]"
-                    >
-                      <Plus className="w-3.5 h-3.5 stroke-[2.5]" />
-                      <span>Next Item</span>
-                    </button>
-                  </div>
-                </div>
+                )}
 
                 {/* Quick Qty Taps */}
                 <div className="flex items-center gap-1.5 flex-wrap">
-                  {[1, 5, 10, 20, 50].map((n) => (
+                  {(isSimpleStockIn ? [1, 5, 10, 25, 50, 100] : [1, 5, 10, 20, 50]).map((n) => (
                     <button
                       key={n}
                       type="button"
@@ -1046,7 +1221,13 @@ export const AddEntryView: React.FC<AddEntryViewProps> = ({
                               setQuickGroup(prod.g);
                               setQuickProductIdx(k);
                               setQuickQty(String(q));
-                              document.getElementById('quick-entry-qty')?.focus();
+                              if (isSimpleStockIn) {
+                                requestAnimationFrame(() => {
+                                  document.getElementById(`stockin-size-qty-${k}`)?.focus();
+                                });
+                              } else {
+                                document.getElementById('quick-entry-qty')?.focus();
+                              }
                             }
                           }}
                           className="min-w-0 text-left flex-1"
@@ -1054,7 +1235,7 @@ export const AddEntryView: React.FC<AddEntryViewProps> = ({
                           <div className="font-bold text-[#141A17] dark:text-white truncate">
                             {productName(activeSheet.P, k)}
                           </div>
-                          {unitP > 0 && (
+                          {!isSimpleStockIn && unitP > 0 && (
                             <div className="text-[11px] font-num text-slate-500 dark:text-slate-400">
                               {fmtSAR(unitP)} × {fmt(q)} ={' '}
                               <strong className="text-[#0e7562] dark:text-[#c8ff4d]">
@@ -1271,8 +1452,14 @@ export const AddEntryView: React.FC<AddEntryViewProps> = ({
       </section>
 
       {/* Section 3: Total, Payment Status & Save */}
-      <section className="bg-white dark:bg-[#141A17] border border-[#cfddd6] dark:border-[#26322c] rounded-2xl p-4 space-y-4">
-        {draft.t !== 'sale' && (
+      <section
+        className={`bg-white dark:bg-[#141A17] border border-[#cfddd6] dark:border-[#26322c] rounded-2xl p-4 space-y-4 ${
+          isSimpleStockIn
+            ? 'sticky bottom-[calc(72px+env(safe-area-inset-bottom,0px))] lg:bottom-4 z-20 shadow-lg shadow-black/10 dark:shadow-black/40'
+            : ''
+        }`}
+      >
+        {draft.t !== 'sale' && !isSimpleStockIn && (
           <div className="rounded-2xl bg-gradient-to-br from-[#133126] via-[#1c2420] to-[#0a0c0a] border border-[#2de2c4]/25 p-4 text-white flex flex-wrap items-center justify-between gap-3">
             <div>
               <div className="text-xs font-semibold text-[#2de2c4]">
@@ -1281,14 +1468,18 @@ export const AddEntryView: React.FC<AddEntryViewProps> = ({
               <div className="mt-0.5 text-3xl font-bold font-num text-[#c8ff4d]">
                 {fmt(totalQty)}{' '}
                 <span className="text-sm font-sans font-semibold text-slate-300">
-                  {draft.t === 'ret' ? (draft.retUnit === 'carton' ? 'cartons' : 'trays') : 'qty'}
+                  {draft.t === 'ret' || draft.t === 'loose'
+                    ? draft.retUnit === 'carton'
+                      ? 'cartons'
+                      : 'trays'
+                    : 'qty'}
                 </span>
               </div>
               <div className="text-xs text-slate-300/80 font-num mt-0.5">
                 {activeItemCount} {activeItemCount === 1 ? 'item' : 'items'} selected
               </div>
             </div>
-            {draft.t === 'ret' && (
+            {(draft.t === 'ret' || draft.t === 'loose') && (
               <div className="text-right text-xs text-slate-300">
                 Unit:{' '}
                 <strong className="text-white">
@@ -1562,7 +1753,11 @@ export const AddEntryView: React.FC<AddEntryViewProps> = ({
               document.getElementById('entry-rep')?.focus();
               document.getElementById('entry-rep')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
             } else if (totalQty <= 0) {
-              if (itemViewMode === 'quick') {
+              if (isSimpleStockIn) {
+                const firstInput = document.querySelector<HTMLInputElement>('input[id^="stockin-size-qty-"]');
+                firstInput?.focus();
+                firstInput?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+              } else if (itemViewMode === 'quick') {
                 const el = document.getElementById('quick-entry-qty');
                 el?.focus();
                 el?.scrollIntoView({ behavior: 'smooth', block: 'center' });
@@ -1584,7 +1779,11 @@ export const AddEntryView: React.FC<AddEntryViewProps> = ({
         >
           <Check className="w-5 h-5 stroke-[2.5]" />
           <span>
-            {isEditing
+            {isSimpleStockIn
+              ? isEditing
+                ? `Update ${effectiveSheet === 'shop' ? 'Shop' : 'WH'} Stock In`
+                : `Save ${effectiveSheet === 'shop' ? 'Shop' : 'WH'} Stock In`
+              : isEditing
               ? isSalesman && draft.t === 'sale'
                 ? t('update_sale')
                 : t('update_entry')
@@ -1596,6 +1795,10 @@ export const AddEntryView: React.FC<AddEntryViewProps> = ({
             {totalQty > 0
               ? draft.t === 'sale' && finalAmount > 0
                 ? ` · ${fmtSAR(finalAmount)}`
+                : isSimpleStockIn
+                ? ` · ${fmt(totalQty)} qty (${activeItemCount} ${activeItemCount === 1 ? 'item' : 'items'})`
+                : draft.t === 'ret' || draft.t === 'loose'
+                ? ` · ${fmt(totalQty)} ${draft.retUnit === 'carton' ? 'carton' : 'tray'}`
                 : ` · ${fmt(totalQty)} qty`
               : ''}
           </span>

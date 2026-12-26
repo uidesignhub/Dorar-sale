@@ -36,15 +36,19 @@ import {
 } from '../data/seed';
 import { shareTextSummary } from '../lib/shareSummary';
 import {
+  BillingInvoice,
   DeliveryAssignment,
   Entry,
   EntryType,
   PaymentStatus,
+  SalesmanExpenseItem,
+  SalesmanReceipt,
   SheetId,
   UserRole,
   ViewScope,
   WarehouseState,
 } from '../types/warehouse';
+import { DetailedExpenseItem } from '../types/ledgers';
 import { getPendingCashDeliveries } from '../lib/dispatchStore';
 import { ConfirmSheet } from './ConfirmSheet';
 import { DatePickerBar } from './DatePickerBar';
@@ -69,6 +73,12 @@ interface DayViewProps {
   ) => void;
   onGoStockScope: (targetScope: ViewScope) => void;
   deliveryAssignments?: DeliveryAssignment[];
+  billingInvoices?: BillingInvoice[];
+  salesmanReceipts?: SalesmanReceipt[];
+  salesmanExpenses?: SalesmanExpenseItem[];
+  detailedExpenses?: DetailedExpenseItem[];
+  onOpenCollections?: () => void;
+  onOpenExpenses?: () => void;
   onOpenCashPendingDeliveries?: () => void;
   onOpenDailySalesPage?: () => void;
   onToast: (msg: string) => void;
@@ -126,6 +136,12 @@ export const DayView: React.FC<DayViewProps> = ({
   onUpdatePayment,
   onGoStockScope,
   deliveryAssignments = [],
+  billingInvoices = [],
+  salesmanReceipts = [],
+  salesmanExpenses = [],
+  detailedExpenses = [],
+  onOpenCollections,
+  onOpenExpenses,
   onOpenCashPendingDeliveries,
   onOpenDailySalesPage,
   onToast,
@@ -251,6 +267,132 @@ export const DayView: React.FC<DayViewProps> = ({
     }
     return { salesAmt, cashReceived, transferReceived, pendingAmt, cashCount, transferCount, pendingCount };
   }, [daySales, state]);
+
+  // All-logins daily executive totals for the Hero Card (Admin only):
+  // Total Sale (WH + Shop + Salesmen), Total Collection (all logins, no double counting),
+  // and Total Expense (WH + Shop + Salesman Field + Office Detailed Expenses)
+  const allLoginsDailyTotals = useMemo(() => {
+    const toLocalISODate = (ms: number): string => {
+      const dt = new Date(ms);
+      const y = dt.getFullYear();
+      const m = String(dt.getMonth() + 1).padStart(2, '0');
+      const d = String(dt.getDate()).padStart(2, '0');
+      return `${y}-${m}-${d}`;
+    };
+
+    let totalSales = 0;
+    let totalSaleCount = 0;
+    let whSaleQty = 0;
+    let shopSaleQty = 0;
+    let saleCashOrTransfer = 0;
+    const paidEntryIds = new Set<string>();
+
+    const scanSheetSales = (sh: SheetId, entries: Entry[]) => {
+      const sheetP = getSheet(state, sh).P;
+      for (const entry of entries) {
+        if (entry.d !== date || entry.t !== 'sale') continue;
+        const amt = Number(entry.amt) > 0 ? Number(entry.amt) : calcEntryTotal(sheetP, entry.q);
+        const qty = sumQty(entry.q);
+        totalSales += amt;
+        totalSaleCount += 1;
+        if (sh === 'warehouse') whSaleQty += qty;
+        else shopSaleQty += qty;
+        const status: PaymentStatus =
+          entry.payStatus === 'cash' || entry.payStatus === 'transfer'
+            ? entry.payStatus
+            : 'pending';
+        if (status === 'cash' || status === 'transfer') {
+          const received = Number(entry.paidAmt) > 0 ? Number(entry.paidAmt) : amt;
+          saleCashOrTransfer += received;
+          if (entry.id) paidEntryIds.add(entry.id);
+        }
+      }
+    };
+    scanSheetSales('warehouse', state.E);
+    scanSheetSales('shop', state.shop.E);
+
+    let deliveryCollected = 0;
+    if (deliveryAssignments.length > 0) {
+      const invoiceToEntry = new Map<string, string>();
+      for (const inv of billingInvoices) {
+        if (inv.id && inv.entryId) invoiceToEntry.set(inv.id, inv.entryId);
+      }
+      for (const a of deliveryAssignments) {
+        if (a.status !== 'completed') continue;
+        const settledDate = a.completedAtMs ? toLocalISODate(a.completedAtMs) : a.d;
+        if (settledDate !== date) continue;
+        const linkedEntryId = invoiceToEntry.get(a.invoiceId) || a.invoiceId;
+        if (paidEntryIds.has(linkedEntryId)) continue;
+        deliveryCollected += (Number(a.paidAmt) || 0) + (Number(a.transferAmt) || 0);
+      }
+    }
+
+    let whCollection = 0;
+    for (const c of state.C) {
+      if (c.d !== date) continue;
+      whCollection += (Number(c.cash) || 0) + (Number(c.tr) || 0) + (Number(c.coin) || 0);
+    }
+    let shopCollection = 0;
+    for (const c of state.shop.C) {
+      if (c.d !== date) continue;
+      shopCollection += (Number(c.cash) || 0) + (Number(c.tr) || 0) + (Number(c.coin) || 0);
+    }
+    let salesmanReceiptTotal = 0;
+    for (const r of salesmanReceipts) {
+      if (r.d !== date) continue;
+      salesmanReceiptTotal += Number(r.amt) || 0;
+    }
+
+    const totalCollection =
+      saleCashOrTransfer + deliveryCollected + whCollection + shopCollection + salesmanReceiptTotal;
+
+    let whExpense = 0;
+    for (const x of state.X) {
+      if (x.d !== date) continue;
+      whExpense += Number(x.amt) || 0;
+    }
+    let shopExpense = 0;
+    for (const x of state.shop.X) {
+      if (x.d !== date) continue;
+      shopExpense += Number(x.amt) || 0;
+    }
+    let salesmanExpTotal = 0;
+    for (const x of salesmanExpenses) {
+      if (x.d !== date) continue;
+      salesmanExpTotal += Number(x.amt) || 0;
+    }
+    let officeExpTotal = 0;
+    for (const x of detailedExpenses) {
+      if (x.d !== date) continue;
+      officeExpTotal += Number(x.amount) || 0;
+    }
+    const totalExpense = whExpense + shopExpense + salesmanExpTotal + officeExpTotal;
+
+    return {
+      totalSales: Math.round(totalSales * 100) / 100,
+      totalSaleCount,
+      totalSaleQty: whSaleQty + shopSaleQty,
+      whSaleQty,
+      shopSaleQty,
+      totalCollection: Math.round(totalCollection * 100) / 100,
+      saleCashOrTransfer: Math.round((saleCashOrTransfer + deliveryCollected) * 100) / 100,
+      sheetCollections: Math.round((whCollection + shopCollection) * 100) / 100,
+      salesmanReceiptTotal: Math.round(salesmanReceiptTotal * 100) / 100,
+      totalExpense: Math.round(totalExpense * 100) / 100,
+      sheetExpenses: Math.round((whExpense + shopExpense) * 100) / 100,
+      salesmanExpTotal: Math.round(salesmanExpTotal * 100) / 100,
+      officeExpTotal: Math.round(officeExpTotal * 100) / 100,
+      netCashFlow: Math.round((totalCollection - totalExpense) * 100) / 100,
+    };
+  }, [
+    state,
+    date,
+    deliveryAssignments,
+    billingInvoices,
+    salesmanReceipts,
+    salesmanExpenses,
+    detailedExpenses,
+  ]);
 
   const lowStockItems = useMemo(() => {
     const sourceProducts = scope === 'shop' ? state.shop.P : state.P;
@@ -442,20 +584,19 @@ export const DayView: React.FC<DayViewProps> = ({
     : ['all', 'sale', 'in', 'ret', 'loose', 'broken', 'xfer'];
 
   return (
-    <div className="space-y-5">
-      {/* Greeting Header matching Kru "Wednesday 21 October / Hi, Dimas" */}
-      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
+    <div className="space-y-6">
+      {/* Greeting Header */}
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
         <div>
           <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
             {friendlyDateHeading(date)}
             {date === today ? ` · ${t('today')}` : date === yesterday ? ' · Yesterday' : ''}
           </p>
-          <h1 className="mt-0.5 text-2xl sm:text-3xl font-bold tracking-tight text-[#141A17] dark:text-white">
+          <h1 className="mt-1 text-2xl sm:text-3xl font-bold tracking-tight text-[#141A17] dark:text-white">
             {greetingName(userEmail, userRole)} · {scopeLabel}
           </h1>
         </div>
 
-        {/* Redesigned Date Picker */}
         <DatePickerBar
           date={date}
           onChange={onDateChange}
@@ -465,8 +606,300 @@ export const DayView: React.FC<DayViewProps> = ({
         />
       </div>
 
-      {/* Always-visible Cash Pending & Daily Sales (Modern Button-Free White Cards, max 5 + View More) */}
-      <section className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
+      {/* 1. FIRST — Executive Summary Hero Card (Total Sale + All-Logins Collection & Expense) */}
+      <section className="relative overflow-hidden bg-gradient-to-b from-[#133126] via-[#1c2420] to-[#0a0c0a] border border-[#2de2c4]/25 text-white rounded-3xl p-5 sm:p-6 space-y-5 shadow-lg shadow-black/25">
+        <div
+          className="pointer-events-none absolute -top-24 left-1/2 -translate-x-1/2 w-80 h-48 rounded-full bg-[#2de2c4]/20 blur-3xl"
+          aria-hidden="true"
+        />
+
+        {/* Top Row: Headline KPI + Stock Health Ring */}
+        <div className="relative flex items-start justify-between gap-4">
+          <div className="min-w-0">
+            <div className="text-xs font-medium text-slate-300 flex items-center gap-2 flex-wrap">
+              <span className="text-[#c8ff4d] font-semibold">
+                {date === today ? 'Today' : `${badgeDay} ${badgeMonth}`}
+              </span>
+              <span aria-hidden="true">·</span>
+              <span className="text-[#2de2c4]">
+                {isRestrictedStaff ? scopeLabel : 'All Logins Summary'}
+              </span>
+            </div>
+            <div className="mt-1.5 text-3xl sm:text-4xl font-bold font-num tracking-tight text-white">
+              {isRestrictedStaff
+                ? fmt(activeTotalUnits)
+                : fmtSAR(allLoginsDailyTotals.totalSales)}
+            </div>
+            <div className="mt-1 text-xs text-slate-300/80 font-num">
+              {isRestrictedStaff
+                ? `closing units across ${totalProductsCount} items`
+                : `Total Sale · ${allLoginsDailyTotals.totalSaleCount} ${
+                    allLoginsDailyTotals.totalSaleCount === 1 ? 'bill' : 'bills'
+                  } · Net cash ${fmtSAR(allLoginsDailyTotals.netCashFlow)}`}
+            </div>
+          </div>
+
+          {/* Circular Stock Health Progress Ring */}
+          <div className="relative w-16 h-16 shrink-0 flex items-center justify-center">
+            <svg viewBox="0 0 60 60" className="w-16 h-16 -rotate-90" aria-hidden="true">
+              <defs>
+                <linearGradient
+                  id="day-ring-grad"
+                  x1="0"
+                  y1="0"
+                  x2="60"
+                  y2="60"
+                  gradientUnits="userSpaceOnUse"
+                >
+                  <stop offset="0%" stopColor="#c8ff4d" />
+                  <stop offset="100%" stopColor="#2de2c4" />
+                </linearGradient>
+              </defs>
+              <circle
+                cx="30"
+                cy="30"
+                r={ringRadius}
+                fill="none"
+                stroke="rgba(255,255,255,0.12)"
+                strokeWidth="5"
+              />
+              <circle
+                cx="30"
+                cy="30"
+                r={ringRadius}
+                fill="none"
+                stroke="url(#day-ring-grad)"
+                strokeWidth="5"
+                strokeLinecap="round"
+                strokeDasharray={ringCircumference}
+                strokeDashoffset={ringOffset}
+                className="transition-all duration-300"
+              />
+            </svg>
+            <span className="absolute text-xs font-num font-bold text-white">{healthyPct}%</span>
+          </div>
+        </div>
+
+        {/* All-Logins 3-Card Financial Strip (Admin only) */}
+        {!isRestrictedStaff && (
+          <div className="relative grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+            <button
+              type="button"
+              onClick={() => onOpenDailySalesPage?.()}
+              className="group text-left rounded-2xl bg-white/[0.06] hover:bg-white/[0.1] border border-white/10 p-4 transition-colors flex flex-col justify-between min-h-[92px]"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-medium text-slate-300">Total Qty</span>
+                <ChevronRight className="w-3.5 h-3.5 text-slate-400 group-hover:text-white group-hover:translate-x-0.5 transition-all rtl:rotate-180" />
+              </div>
+              <div className="mt-1.5 text-xl sm:text-2xl font-bold font-num text-white truncate">
+                {fmt(allLoginsDailyTotals.totalSaleQty)}
+              </div>
+              <div className="mt-1 text-[11px] text-slate-400 font-num truncate">
+                All logins · WH {fmt(allLoginsDailyTotals.whSaleQty)} · Shop{' '}
+                {fmt(allLoginsDailyTotals.shopSaleQty)}
+              </div>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => onOpenCollections?.()}
+              className="group text-left rounded-2xl bg-white/[0.06] hover:bg-white/[0.1] border border-[#c8ff4d]/25 p-4 transition-colors flex flex-col justify-between min-h-[92px]"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-medium text-[#c8ff4d]">
+                  Total Collection
+                </span>
+                <ChevronRight className="w-3.5 h-3.5 text-[#c8ff4d]/70 group-hover:text-[#c8ff4d] group-hover:translate-x-0.5 transition-all rtl:rotate-180" />
+              </div>
+              <div className="mt-1.5 text-xl sm:text-2xl font-bold font-num text-[#c8ff4d] truncate">
+                {fmtSAR(allLoginsDailyTotals.totalCollection)}
+              </div>
+              <div className="mt-1 text-[11px] text-slate-300/80 font-num truncate">
+                All logins · Bills {fmtSAR(allLoginsDailyTotals.saleCashOrTransfer)} · Field{' '}
+                {fmtSAR(allLoginsDailyTotals.salesmanReceiptTotal)}
+              </div>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => onOpenExpenses?.()}
+              className="group text-left rounded-2xl bg-white/[0.06] hover:bg-white/[0.1] border border-amber-400/25 p-4 transition-colors flex flex-col justify-between min-h-[92px]"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-medium text-amber-300">
+                  Total Expense
+                </span>
+                <ChevronRight className="w-3.5 h-3.5 text-amber-300/70 group-hover:text-amber-300 group-hover:translate-x-0.5 transition-all rtl:rotate-180" />
+              </div>
+              <div className="mt-1.5 text-xl sm:text-2xl font-bold font-num text-amber-300 truncate">
+                {fmtSAR(allLoginsDailyTotals.totalExpense)}
+              </div>
+              <div className="mt-1 text-[11px] text-slate-300/80 font-num truncate">
+                All logins · WH/Shop {fmtSAR(allLoginsDailyTotals.sheetExpenses)} · Field{' '}
+                {fmtSAR(allLoginsDailyTotals.salesmanExpTotal)} · Office{' '}
+                {fmtSAR(allLoginsDailyTotals.officeExpTotal)}
+              </div>
+            </button>
+          </div>
+        )}
+
+        {/* Scope Selector + Stock Snapshot & Primary Action */}
+        <div className="relative flex flex-col lg:flex-row lg:items-center justify-between gap-4 pt-1 border-t border-white/10">
+          <div className="flex-1 min-w-0 space-y-2.5">
+            {!isRestrictedStaff ? (
+              <div
+                className="grid grid-cols-3 gap-2 max-w-md"
+                role="tablist"
+                aria-label="Sheet view"
+              >
+                {(
+                  [
+                    { id: 'combined', label: t('total') },
+                    { id: 'warehouse', label: t('warehouse') },
+                    { id: 'shop', label: t('shop') },
+                  ] as const
+                ).map((item) => {
+                  const active = scope === item.id;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      role="tab"
+                      aria-selected={active}
+                      onClick={() => {
+                        setRepFilter('');
+                        onScopeChange(item.id);
+                      }}
+                      className="text-left group space-y-1.5"
+                    >
+                      <div
+                        className={`h-1 rounded-full transition-colors ${
+                          active ? 'bg-[#c8ff4d]' : 'bg-white/15 group-hover:bg-white/30'
+                        }`}
+                      />
+                      <span
+                        className={`block text-xs font-semibold transition-colors ${
+                          active ? 'text-white' : 'text-slate-400 group-hover:text-slate-200'
+                        }`}
+                      >
+                        {item.label}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            ) : (
+              <div className="space-y-1.5 max-w-xs">
+                <div className="h-1 rounded-full bg-[#c8ff4d]" />
+                <span className="block text-xs font-semibold text-white">
+                  {isShopOnly ? 'Shop Counter Only' : 'Warehouse Only'}
+                </span>
+              </div>
+            )}
+
+            <div className="flex items-center flex-wrap gap-x-3 gap-y-1 text-xs text-slate-300 font-num">
+              <span>
+                Closing Stock: <strong className="text-white">{fmt(activeTotalUnits)}</strong> units
+              </span>
+              <span aria-hidden="true">·</span>
+              <span>In {fmt(dayInQty)}</span>
+              <span aria-hidden="true">·</span>
+              <span>
+                {uniqueClients} active {uniqueClients === 1 ? 'client' : 'clients'}
+              </span>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2.5 shrink-0 flex-wrap sm:flex-nowrap">
+            <button
+              type="button"
+              onClick={() => setShowLowStock((v) => !v)}
+              className="min-h-[44px] px-3.5 py-2 rounded-xl bg-white/[0.07] hover:bg-white/[0.12] border border-white/10 text-xs font-medium text-slate-200 inline-flex items-center gap-2 transition-colors whitespace-nowrap"
+            >
+              <AlertTriangle
+                className={`w-3.5 h-3.5 shrink-0 ${
+                  lowStockItems.length > 0 ? 'text-amber-400' : 'text-[#c8ff4d]'
+                }`}
+              />
+              <span>
+                {lowStockItems.length > 0
+                  ? `${lowStockItems.length} Low Stock`
+                  : 'Stock Healthy'}
+              </span>
+              {lowStockItems.length > 0 &&
+                (showLowStock ? (
+                  <ChevronUp className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                ) : (
+                  <ChevronDown className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                ))}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => onAddNew(targetSheetForAdd)}
+              className="min-h-[44px] px-5 py-2 rounded-xl bg-[#c8ff4d] hover:bg-[#b6f035] active:scale-[0.98] text-[#0a0c0a] text-sm font-bold inline-flex items-center gap-1.5 transition-all whitespace-nowrap shrink-0"
+            >
+              <Plus className="w-4 h-4 stroke-[2.5]" />
+              <span>Add Entry</span>
+            </button>
+          </div>
+        </div>
+      </section>
+
+      {/* Expandable Low Stock Panel */}
+      {showLowStock && lowStockItems.length > 0 && (
+        <section className="bg-white dark:bg-[#141A17] border border-[#dce6e0] dark:border-[#24302a] rounded-2xl p-4 space-y-2.5">
+          <div className="flex items-center justify-between gap-2 pb-2 border-b border-[#e2ece7] dark:border-[#24302a]">
+            <span className="text-sm font-bold text-amber-700 dark:text-amber-400">
+              Restock Alert ({lowStockItems.length})
+            </span>
+            <button
+              type="button"
+              onClick={() => {
+                const lines = [
+                  `Dorar Low Stock Alert — ${scopeLabel} (${date})`,
+                  '---',
+                  ...lowStockItems.map(
+                    (item) =>
+                      `${item.closing < 0 ? 'SHORT' : 'LOW'} · ${item.name}: ${fmt(item.closing)} left`
+                  ),
+                ];
+                void shareTextSummary('Low Stock Alert', lines.join('\n'), onToast);
+              }}
+              aria-label="Share alert"
+              title="Share alert"
+              className="min-h-[34px] min-w-[34px] rounded-xl bg-[#e6fbf5] dark:bg-[#162c22] border border-[#8be8d5]/70 dark:border-[#1e5846] text-[#0e7562] dark:text-[#2de2c4] inline-flex items-center justify-center hover:bg-[#d2f5eb] dark:hover:bg-[#1d3a2c] transition-colors"
+            >
+              <Share2 className="w-3.5 h-3.5" />
+            </button>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-x-6 divide-y sm:divide-y-0 divide-[#e2ece7] dark:divide-[#24302a]">
+            {lowStockItems.map((item) => (
+              <div
+                key={item.idx}
+                className="py-2 flex items-center justify-between text-sm border-b border-[#e2ece7]/70 dark:border-[#24302a]/70"
+              >
+                <span className="font-medium text-[#141A17] dark:text-white truncate pr-2">
+                  {item.name}
+                </span>
+                <span
+                  className={`font-num font-bold text-xs shrink-0 ${
+                    item.closing < 0
+                      ? 'text-rose-600 dark:text-rose-400'
+                      : 'text-amber-700 dark:text-amber-400'
+                  }`}
+                >
+                  {item.closing < 0 ? `Short ${fmt(item.closing)}` : `Left ${fmt(item.closing)}`}
+                </span>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {/* 2. SECOND — Priority Actions: Cash Pending & Daily Sales */}
+      <section className="grid grid-cols-1 lg:grid-cols-2 gap-5 items-start">
         {/* Cash Pending List */}
         {(() => {
           type UnifiedPendingRow =
@@ -526,19 +959,19 @@ export const DayView: React.FC<DayViewProps> = ({
               </div>
 
               {allPendingRows.length === 0 ? (
-                <div className="bg-white dark:bg-[#141A17] border border-[#dce6e0] dark:border-[#24302a] rounded-2xl p-6 text-center text-xs font-medium text-emerald-700 dark:text-emerald-300 flex items-center justify-center gap-2">
+                <div className="bg-white dark:bg-[#141A17] border border-[#dce6e0] dark:border-[#24302a] rounded-2xl p-6 min-h-[84px] text-center text-xs font-medium text-emerald-700 dark:text-emerald-300 flex items-center justify-center gap-2">
                   <CheckCircle2 className="w-4 h-4 shrink-0" />
                   <span>All cash payments received</span>
                 </div>
               ) : (
-                <div className="space-y-2">
+                <div className="space-y-2.5">
                   {visiblePendingRows.map((row) =>
                     row.kind === 'delivery' ? (
                       <button
                         key={`pd-${row.item.assignment.invoiceId}`}
                         type="button"
                         onClick={() => onOpenCashPendingDeliveries?.()}
-                        className="group w-full text-left bg-white dark:bg-[#141A17] border border-[#dce6e0] dark:border-[#24302a] hover:border-rose-300 dark:hover:border-rose-800/80 rounded-2xl px-3.5 py-3 shadow-[0_1px_2px_rgba(16,24,20,0.03)] active:scale-[0.99] transition-all flex items-center gap-3 min-h-[64px]"
+                        className="group w-full text-left bg-white dark:bg-[#141A17] border border-[#dce6e0] dark:border-[#24302a] hover:border-rose-300 dark:hover:border-rose-800/80 rounded-2xl px-4 py-3 active:scale-[0.99] transition-all flex items-center gap-3 min-h-[68px]"
                       >
                         <div className="w-10 h-10 rounded-xl bg-rose-50 dark:bg-rose-950/45 text-rose-600 dark:text-rose-400 flex items-center justify-center shrink-0">
                           <Truck className="w-[18px] h-[18px]" />
@@ -585,7 +1018,7 @@ export const DayView: React.FC<DayViewProps> = ({
                             qty: row.item.qty,
                           })
                         }
-                        className="group w-full text-left bg-white dark:bg-[#141A17] border border-[#dce6e0] dark:border-[#24302a] hover:border-rose-300 dark:hover:border-rose-800/80 rounded-2xl px-3.5 py-3 shadow-[0_1px_2px_rgba(16,24,20,0.03)] active:scale-[0.99] transition-all flex items-center gap-3 min-h-[64px]"
+                        className="group w-full text-left bg-white dark:bg-[#141A17] border border-[#dce6e0] dark:border-[#24302a] hover:border-rose-300 dark:hover:border-rose-800/80 rounded-2xl px-4 py-3 active:scale-[0.99] transition-all flex items-center gap-3 min-h-[68px]"
                       >
                         <div className="w-10 h-10 rounded-xl bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300 flex items-center justify-center shrink-0 text-xs font-bold">
                           {(row.item.entry.cl || row.item.entry.rep || 'S')
@@ -630,7 +1063,7 @@ export const DayView: React.FC<DayViewProps> = ({
                     <button
                       type="button"
                       onClick={handleViewMoreCashPending}
-                      className="w-full py-2.5 text-center text-xs font-semibold text-rose-600 dark:text-rose-400 hover:text-rose-700 dark:hover:text-rose-300 inline-flex items-center justify-center gap-1 transition-colors"
+                      className="w-full py-2 text-center text-xs font-semibold text-rose-600 dark:text-rose-400 hover:underline inline-flex items-center justify-center gap-1 transition-colors"
                     >
                       <span>+{remainingPendingCount} more pending</span>
                       <ChevronRight className="w-3.5 h-3.5 rtl:rotate-180" />
@@ -692,11 +1125,11 @@ export const DayView: React.FC<DayViewProps> = ({
               </div>
 
               {daySales.length === 0 ? (
-                <div className="bg-white dark:bg-[#141A17] border border-[#dce6e0] dark:border-[#24302a] rounded-2xl p-6 text-center text-xs text-slate-500 dark:text-slate-400">
+                <div className="bg-white dark:bg-[#141A17] border border-[#dce6e0] dark:border-[#24302a] rounded-2xl p-6 min-h-[84px] text-center text-xs font-medium text-slate-500 dark:text-slate-400 flex items-center justify-center">
                   No sales recorded on {badgeDay} {badgeMonth}
                 </div>
               ) : (
-                <div className="space-y-2">
+                <div className="space-y-2.5">
                   {visibleDaySales.map(({ sheet, index, entry }) => {
                     const sheetP = getSheet(state, sheet).P;
                     const amt =
@@ -725,7 +1158,7 @@ export const DayView: React.FC<DayViewProps> = ({
                             qty,
                           })
                         }
-                        className="group w-full text-left bg-white dark:bg-[#141A17] border border-[#dce6e0] dark:border-[#24302a] hover:border-[#0e7562]/40 dark:hover:border-[#c8ff4d]/40 rounded-2xl px-3.5 py-3 shadow-[0_1px_2px_rgba(16,24,20,0.03)] active:scale-[0.99] transition-all flex items-center gap-3 min-h-[64px]"
+                        className="group w-full text-left bg-white dark:bg-[#141A17] border border-[#dce6e0] dark:border-[#24302a] hover:border-[#0e7562]/40 dark:hover:border-[#c8ff4d]/40 rounded-2xl px-4 py-3 active:scale-[0.99] transition-all flex items-center gap-3 min-h-[68px]"
                       >
                         <div
                           className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 text-xs font-bold ${
@@ -783,7 +1216,7 @@ export const DayView: React.FC<DayViewProps> = ({
                     <button
                       type="button"
                       onClick={handleViewMoreSales}
-                      className="w-full py-2.5 text-center text-xs font-semibold text-[#0e7562] dark:text-[#c8ff4d] hover:underline inline-flex items-center justify-center gap-1 transition-colors"
+                      className="w-full py-2 text-center text-xs font-semibold text-[#0e7562] dark:text-[#c8ff4d] hover:underline inline-flex items-center justify-center gap-1 transition-colors"
                     >
                       <span>+{remainingSalesCount} more sales</span>
                       <ChevronRight className="w-3.5 h-3.5 rtl:rotate-180" />
@@ -796,235 +1229,32 @@ export const DayView: React.FC<DayViewProps> = ({
         })()}
       </section>
 
-      {/* Main Responsive Grid */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-        {/* Left Column: Dark Obsidian Hero Card + Also Live Switchers + Movement Chart */}
-        <div className="lg:col-span-6 space-y-4">
-          {/* Focal Carbon + Moss Shade + Aqua Glow Hero Card */}
-          <section className="relative overflow-hidden bg-gradient-to-b from-[#133126] via-[#1c2420] to-[#0a0c0a] border border-[#2de2c4]/25 text-white rounded-[28px] p-5 sm:p-6 space-y-5 shadow-lg shadow-black/30">
-            <div
-              className="pointer-events-none absolute -top-20 left-1/2 -translate-x-1/2 w-72 h-44 rounded-full bg-[#2de2c4]/20 blur-3xl"
-              aria-hidden="true"
-            />
-            {/* Top row: live scope + ring */}
-            <div className="relative flex items-start justify-between gap-4">
-              <div className="min-w-0">
-                <div className="text-xs font-medium text-slate-300 flex items-center gap-2">
-                  <span className="text-[#c8ff4d] font-semibold">Live</span>
-                  <span aria-hidden="true">·</span>
-                  <span className="text-[#2de2c4]">{scopeLabel}</span>
-                </div>
-                <div className="mt-1.5 text-3xl sm:text-4xl font-bold font-num tracking-tight text-white">
-                  {fmt(activeTotalUnits)}
-                </div>
-                <div className="mt-0.5 text-xs text-slate-400">
-                  closing units across {totalProductsCount} items
-                </div>
-              </div>
-
-              {/* Circular Health Progress Ring */}
-              <div className="relative w-16 h-16 shrink-0 flex items-center justify-center">
-                <svg viewBox="0 0 60 60" className="w-16 h-16 -rotate-90" aria-hidden="true">
-                  <defs>
-                    <linearGradient id="day-ring-grad" x1="0" y1="0" x2="60" y2="60" gradientUnits="userSpaceOnUse">
-                      <stop offset="0%" stopColor="#c8ff4d" />
-                      <stop offset="100%" stopColor="#2de2c4" />
-                    </linearGradient>
-                  </defs>
-                  <circle
-                    cx="30"
-                    cy="30"
-                    r={ringRadius}
-                    fill="none"
-                    stroke="rgba(255,255,255,0.12)"
-                    strokeWidth="5"
-                  />
-                  <circle
-                    cx="30"
-                    cy="30"
-                    r={ringRadius}
-                    fill="none"
-                    stroke="url(#day-ring-grad)"
-                    strokeWidth="5"
-                    strokeLinecap="round"
-                    strokeDasharray={ringCircumference}
-                    strokeDashoffset={ringOffset}
-                    className="transition-all duration-300"
-                  />
-                </svg>
-                <span className="absolute text-xs font-num font-bold text-white">
-                  {healthyPct}%
-                </span>
-              </div>
+      {/* 3. THIRD — Stock Locations, Sales by Rep & Stock Movement Chart */}
+      <section className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+        <div className="lg:col-span-6 space-y-5">
+          {/* Stock Locations — Uniform rows */}
+          <div className="space-y-3">
+            <div className="flex items-end justify-between gap-3 px-0.5">
+              <h2 className="text-base font-bold tracking-tight text-[#141A17] dark:text-white">
+                {isRestrictedStaff ? 'Your Stock Sheet' : 'Stock Locations'}
+              </h2>
             </div>
-
-            {/* Segmented Scope Bar (matching Load · Arrive · Setup · Event...) */}
-            {!isRestrictedStaff ? (
-              <div className="grid grid-cols-3 gap-2 pt-0.5" role="tablist" aria-label="Sheet view">
-                {(
-                  [
-                    { id: 'combined', label: t('total') },
-                    { id: 'warehouse', label: t('warehouse') },
-                    { id: 'shop', label: t('shop') },
-                  ] as const
-                ).map((item) => {
-                  const active = scope === item.id;
-                  return (
-                    <button
-                      key={item.id}
-                      type="button"
-                      role="tab"
-                      aria-selected={active}
-                      onClick={() => {
-                        setRepFilter('');
-                        onScopeChange(item.id);
-                      }}
-                      className="text-left group space-y-1.5"
-                    >
-                      <div
-                        className={`h-1.5 rounded-full transition-colors ${
-                          active ? 'bg-[#c8ff4d]' : 'bg-white/15 group-hover:bg-white/30'
-                        }`}
-                      />
-                      <span
-                        className={`block text-xs font-semibold transition-colors ${
-                          active ? 'text-white' : 'text-slate-400 group-hover:text-slate-200'
-                        }`}
-                      >
-                        {item.label}
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
-            ) : (
-              <div className="space-y-1.5">
-                <div className="h-1.5 rounded-full bg-[#c8ff4d]" />
-                <span className="block text-xs font-semibold text-white">
-                  {isShopOnly ? 'Shop Counter Only' : 'Warehouse Only'}
-                </span>
-              </div>
-            )}
-
-            {/* Inner dark action module (matching Phase 2/6 + green Scan button) */}
-            <div className="bg-[#222c27] rounded-2xl p-4 flex items-center justify-between gap-3">
-              <div className="min-w-0">
-                <div className="text-[11px] font-medium text-slate-400">
-                  {date === today ? 'Today' : badgeDay + ' ' + badgeMonth} · {daySales.length}{' '}
-                  {daySales.length === 1 ? 'invoice' : 'invoices'}
-                </div>
-                <div className="mt-0.5 text-base font-bold font-num text-white truncate">
-                  Sold {fmt(totalSoldQty)} · In {fmt(dayInQty)}
-                </div>
-                <div className="text-[11px] text-slate-400 font-num">
-                  {uniqueClients} active {uniqueClients === 1 ? 'client' : 'clients'}
-                </div>
-              </div>
-
-              <button
-                type="button"
-                onClick={() => onAddNew(targetSheetForAdd)}
-                className="min-h-[46px] px-4 py-2.5 rounded-xl bg-[#c8ff4d] hover:bg-[#b6f035] active:scale-[0.98] text-[#0a0c0a] text-sm font-bold flex items-center gap-1.5 transition-all whitespace-nowrap shrink-0"
-              >
-                <Plus className="w-4 h-4 stroke-[2.5]" />
-                <span>Add Entry</span>
-              </button>
-            </div>
-
-            {/* Footer line inside hero card (Low stock quick toggle) */}
-            <button
-              type="button"
-              onClick={() => setShowLowStock((v) => !v)}
-              className="w-full pt-1 flex items-center justify-between gap-2 text-xs text-slate-300 hover:text-white transition-colors"
-            >
-              <span className="flex items-center gap-2 min-w-0 truncate">
-                <AlertTriangle
-                  className={`w-3.5 h-3.5 shrink-0 ${
-                    lowStockItems.length > 0 ? 'text-amber-400' : 'text-[#c8ff4d]'
-                  }`}
-                />
-                <span className="truncate">
-                  {lowStockItems.length > 0
-                    ? `${lowStockItems.length} low-stock items (≤ 20 units)`
-                    : 'All items stocked above threshold'}
-                </span>
-              </span>
-              {lowStockItems.length > 0 &&
-                (showLowStock ? (
-                  <ChevronUp className="w-4 h-4 text-slate-400 shrink-0" />
-                ) : (
-                  <ChevronDown className="w-4 h-4 text-slate-400 shrink-0" />
-                ))}
-            </button>
-          </section>
-
-          {/* Expandable Low Stock Panel */}
-          {showLowStock && lowStockItems.length > 0 && (
-            <section className="bg-white dark:bg-[#141A17] border border-[#cfddd6] dark:border-[#26322c] rounded-[22px] p-4 space-y-2">
-              <div className="flex items-center justify-between gap-2 pb-1 border-b border-[#e2ece7] dark:border-[#26322c]">
-                <span className="text-xs font-bold uppercase tracking-wider text-amber-700 dark:text-amber-400">
-                  Restock Alert ({lowStockItems.length})
-                </span>
-                <button
-                  type="button"
-                  onClick={() => {
-                    const lines = [
-                      `Dorar Low Stock Alert — ${scopeLabel} (${date})`,
-                      '---',
-                      ...lowStockItems.map(
-                        (item) =>
-                          `${item.closing < 0 ? 'SHORT' : 'LOW'} · ${item.name}: ${fmt(item.closing)} left`
-                      ),
-                    ];
-                    void shareTextSummary('Low Stock Alert', lines.join('\n'), onToast);
-                  }}
-                  aria-label="Share alert"
-                  title="Share alert"
-                  className="min-h-[32px] min-w-[32px] rounded-lg bg-[#e6fbf5] dark:bg-[#162c22] border border-[#8be8d5] dark:border-[#1e5846] text-[#0e7562] dark:text-[#2de2c4] inline-flex items-center justify-center hover:bg-[#d2f5eb] dark:hover:bg-[#1d3a2c] transition-colors"
-                >
-                  <Share2 className="w-3.5 h-3.5" />
-                </button>
-              </div>
-              <div className="divide-y divide-[#e2ece7] dark:divide-[#26322c]">
-                {lowStockItems.map((item) => (
-                  <div key={item.idx} className="py-2 flex items-center justify-between text-sm">
-                    <span className="font-medium text-[#141A17] dark:text-white">{item.name}</span>
-                    <span
-                      className={`font-num font-bold text-xs ${
-                        item.closing < 0
-                          ? 'text-rose-600 dark:text-rose-400'
-                          : 'text-amber-700 dark:text-amber-400'
-                      }`}
-                    >
-                      {item.closing < 0 ? `Short ${fmt(item.closing)}` : `Left ${fmt(item.closing)}`}
-                    </span>
-                  </div>
-                ))}
-              </div>
-            </section>
-          )}
-
-          {/* Also Live Stock Switchers (matching Kru "Also live" rows) */}
-          <div className="space-y-2">
-            <div className="px-1 text-xs font-semibold text-slate-500 dark:text-slate-400">
-              {isRestrictedStaff ? 'Your Stock Sheet' : 'Stock Locations'}
-            </div>
-            <div className="space-y-2">
+            <div className="space-y-2.5">
               {!isShopOnly && (
                 <button
                   type="button"
                   onClick={() => onGoStockScope('warehouse')}
-                  className="w-full min-h-[64px] px-4 py-3 rounded-[20px] bg-white dark:bg-[#141A17] border border-[#cfddd6] dark:border-[#26322c] hover:border-[#141A17]/25 dark:hover:border-[#c8ff4d]/40 flex items-center justify-between gap-3 text-left transition-colors"
+                  className="group w-full min-h-[68px] px-4 py-3 rounded-2xl bg-white dark:bg-[#141A17] border border-[#dce6e0] dark:border-[#24302a] hover:border-[#0e7562]/40 dark:hover:border-[#c8ff4d]/40 flex items-center justify-between gap-3 text-left transition-colors"
                 >
                   <div className="flex items-center gap-3 min-w-0">
-                    <div className="w-10 h-10 rounded-full bg-[#eef4f1] dark:bg-[#1c2420] text-[#141A17] dark:text-[#c8ff4d] flex items-center justify-center shrink-0">
-                      <Warehouse className="w-4 h-4" />
+                    <div className="w-10 h-10 rounded-xl bg-[#eef4f1] dark:bg-[#1c2420] text-[#141A17] dark:text-[#c8ff4d] flex items-center justify-center shrink-0">
+                      <Warehouse className="w-[18px] h-[18px]" />
                     </div>
                     <div className="min-w-0">
-                      <div className="text-sm font-bold text-[#141A17] dark:text-white">
+                      <div className="text-sm font-semibold text-[#141A17] dark:text-white leading-snug">
                         Warehouse
                       </div>
-                      <div className="text-xs text-slate-500 dark:text-slate-400 font-num">
+                      <div className="text-[11px] text-slate-500 dark:text-slate-400 font-num mt-0.5">
                         {state.E.length} entries recorded
                       </div>
                     </div>
@@ -1033,7 +1263,7 @@ export const DayView: React.FC<DayViewProps> = ({
                     <span className="text-sm font-bold font-num text-[#141A17] dark:text-white">
                       {fmt(whTotalUnits)}
                     </span>
-                    <ChevronRight className="w-4 h-4 text-slate-400" />
+                    <ChevronRight className="w-4 h-4 text-slate-300 dark:text-slate-600 group-hover:text-[#0e7562] dark:group-hover:text-[#c8ff4d] group-hover:translate-x-0.5 transition-all rtl:rotate-180" />
                   </div>
                 </button>
               )}
@@ -1042,15 +1272,17 @@ export const DayView: React.FC<DayViewProps> = ({
                 <button
                   type="button"
                   onClick={() => onGoStockScope('shop')}
-                  className="w-full min-h-[64px] px-4 py-3 rounded-[20px] bg-white dark:bg-[#141A17] border border-[#cfddd6] dark:border-[#26322c] hover:border-[#141A17]/25 dark:hover:border-[#c8ff4d]/40 flex items-center justify-between gap-3 text-left transition-colors"
+                  className="group w-full min-h-[68px] px-4 py-3 rounded-2xl bg-white dark:bg-[#141A17] border border-[#dce6e0] dark:border-[#24302a] hover:border-[#0e7562]/40 dark:hover:border-[#c8ff4d]/40 flex items-center justify-between gap-3 text-left transition-colors"
                 >
                   <div className="flex items-center gap-3 min-w-0">
-                    <div className="w-10 h-10 rounded-full bg-[#e6fbf5] dark:bg-[#162c22] text-[#0e7562] dark:text-[#c8ff4d] flex items-center justify-center shrink-0">
-                      <Store className="w-4 h-4" />
+                    <div className="w-10 h-10 rounded-xl bg-[#eef4f1] dark:bg-[#1c2420] text-[#0e7562] dark:text-[#2de2c4] flex items-center justify-center shrink-0">
+                      <Store className="w-[18px] h-[18px]" />
                     </div>
                     <div className="min-w-0">
-                      <div className="text-sm font-bold text-[#141A17] dark:text-white">Shop</div>
-                      <div className="text-xs text-slate-500 dark:text-slate-400 font-num">
+                      <div className="text-sm font-semibold text-[#141A17] dark:text-white leading-snug">
+                        Shop
+                      </div>
+                      <div className="text-[11px] text-slate-500 dark:text-slate-400 font-num mt-0.5">
                         {state.shop.E.length} entries recorded
                       </div>
                     </div>
@@ -1059,7 +1291,7 @@ export const DayView: React.FC<DayViewProps> = ({
                     <span className="text-sm font-bold font-num text-[#141A17] dark:text-white">
                       {fmt(shopTotalUnits)}
                     </span>
-                    <ChevronRight className="w-4 h-4 text-slate-400" />
+                    <ChevronRight className="w-4 h-4 text-slate-300 dark:text-slate-600 group-hover:text-[#0e7562] dark:group-hover:text-[#c8ff4d] group-hover:translate-x-0.5 transition-all rtl:rotate-180" />
                   </div>
                 </button>
               )}
@@ -1068,17 +1300,17 @@ export const DayView: React.FC<DayViewProps> = ({
                 <button
                   type="button"
                   onClick={() => onGoStockScope('combined')}
-                  className="w-full min-h-[64px] px-4 py-3 rounded-[20px] bg-white dark:bg-[#141A17] border border-[#cfddd6] dark:border-[#26322c] hover:border-[#141A17]/25 dark:hover:border-[#c8ff4d]/40 flex items-center justify-between gap-3 text-left transition-colors"
+                  className="group w-full min-h-[68px] px-4 py-3 rounded-2xl bg-white dark:bg-[#141A17] border border-[#dce6e0] dark:border-[#24302a] hover:border-[#0e7562]/40 dark:hover:border-[#c8ff4d]/40 flex items-center justify-between gap-3 text-left transition-colors"
                 >
                   <div className="flex items-center gap-3 min-w-0">
-                    <div className="w-10 h-10 rounded-full bg-[#c8ff4d] text-[#0a0c0a] flex items-center justify-center shrink-0">
-                      <Layers className="w-4 h-4" />
+                    <div className="w-10 h-10 rounded-xl bg-[#e6fbf5] dark:bg-[#162c22] text-[#0e7562] dark:text-[#c8ff4d] flex items-center justify-center shrink-0">
+                      <Layers className="w-[18px] h-[18px]" />
                     </div>
                     <div className="min-w-0">
-                      <div className="text-sm font-bold text-[#141A17] dark:text-white">
+                      <div className="text-sm font-semibold text-[#141A17] dark:text-white leading-snug">
                         Total Inventory
                       </div>
-                      <div className="text-xs text-slate-500 dark:text-slate-400">
+                      <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
                         Combined Warehouse + Shop
                       </div>
                     </div>
@@ -1087,13 +1319,70 @@ export const DayView: React.FC<DayViewProps> = ({
                     <span className="text-sm font-bold font-num text-[#0e7562] dark:text-[#c8ff4d]">
                       {fmt(combinedTotalUnits)}
                     </span>
-                    <ChevronRight className="w-4 h-4 text-slate-400" />
+                    <ChevronRight className="w-4 h-4 text-slate-300 dark:text-slate-600 group-hover:text-[#0e7562] dark:group-hover:text-[#c8ff4d] group-hover:translate-x-0.5 transition-all rtl:rotate-180" />
                   </div>
                 </button>
               )}
             </div>
           </div>
 
+          {repBreakdown.length > 0 && (
+            <section className="bg-white dark:bg-[#141A17] border border-[#dce6e0] dark:border-[#24302a] rounded-2xl p-4 sm:p-5">
+              <div className="flex items-center justify-between gap-2 mb-3">
+                <h3 className="text-base font-bold tracking-tight text-[#141A17] dark:text-white">
+                  Sales by Rep
+                </h3>
+                {repFilter && (
+                  <button
+                    type="button"
+                    onClick={() => setRepFilter('')}
+                    className="text-xs font-semibold text-[#0e7562] dark:text-[#c8ff4d] hover:underline"
+                  >
+                    Clear filter
+                  </button>
+                )}
+              </div>
+              <div className="space-y-1.5">
+                {repBreakdown.map(([rep, info]) => {
+                  const pct = Math.max(6, Math.round((info.qty / maxRepQty) * 100));
+                  const isFiltered = repFilter === rep;
+                  return (
+                    <button
+                      key={rep}
+                      type="button"
+                      onClick={() => setRepFilter(isFiltered ? '' : rep)}
+                      className={`w-full text-left p-2.5 rounded-xl transition-colors ${
+                        isFiltered
+                          ? 'bg-[#e6fbf5] dark:bg-[#162c22]'
+                          : 'hover:bg-[#eef4f1] dark:hover:bg-[#1c2420]'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between text-sm">
+                        <span className="font-semibold text-[#141A17] dark:text-white truncate">
+                          {rep}
+                        </span>
+                        <span className="text-xs text-slate-500 dark:text-slate-400 font-num ml-2 shrink-0">
+                          {info.count} {info.count === 1 ? 'sale' : 'sales'} ·{' '}
+                          <strong className="text-[#141A17] dark:text-white font-bold">
+                            {fmt(info.qty)}
+                          </strong>
+                        </span>
+                      </div>
+                      <div className="mt-1.5 h-1.5 w-full bg-[#cfddd6] dark:bg-[#26322c] rounded-full overflow-hidden">
+                        <div
+                          className="h-full bg-[#c8ff4d] rounded-full transition-all"
+                          style={{ width: `${pct}%` }}
+                        />
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            </section>
+          )}
+        </div>
+
+        <div className="lg:col-span-6">
           <StockMovementChart
             state={state}
             scope={scope}
@@ -1101,65 +1390,71 @@ export const DayView: React.FC<DayViewProps> = ({
             onSelectDate={onDateChange}
           />
         </div>
+      </section>
 
-        {/* Right Column: Schedule / Entries Feed + Rep Breakdown */}
-        <div className="lg:col-span-6 space-y-4">
-          {/* Entries Header matching Kru "Schedule" + dark segmented pill */}
-          <div id="entries-section" className="scroll-mt-4 flex items-center justify-between gap-3 flex-wrap">
-            <h2 className="text-xl font-bold tracking-tight text-[#141A17] dark:text-white">
-              Entries
-            </h2>
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={copySummary}
-                className="min-h-[36px] px-3 py-1 rounded-xl bg-white dark:bg-[#141A17] border border-[#cfddd6] dark:border-[#26322c] text-xs font-semibold text-slate-700 dark:text-slate-200 inline-flex items-center gap-1.5 hover:bg-[#eef4f1] dark:hover:bg-[#1c2420]"
-              >
-                <Copy className="w-3.5 h-3.5" />
-                <span>Copy</span>
-              </button>
-              <span className="text-xs font-num text-slate-500 dark:text-slate-400">
-                {dayEntries.length} total
-              </span>
+      {/* 4. FOURTH — Full Activity Log (Entries Feed) */}
+      <section className="space-y-4">
+          {/* Uniform Section Header */}
+          <div id="entries-section" className="scroll-mt-4 flex items-end justify-between gap-3 px-0.5">
+            <div className="min-w-0">
+              <div className="flex items-baseline gap-2">
+                <h2 className="text-base font-bold tracking-tight text-[#141A17] dark:text-white">
+                  Entries
+                </h2>
+                <span className="text-xs font-num font-semibold text-slate-500 dark:text-slate-400">
+                  {dayEntries.length}
+                </span>
+              </div>
+              <p className="text-xs font-medium text-slate-500 dark:text-slate-400 mt-0.5">
+                {badgeDay} {badgeMonth} activity log
+              </p>
             </div>
+            <button
+              type="button"
+              onClick={copySummary}
+              className="min-h-[34px] px-3 py-1 rounded-xl bg-white dark:bg-[#141A17] border border-[#dce6e0] dark:border-[#24302a] text-xs font-semibold text-slate-700 dark:text-slate-200 inline-flex items-center gap-1.5 hover:bg-[#eef4f1] dark:hover:bg-[#1c2420] whitespace-nowrap shrink-0 transition-colors"
+            >
+              <Copy className="w-3.5 h-3.5" />
+              <span>Copy</span>
+            </button>
           </div>
 
-          {/* Daily Payment & Cash Received Summary (Amounts Admin-only; counts for counter staff) */}
+          {/* Uniform 4-column Daily Payment Summary */}
           {daySales.length > 0 && (
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-              <div className="rounded-2xl bg-white dark:bg-[#141A17] border border-[#cfddd6] dark:border-[#26322c] p-3">
-                <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+              <div className="rounded-2xl bg-white dark:bg-[#141A17] border border-[#dce6e0] dark:border-[#24302a] p-3.5 flex flex-col justify-between min-h-[72px]">
+                <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400 truncate">
                   {isRestrictedStaff ? 'Sales Bills' : 'Sales Total'}
                 </div>
-                <div className="mt-0.5 text-sm sm:text-base font-bold font-num text-[#141A17] dark:text-white">
+                <div className="mt-1 text-sm sm:text-base font-bold font-num text-[#141A17] dark:text-white truncate">
                   {isRestrictedStaff ? `${daySales.length}` : fmtSAR(paymentSummary.salesAmt)}
                 </div>
               </div>
-              <div className="rounded-2xl bg-gradient-to-br from-[#133126] to-[#141A17] border border-[#1e5846] p-3">
-                <div className="text-[10px] font-semibold uppercase tracking-wider text-[#c8ff4d]">
+              <div className="rounded-2xl bg-white dark:bg-[#141A17] border border-[#dce6e0] dark:border-[#24302a] p-3.5 flex flex-col justify-between min-h-[72px]">
+                <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400 truncate">
                   {isRestrictedStaff ? 'Cash Paid' : 'Cash Received'}
                 </div>
-                <div className="mt-0.5 text-sm sm:text-base font-bold font-num text-white">
+                <div className="mt-1 text-sm sm:text-base font-bold font-num text-[#0e7562] dark:text-[#c8ff4d] truncate">
                   {isRestrictedStaff
                     ? `${paymentSummary.cashCount}`
                     : fmtSAR(paymentSummary.cashReceived)}
                 </div>
               </div>
-              <div className="rounded-2xl bg-white dark:bg-[#141A17] border border-[#cfddd6] dark:border-[#26322c] p-3">
-                <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+              <div className="rounded-2xl bg-white dark:bg-[#141A17] border border-[#dce6e0] dark:border-[#24302a] p-3.5 flex flex-col justify-between min-h-[72px]">
+                <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400 truncate">
                   Transfer
                 </div>
-                <div className="mt-0.5 text-sm sm:text-base font-bold font-num text-[#0e7562] dark:text-[#c8ff4d]">
+                <div className="mt-1 text-sm sm:text-base font-bold font-num text-sky-700 dark:text-sky-300 truncate">
                   {isRestrictedStaff
                     ? `${paymentSummary.transferCount}`
                     : fmtSAR(paymentSummary.transferReceived)}
                 </div>
               </div>
-              <div className="rounded-2xl bg-white dark:bg-[#141A17] border border-[#cfddd6] dark:border-[#26322c] p-3">
-                <div className="text-[10px] font-semibold uppercase tracking-wider text-amber-700 dark:text-amber-400">
+              <div className="rounded-2xl bg-white dark:bg-[#141A17] border border-[#dce6e0] dark:border-[#24302a] p-3.5 flex flex-col justify-between min-h-[72px]">
+                <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400 truncate">
                   {isRestrictedStaff ? 'Pending' : `Pending (${paymentSummary.pendingCount})`}
                 </div>
-                <div className="mt-0.5 text-sm sm:text-base font-bold font-num text-amber-700 dark:text-amber-400">
+                <div className="mt-1 text-sm sm:text-base font-bold font-num text-amber-700 dark:text-amber-400 truncate">
                   {isRestrictedStaff
                     ? `${paymentSummary.pendingCount}`
                     : fmtSAR(paymentSummary.pendingAmt)}
@@ -1168,8 +1463,8 @@ export const DayView: React.FC<DayViewProps> = ({
             </div>
           )}
 
-          {/* Search + Kru Dark Segmented Filter Strip */}
-          <div className="bg-white dark:bg-[#141A17] border border-[#cfddd6] dark:border-[#26322c] rounded-[22px] p-3 space-y-2.5">
+          {/* Uniform Search + Filter Strip */}
+          <div className="bg-white dark:bg-[#141A17] border border-[#dce6e0] dark:border-[#24302a] rounded-2xl p-3 space-y-2.5">
             <div className="relative">
               <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
@@ -1202,7 +1497,7 @@ export const DayView: React.FC<DayViewProps> = ({
                       setTypeFilter(t);
                       setPayFilter('all');
                     }}
-                    className={`min-h-[34px] px-3.5 py-1 rounded-full text-xs font-semibold whitespace-nowrap shrink-0 transition-colors ${
+                    className={`min-h-[34px] px-3 py-1 rounded-xl text-xs font-semibold whitespace-nowrap shrink-0 transition-colors ${
                       active
                         ? 'bg-[#c8ff4d] text-[#0a0c0a]'
                         : 'bg-[#eef4f1] dark:bg-[#1c2420] text-slate-600 dark:text-slate-300 hover:text-[#141A17] dark:hover:text-white'
@@ -1218,11 +1513,11 @@ export const DayView: React.FC<DayViewProps> = ({
                   setTypeFilter('sale');
                   setPayFilter('cash_pending');
                 }}
-                className={`min-h-[34px] px-3.5 py-1 rounded-full text-xs font-bold whitespace-nowrap shrink-0 transition-colors border ${
+                className={`min-h-[34px] px-3 py-1 rounded-xl text-xs font-semibold whitespace-nowrap shrink-0 transition-colors border ${
                   payFilter === 'cash_pending'
                     ? 'bg-rose-600 text-white border-transparent'
                     : salePayCounts.cashPending > 0
-                    ? 'bg-rose-50 dark:bg-rose-950/35 text-rose-700 dark:text-rose-300 border-rose-300 dark:border-rose-800'
+                    ? 'bg-rose-50 dark:bg-rose-950/35 text-rose-700 dark:text-rose-300 border-rose-200 dark:border-rose-800/70'
                     : 'bg-[#eef4f1] dark:bg-[#1c2420] text-slate-600 dark:text-slate-300 border-transparent'
                 }`}
               >
@@ -1234,7 +1529,7 @@ export const DayView: React.FC<DayViewProps> = ({
                   setTypeFilter('sale');
                   setPayFilter('paid');
                 }}
-                className={`min-h-[34px] px-3.5 py-1 rounded-full text-xs font-bold whitespace-nowrap shrink-0 transition-colors border ${
+                className={`min-h-[34px] px-3 py-1 rounded-xl text-xs font-semibold whitespace-nowrap shrink-0 transition-colors border ${
                   payFilter === 'paid'
                     ? 'bg-emerald-600 text-white border-transparent'
                     : 'bg-[#eef4f1] dark:bg-[#1c2420] text-slate-600 dark:text-slate-300 border-transparent hover:text-[#141A17] dark:hover:text-white'
@@ -1245,9 +1540,9 @@ export const DayView: React.FC<DayViewProps> = ({
             </div>
           </div>
 
-          {/* Entry Rows with Kru Square Date/Type Badge Tiles */}
+          {/* Entry Rows — Uniform cards & type-consistent icon tiles */}
           {filteredEntries.length === 0 ? (
-            <div className="bg-white dark:bg-[#141A17] border border-[#cfddd6] dark:border-[#26322c] rounded-[24px] p-8 text-center space-y-3">
+            <div className="bg-white dark:bg-[#141A17] border border-[#dce6e0] dark:border-[#24302a] rounded-2xl p-8 text-center space-y-3">
               <p className="text-sm font-semibold text-[#141A17] dark:text-white">
                 No entries logged for {badgeDay} {badgeMonth}.
               </p>
@@ -1262,7 +1557,7 @@ export const DayView: React.FC<DayViewProps> = ({
             </div>
           ) : (
             <div className="space-y-2.5">
-              {filteredEntries.map(({ sheet, index, entry }, listIdx) => {
+              {filteredEntries.map(({ sheet, index, entry }) => {
                 const total = sumQty(entry.q);
                 const sheetProducts = getSheet(state, sheet).P;
                 const itemLines = Object.entries(entry.q).map(
@@ -1270,7 +1565,6 @@ export const DayView: React.FC<DayViewProps> = ({
                 );
                 const isInbound = entry.t === 'in' || entry.t === 'ret';
                 const isLoss = entry.t === 'loose' || entry.t === 'broken' || entry.t === 'xfer';
-                const useDarkTile = listIdx % 2 === 0 && entry.t === 'sale';
                 const entryAmt =
                   entry.t === 'sale'
                     ? Number(entry.amt) > 0
@@ -1291,41 +1585,41 @@ export const DayView: React.FC<DayViewProps> = ({
                 return (
                   <div
                     key={`${sheet}-${index}`}
-                    className="bg-white dark:bg-[#141A17] border border-[#cfddd6] dark:border-[#26322c] rounded-[22px] p-3.5 sm:p-4 flex items-start gap-3.5"
+                    className="bg-white dark:bg-[#141A17] border border-[#dce6e0] dark:border-[#24302a] rounded-2xl p-4 flex items-start gap-3"
                   >
-                    {/* Kru Square Badge Tile */}
+                    {/* Uniform Type Badge Tile */}
                     <div
-                      className={`w-12 h-12 rounded-2xl flex flex-col items-center justify-center shrink-0 font-num ${
-                        useDarkTile
-                          ? 'bg-[#c8ff4d] text-[#0a0c0a]'
-                          : isInbound
+                      className={`w-10 h-10 rounded-xl flex flex-col items-center justify-center shrink-0 font-num ${
+                        isInbound
                           ? 'bg-[#e6fbf5] dark:bg-[#162c22] text-[#0e7562] dark:text-[#c8ff4d]'
                           : isLoss
-                          ? 'bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300'
-                          : 'bg-[#eef4f1] dark:bg-[#1c2420] text-[#141A17] dark:text-white border border-[#cfddd6] dark:border-[#314139]'
+                          ? 'bg-rose-50 dark:bg-rose-950/45 text-rose-700 dark:text-rose-300'
+                          : payStatus === 'pending'
+                          ? 'bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300'
+                          : 'bg-[#eef4f1] dark:bg-[#1c2420] text-[#141A17] dark:text-slate-100'
                       }`}
                     >
-                      <span className="text-[9px] font-bold uppercase tracking-wider leading-none opacity-75">
+                      <span className="text-[8px] font-bold uppercase tracking-wider leading-none opacity-70">
                         {badgeMonth}
                       </span>
-                      <span className="text-sm font-bold leading-tight mt-0.5">
+                      <span className="text-[11px] font-bold leading-tight mt-0.5">
                         {SHORT_TYPE[entry.t]}
                       </span>
                     </div>
 
                     <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-2 flex-wrap">
-                        <span className="text-sm sm:text-base font-bold text-[#141A17] dark:text-white truncate">
+                      <div className="flex items-baseline gap-2 flex-wrap">
+                        <span className="text-sm font-semibold text-[#141A17] dark:text-white truncate leading-snug">
                           {entry.cl || (entry.rep ? `${entry.rep} entry` : ENTRY_LABEL[entry.t])}
                         </span>
                         {entry.t === 'sale' && (
                           <span
-                            className={`text-[10px] font-bold px-2 py-0.5 rounded-full whitespace-nowrap ${
+                            className={`text-[11px] font-semibold whitespace-nowrap ${
                               payStatus === 'cash'
-                                ? 'bg-[#c8ff4d] text-[#0a0c0a]'
+                                ? 'text-[#0e7562] dark:text-[#c8ff4d]'
                                 : payStatus === 'transfer'
-                                ? 'bg-[#e6fbf5] dark:bg-[#162c22] text-[#175c4a] dark:text-[#c8ff4d] border border-[#8be8d5] dark:border-[#1e5846]'
-                                : 'bg-amber-50 dark:bg-amber-950/50 text-amber-800 dark:text-amber-300'
+                                ? 'text-sky-700 dark:text-sky-300'
+                                : 'text-amber-700 dark:text-amber-400'
                             }`}
                           >
                             {payStatus === 'cash'
@@ -1337,7 +1631,12 @@ export const DayView: React.FC<DayViewProps> = ({
                         )}
                       </div>
                       <div className="mt-0.5 flex items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400 flex-wrap">
-                        <span>{ENTRY_LABEL[entry.t]}</span>
+                        <span>
+                          {ENTRY_LABEL[entry.t]}
+                          {(entry.t === 'ret' || entry.t === 'loose') && entry.retUnit
+                            ? ` · ${entry.retUnit === 'tray' ? 'Tray' : 'Carton'}`
+                            : ''}
+                        </span>
                         {scope === 'combined' && (
                           <>
                             <span aria-hidden="true">·</span>
@@ -1434,6 +1733,11 @@ export const DayView: React.FC<DayViewProps> = ({
                         }`}
                       >
                         {isInbound ? `+${fmt(total)}` : fmt(total)}
+                        {(entry.t === 'ret' || entry.t === 'loose') && entry.retUnit ? (
+                          <span className="ml-1 text-[10px] font-semibold uppercase tracking-wide opacity-80">
+                            {entry.retUnit === 'tray' ? 'Tray' : 'Ctn'}
+                          </span>
+                        ) : null}
                       </div>
                       {entry.t === 'sale' && entryAmt > 0 && (
                         <div className="text-xs font-bold font-num text-[#0e7562] dark:text-[#c8ff4d]">
@@ -1522,61 +1826,7 @@ export const DayView: React.FC<DayViewProps> = ({
             </div>
           )}
 
-          {/* Sales by Rep Card */}
-          {repBreakdown.length > 0 && (
-            <section className="bg-white dark:bg-[#141A17] border border-[#cfddd6] dark:border-[#26322c] rounded-[22px] p-4">
-              <div className="flex items-center justify-between gap-2 mb-3">
-                <h3 className="text-sm font-bold text-[#141A17] dark:text-white">Sales by Rep</h3>
-                {repFilter && (
-                  <button
-                    type="button"
-                    onClick={() => setRepFilter('')}
-                    className="text-xs font-semibold text-[#0e7562] dark:text-[#c8ff4d] hover:underline"
-                  >
-                    Clear filter
-                  </button>
-                )}
-              </div>
-              <div className="space-y-1.5">
-                {repBreakdown.map(([rep, info]) => {
-                  const pct = Math.max(6, Math.round((info.qty / maxRepQty) * 100));
-                  const isFiltered = repFilter === rep;
-                  return (
-                    <button
-                      key={rep}
-                      type="button"
-                      onClick={() => setRepFilter(isFiltered ? '' : rep)}
-                      className={`w-full text-left p-2.5 rounded-xl transition-colors ${
-                        isFiltered
-                          ? 'bg-[#e6fbf5] dark:bg-[#162c22]'
-                          : 'hover:bg-[#eef4f1] dark:hover:bg-[#1c2420]'
-                      }`}
-                    >
-                      <div className="flex items-center justify-between text-sm">
-                        <span className="font-semibold text-[#141A17] dark:text-white truncate">
-                          {rep}
-                        </span>
-                        <span className="text-xs text-slate-500 dark:text-slate-400 font-num ml-2 shrink-0">
-                          {info.count} {info.count === 1 ? 'sale' : 'sales'} ·{' '}
-                          <strong className="text-[#141A17] dark:text-white font-bold">
-                            {fmt(info.qty)}
-                          </strong>
-                        </span>
-                      </div>
-                      <div className="mt-1.5 h-1.5 w-full bg-[#cfddd6] dark:bg-[#26322c] rounded-full overflow-hidden">
-                        <div
-                          className="h-full bg-[#c8ff4d] rounded-full transition-all"
-                          style={{ width: `${pct}%` }}
-                        />
-                      </div>
-                    </button>
-                  );
-                })}
-              </div>
-            </section>
-          )}
-        </div>
-      </div>
+      </section>
 
       {/* Modern Sale Quick-Action Bottom Sheet */}
       {activeSaleSheet && (

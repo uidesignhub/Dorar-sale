@@ -83,25 +83,25 @@ export const StockMovementChart: React.FC<StockMovementChartProps> = ({
   const tickMid = Math.round(tickTop / 2);
 
   return (
-    <section className="bg-white dark:bg-[#141A17] border border-[#cfddd6] dark:border-[#26322c] rounded-[24px] p-4 sm:p-5">
+    <section className="bg-white dark:bg-[#141A17] border border-[#dce6e0] dark:border-[#24302a] rounded-2xl p-4 sm:p-5">
       {/* Header row */}
       <div className="flex items-center justify-between gap-2">
-        <h2 className="text-sm font-bold text-[#141A17] dark:text-white">
+        <h2 className="text-base font-bold tracking-tight text-[#141A17] dark:text-white">
           Stock Movement
         </h2>
-        <div className="flex items-center gap-1">
+        <div className="flex items-center gap-1.5">
           <button
             type="button"
             onClick={() => onSelectDate(shiftDateISO(selectedDate, -1))}
             aria-label="Previous day"
-            className="min-h-[34px] min-w-[34px] flex items-center justify-center rounded-lg border border-[#cfddd6] dark:border-[#314139] text-slate-600 dark:text-slate-300 hover:bg-[#eef4f1] dark:hover:bg-[#222c27]"
+            className="min-h-[34px] min-w-[34px] flex items-center justify-center rounded-xl border border-[#dce6e0] dark:border-[#24302a] text-slate-600 dark:text-slate-300 hover:bg-[#eef4f1] dark:hover:bg-[#222c27] transition-colors"
           >
             <ChevronLeft className="w-4 h-4" />
           </button>
           <button
             type="button"
             onClick={() => setWindowDays((w) => (w === 7 ? 10 : 7))}
-            className="min-h-[34px] px-2.5 py-1 rounded-lg border border-[#cfddd6] dark:border-[#314139] bg-[#eef4f1] dark:bg-[#1c2420] text-xs font-medium text-slate-700 dark:text-slate-200 inline-flex items-center gap-1 whitespace-nowrap"
+            className="min-h-[34px] px-2.5 py-1 rounded-xl border border-[#dce6e0] dark:border-[#24302a] bg-[#eef4f1] dark:bg-[#1c2420] text-xs font-medium text-slate-700 dark:text-slate-200 inline-flex items-center gap-1 whitespace-nowrap transition-colors"
           >
             <span>Last {windowDays} days</span>
             <ChevronDown className="w-3.5 h-3.5 text-slate-400" />
@@ -110,7 +110,7 @@ export const StockMovementChart: React.FC<StockMovementChartProps> = ({
             type="button"
             onClick={() => onSelectDate(shiftDateISO(selectedDate, 1))}
             aria-label="Next day"
-            className="min-h-[34px] min-w-[34px] flex items-center justify-center rounded-lg border border-[#cfddd6] dark:border-[#314139] text-slate-600 dark:text-slate-300 hover:bg-[#eef4f1] dark:hover:bg-[#222c27]"
+            className="min-h-[34px] min-w-[34px] flex items-center justify-center rounded-xl border border-[#dce6e0] dark:border-[#24302a] text-slate-600 dark:text-slate-300 hover:bg-[#eef4f1] dark:hover:bg-[#222c27] transition-colors"
           >
             <ChevronRight className="w-4 h-4" />
           </button>

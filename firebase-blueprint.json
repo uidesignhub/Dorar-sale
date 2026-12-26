@@ -33,6 +33,13 @@
           "maxLength": 12,
           "description": "Optional assigned stock sheet for salesman accounts."
         },
+        "phone": {
+          "type": "string",
+          "minLength": 9,
+          "maxLength": 16,
+          "pattern": "^\\+[1-9][0-9]{7,14}$",
+          "description": "Optional E.164 phone number linked for Firebase Phone OTP sign-in."
+        },
         "canViewSales": {
           "type": "boolean",
           "description": "Whether a salesman account can view the My Sales page (defaults to true when omitted)."
@@ -84,6 +91,46 @@
         }
       },
       "required": ["email", "role", "name", "addedBy", "createdAt", "updatedAt"]
+    },
+    "PhoneDirectory": {
+      "title": "PhoneDirectory",
+      "description": "Zero-trust lookup mapping a verified E.164 phone number (digits-only doc ID) to its linked StaffAccess email.",
+      "type": "object",
+      "properties": {
+        "phone": {
+          "type": "string",
+          "minLength": 9,
+          "maxLength": 16,
+          "pattern": "^\\+[1-9][0-9]{7,14}$",
+          "description": "Normalized E.164 phone number matching the document ID with a leading '+'."
+        },
+        "email": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-z0-9._%+\\-]+@[a-z0-9.\\-]+\\.[a-z]{2,}$",
+          "description": "Linked lowercase StaffAccess email key."
+        },
+        "role": {
+          "type": "string",
+          "enum": ["admin", "shop_staff", "warehouse_staff", "salesman"],
+          "maxLength": 20,
+          "description": "Cached role label matching StaffAccess (authoritative RBAC always reads StaffAccess)."
+        },
+        "addedBy": {
+          "type": "string",
+          "maxLength": 128,
+          "description": "UID of admin who linked or updated the phone number."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["phone", "email", "role", "addedBy", "createdAt", "updatedAt"]
     },
     "UserAvatar": {
       "title": "UserAvatar",
@@ -719,6 +766,10 @@
     "/staff_access/{emailKey}": {
       "schema": { "$ref": "#/entities/StaffAccess" },
       "description": "Role assignments keyed by lowercase verified email."
+    },
+    "/phone_directory/{phoneKey}": {
+      "schema": { "$ref": "#/entities/PhoneDirectory" },
+      "description": "Phone OTP lookup keyed by E.164 digits without '+' (owner get or Admin; list/write/delete Admin only)."
     },
     "/user_avatars/{emailKey}": {
       "schema": { "$ref": "#/entities/UserAvatar" },

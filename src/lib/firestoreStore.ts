@@ -40,9 +40,12 @@ import {
   AVATAR_DATA_URL_PATTERN,
   MAX_AVATAR_LENGTH,
   MIN_AVATAR_LENGTH,
+  isValidE164Phone,
   isValidEmail,
   makeDocId,
   normalizeEmail,
+  normalizePhoneE164,
+  phoneToDocKey,
   sanitizeClientBalancePayload,
   sanitizeCollectionPayload,
   sanitizeDetailedExpensePayload,
@@ -176,6 +179,23 @@ function mapSalesmanExpenseDocs(docs: any[]): SalesmanExpenseItem[] {
   ) as SalesmanExpenseItem[];
 }
 
+export async function resolvePhoneIdentity(
+  phoneNumber: string | null | undefined
+): Promise<string | null> {
+  if (!phoneNumber) return null;
+  const phoneKey = phoneToDocKey(phoneNumber);
+  if (!phoneKey) return null;
+  const path = `phone_directory/${phoneKey}`;
+  try {
+    const snap = await getDoc(doc(db, 'phone_directory', phoneKey));
+    if (!snap.exists()) return null;
+    const email = normalizeEmail(String(snap.data()?.email || ''));
+    return isValidEmail(email) ? email : null;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.GET, path);
+  }
+}
+
 export async function resolveUserProfile(
   email: string | null | undefined
 ): Promise<StaffProfile | null> {
@@ -201,6 +221,7 @@ export async function resolveUserProfile(
         name: typeof data.name === 'string' ? data.name : '',
         repName: typeof data.repName === 'string' ? data.repName : '',
         assignedSheet: data.assignedSheet === 'shop' ? 'shop' : 'warehouse',
+        ...(typeof data.phone === 'string' && data.phone ? { phone: data.phone } : {}),
         canViewSales: data.canViewSales !== false,
         canViewDeliveries: data.canViewDeliveries !== false,
         canAddSale: data.canAddSale === true,
@@ -246,6 +267,7 @@ export function subscribeOwnStaffProfile(
           name: typeof data.name === 'string' ? data.name : '',
           repName: typeof data.repName === 'string' ? data.repName : '',
           assignedSheet: data.assignedSheet === 'shop' ? 'shop' : 'warehouse',
+          ...(typeof data.phone === 'string' && data.phone ? { phone: data.phone } : {}),
           canViewSales: data.canViewSales !== false,
           canViewDeliveries: data.canViewDeliveries !== false,
           canAddSale: data.canAddSale === true,
@@ -539,6 +561,7 @@ export function subscribeAdminLayer(handlers: {
             ...(d.assignedSheet === 'shop' || d.assignedSheet === 'warehouse'
               ? { assignedSheet: d.assignedSheet as SheetId }
               : {}),
+            ...(typeof d.phone === 'string' && d.phone ? { phone: d.phone } : {}),
             ...(d.role === 'salesman'
               ? {
                   canViewSales: d.canViewSales !== false,
@@ -776,7 +799,7 @@ export async function updateEntryBySalesmanInCloud(
     amt: clean.amt,
     updatedAt: serverTimestamp(),
   };
-  if (clean.t === 'ret' && clean.retUnit) {
+  if ((clean.t === 'ret' || clean.t === 'loose') && clean.retUnit) {
     patch.retUnit = clean.retUnit;
   }
   try {
@@ -1085,25 +1108,58 @@ export async function upsertStaffAccess(
   adminUid: string,
   repName?: string,
   assignedSheet?: SheetId,
-  pageFlags?: Partial<Record<SalesmanPageKey, boolean>>
+  pageFlags?: Partial<Record<SalesmanPageKey, boolean>>,
+  phoneRaw?: string
 ): Promise<void> {
   if (!isValidEmail(emailRaw)) {
     throw new Error('Please enter a valid email address.');
   }
+  const hasPhoneArg = phoneRaw !== undefined;
+  const trimmedPhone = (phoneRaw || '').trim();
+  const newPhoneE164 = hasPhoneArg && trimmedPhone ? normalizePhoneE164(trimmedPhone) : '';
+  if (hasPhoneArg && trimmedPhone && !isValidE164Phone(newPhoneE164)) {
+    throw new Error('Enter a valid phone number with country code (e.g. +966551234567).');
+  }
+  const newPhoneKey = newPhoneE164 ? phoneToDocKey(newPhoneE164) : '';
+
   const clean = sanitizeStaffPayload(
     emailRaw,
     role,
     nameRaw,
     repName,
     assignedSheet,
-    pageFlags
+    pageFlags,
+    hasPhoneArg ? newPhoneE164 : undefined
   );
   if (role === 'salesman' && !clean.repName) {
     throw new Error('Please enter or select a Rep Name for the salesman.');
   }
   const ref = doc(db, 'staff_access', clean.email);
+  let newDirExistsForSameEmail = false;
+  if (newPhoneKey) {
+    let dirSnap;
+    try {
+      dirSnap = await getDoc(doc(db, 'phone_directory', newPhoneKey));
+    } catch (error) {
+      handleFirestoreError(error, OperationType.GET, `phone_directory/${newPhoneKey}`);
+    }
+    if (dirSnap.exists()) {
+      const linkedEmail = normalizeEmail(String(dirSnap.data()?.email || ''));
+      if (linkedEmail && linkedEmail !== clean.email) {
+        throw new Error(`This phone number is already linked to ${linkedEmail}. Remove it there first.`);
+      }
+      newDirExistsForSameEmail = linkedEmail === clean.email;
+    }
+  }
   try {
     const existing = await getDoc(ref);
+    const oldPhoneE164 =
+      existing.exists() && typeof existing.data()?.phone === 'string'
+        ? String(existing.data()?.phone)
+        : '';
+    const oldPhoneKey = oldPhoneE164 ? phoneToDocKey(oldPhoneE164) : '';
+
+    const batch = writeBatch(db);
     if (existing.exists()) {
       const patch: Record<string, unknown> = {
         role: clean.role,
@@ -1111,6 +1167,9 @@ export async function upsertStaffAccess(
         addedBy: adminUid,
         updatedAt: serverTimestamp(),
       };
+      if (hasPhoneArg) {
+        patch.phone = newPhoneE164 ? newPhoneE164 : deleteField();
+      }
       if (clean.role === 'salesman') {
         patch.repName = clean.repName;
         patch.assignedSheet = clean.assignedSheet;
@@ -1136,15 +1195,50 @@ export async function upsertStaffAccess(
         patch.canViewReports = deleteField();
         patch.canViewUtilities = deleteField();
       }
-      await updateDoc(ref, patch);
+      batch.update(ref, patch);
     } else {
-      await setDoc(ref, {
+      batch.set(ref, {
         ...clean,
         addedBy: adminUid,
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
     }
+
+    if (hasPhoneArg) {
+      if (oldPhoneKey && oldPhoneKey !== newPhoneKey) {
+        batch.delete(doc(db, 'phone_directory', oldPhoneKey));
+      }
+      if (newPhoneKey) {
+        const dirRef = doc(db, 'phone_directory', newPhoneKey);
+        if (newDirExistsForSameEmail) {
+          batch.update(dirRef, {
+            email: clean.email,
+            role: clean.role,
+            addedBy: adminUid,
+            updatedAt: serverTimestamp(),
+          });
+        } else {
+          batch.set(dirRef, {
+            phone: newPhoneE164,
+            email: clean.email,
+            role: clean.role,
+            addedBy: adminUid,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
+        }
+      }
+    } else if (oldPhoneKey) {
+      batch.update(doc(db, 'phone_directory', oldPhoneKey), {
+        email: clean.email,
+        role: clean.role,
+        addedBy: adminUid,
+        updatedAt: serverTimestamp(),
+      });
+    }
+
+    await batch.commit();
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, `staff_access/${clean.email}`);
   }
@@ -1214,8 +1308,20 @@ export async function deleteSalesmanExpenseInCloud(expenseId: string): Promise<v
 
 export async function removeStaffAccess(emailRaw: string): Promise<void> {
   const emailKey = normalizeEmail(emailRaw);
+  const staffRef = doc(db, 'staff_access', emailKey);
   try {
-    await deleteDoc(doc(db, 'staff_access', emailKey));
+    const snap = await getDoc(staffRef);
+    const oldPhoneE164 =
+      snap.exists() && typeof snap.data()?.phone === 'string'
+        ? String(snap.data()?.phone)
+        : '';
+    const oldPhoneKey = oldPhoneE164 ? phoneToDocKey(oldPhoneE164) : '';
+    const batch = writeBatch(db);
+    batch.delete(staffRef);
+    if (oldPhoneKey) {
+      batch.delete(doc(db, 'phone_directory', oldPhoneKey));
+    }
+    await batch.commit();
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, `staff_access/${emailKey}`);
   }
@@ -1640,7 +1746,8 @@ export async function restoreFullCloudBackup(
         canViewCollections: raw.canViewCollections !== false,
         canViewReports: raw.canViewReports !== false,
         canViewUtilities: raw.canViewUtilities !== false,
-      }
+      },
+      raw.phone ? String(raw.phone) : undefined
     );
   });
   await restoreSimpleCollection('user_avatars', 'av', (raw) => {

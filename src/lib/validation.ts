@@ -35,6 +35,8 @@ import {
 // Verbatim synchronized constraints from firebase-blueprint.json
 export const ID_PATTERN = /^[a-zA-Z0-9_\-]+$/;
 export const EMAIL_PATTERN = /^[a-z0-9._%+\-]+@[a-z0-9.\-]+\.[a-z]{2,}$/;
+export const E164_PHONE_PATTERN = /^\+[1-9][0-9]{7,14}$/;
+export const PHONE_KEY_PATTERN = /^[1-9][0-9]{7,14}$/;
 export const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 export const AVATAR_DATA_URL_PATTERN = /^data:image\/(jpeg|webp|png);base64,[A-Za-z0-9+/=]+$/;
 export const MIN_AVATAR_LENGTH = 30;
@@ -71,6 +73,38 @@ export function normalizeEmail(raw: string): string {
 export function isValidEmail(raw: string): boolean {
   const email = normalizeEmail(raw);
   return email.length >= 5 && email.length <= MAX_EMAIL_LENGTH && EMAIL_PATTERN.test(email);
+}
+
+/** Normalizes user-entered phone numbers to E.164 (defaults local 05.../5... Saudi numbers to +966). */
+export function normalizePhoneE164(raw: string): string {
+  const stripped = raw.trim().replace(/[\s\-().]/g, '');
+  if (!stripped) return '';
+  let candidate = stripped.startsWith('00') ? `+${stripped.slice(2)}` : stripped;
+  if (!candidate.startsWith('+')) {
+    const digits = candidate.replace(/\D/g, '');
+    if (!digits) return '';
+    if (/^05\d{8}$/.test(digits)) {
+      candidate = `+966${digits.slice(1)}`;
+    } else if (/^5\d{8}$/.test(digits)) {
+      candidate = `+966${digits}`;
+    } else {
+      candidate = `+${digits}`;
+    }
+  } else {
+    candidate = `+${candidate.slice(1).replace(/\D/g, '')}`;
+  }
+  return candidate.slice(0, 16);
+}
+
+export function isValidE164Phone(raw: string): boolean {
+  const e164 = normalizePhoneE164(raw);
+  return e164.length >= 9 && e164.length <= 16 && E164_PHONE_PATTERN.test(e164);
+}
+
+export function phoneToDocKey(e164: string): string {
+  const clean = normalizePhoneE164(e164);
+  const key = clean.startsWith('+') ? clean.slice(1) : clean;
+  return PHONE_KEY_PATTERN.test(key) ? key : '';
 }
 
 export function sanitizeProducts(products: Product[]): Product[] {
@@ -155,7 +189,7 @@ export function sanitizeEntryPayload(entry: Entry): {
     paidAmt,
     payNote: (entry.payNote || '').trim().slice(0, MAX_REM_LENGTH),
   };
-  if (entry.t === 'ret' && (entry.retUnit === 'tray' || entry.retUnit === 'carton')) {
+  if ((entry.t === 'ret' || entry.t === 'loose') && (entry.retUnit === 'tray' || entry.retUnit === 'carton')) {
     base.retUnit = entry.retUnit;
   }
   return base;
@@ -224,7 +258,8 @@ export function sanitizeStaffPayload(
     canViewCollections?: boolean;
     canViewReports?: boolean;
     canViewUtilities?: boolean;
-  }
+  },
+  phoneRaw?: string
 ) {
   const base: {
     email: string;
@@ -232,6 +267,7 @@ export function sanitizeStaffPayload(
     name: string;
     repName?: string;
     assignedSheet?: SheetId;
+    phone?: string;
     canViewSales?: boolean;
     canViewDeliveries?: boolean;
     canAddSale?: boolean;
@@ -246,6 +282,12 @@ export function sanitizeStaffPayload(
     role,
     name: name.trim().slice(0, MAX_NAME_LENGTH),
   };
+  if (typeof phoneRaw === 'string' && phoneRaw.trim()) {
+    const normalizedPhone = normalizePhoneE164(phoneRaw);
+    if (E164_PHONE_PATTERN.test(normalizedPhone)) {
+      base.phone = normalizedPhone;
+    }
+  }
   if (role === 'salesman') {
     const cleanRep = (repName || '').trim().slice(0, MAX_REP_LENGTH);
     if (cleanRep) base.repName = cleanRep;

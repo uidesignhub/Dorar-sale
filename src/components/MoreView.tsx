@@ -11,6 +11,7 @@ import {
   LogOut,
   Monitor,
   Moon,
+  Phone,
   Plus,
   Printer,
   RotateCcw,
@@ -45,7 +46,12 @@ import {
   savePrinterSettings,
   sendEscPosText,
 } from '../lib/thermalPrinter';
-import { isValidEmail, normalizeEmail } from '../lib/validation';
+import {
+  isValidE164Phone,
+  isValidEmail,
+  normalizeEmail,
+  normalizePhoneE164,
+} from '../lib/validation';
 import {
   SalesmanPageKey,
   SalesmanTarget,
@@ -77,7 +83,8 @@ interface MoreViewProps {
     name: string,
     repName?: string,
     assignedSheet?: SheetId,
-    pageFlags?: Partial<Record<SalesmanPageKey, boolean>>
+    pageFlags?: Partial<Record<SalesmanPageKey, boolean>>,
+    phone?: string
   ) => Promise<void>;
   onToggleSalesmanPage?: (
     email: string,
@@ -90,6 +97,7 @@ interface MoreViewProps {
   ) => Promise<void>;
   onRemoveStaff: (email: string) => Promise<void>;
   assignedRepName?: string;
+  assignedDisplayName?: string;
   assignedSheet?: SheetId;
   onExportFullBackup?: () => Promise<FullCloudBackupPayload | null>;
   onRestore: (
@@ -133,6 +141,7 @@ export const MoreView: React.FC<MoreViewProps> = ({
   loadedRangeLabel,
   onToast,
   assignedRepName,
+  assignedDisplayName,
   assignedSheet,
 }) => {
   const isShopOnly = userRole === 'shop_staff';
@@ -148,6 +157,7 @@ export const MoreView: React.FC<MoreViewProps> = ({
   const [newRep, setNewRep] = useState('');
   const [staffEmail, setStaffEmail] = useState('');
   const [staffName, setStaffName] = useState('');
+  const [staffPhone, setStaffPhone] = useState('');
   const [staffRole, setStaffRole] = useState<UserRole>('shop_staff');
   const [staffSheet, setStaffSheet] = useState<SheetId>('warehouse');
   const [staffRepName, setStaffRepName] = useState('');
@@ -430,6 +440,11 @@ export const MoreView: React.FC<MoreViewProps> = ({
       onToast('Enter a valid Gmail/email address');
       return;
     }
+    const cleanPhone = staffPhone.trim() ? normalizePhoneE164(staffPhone) : '';
+    if (staffPhone.trim() && !isValidE164Phone(cleanPhone)) {
+      onToast('Enter a valid phone with country code (e.g. +966551234567)');
+      return;
+    }
     if (staffRole === 'salesman' && !staffRepName.trim()) {
       onToast('Select or type a Rep Name for the salesman');
       return;
@@ -442,10 +457,12 @@ export const MoreView: React.FC<MoreViewProps> = ({
         staffName.trim(),
         staffRole === 'salesman' ? staffRepName.trim() : undefined,
         staffRole === 'salesman' ? staffSheet : undefined,
-        staffRole === 'salesman' ? staffPageFlags : undefined
+        staffRole === 'salesman' ? staffPageFlags : undefined,
+        cleanPhone
       );
       setStaffEmail('');
       setStaffName('');
+      setStaffPhone('');
       setStaffRole('shop_staff');
       setStaffRepName('');
       setStaffPageFlags({
@@ -468,6 +485,7 @@ export const MoreView: React.FC<MoreViewProps> = ({
   const handleEditStaffRow = (member: StaffMember) => {
     setStaffEmail(member.email);
     setStaffName(member.name || '');
+    setStaffPhone(member.phone || '');
     setStaffRole(member.role);
     const sh: SheetId = member.assignedSheet === 'shop' ? 'shop' : 'warehouse';
     setStaffSheet(sh);
@@ -488,6 +506,8 @@ export const MoreView: React.FC<MoreViewProps> = ({
     setCustomStaffRep(Boolean(rep) && !availableReps.includes(rep));
   };
 
+  const mainAdminRecord = staffList.find((m) => normalizeEmail(m.email) === MAIN_ADMIN_EMAIL);
+
   const activeReps = getSheet(state, repSheet).R;
   const staffSheetReps = getAllReps(getSheet(state, staffSheet));
 
@@ -499,7 +519,7 @@ export const MoreView: React.FC<MoreViewProps> = ({
         </h1>
         <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400">
           {isSalesman
-            ? `${t('salesman_mode')} · ${assignedSheet === 'shop' ? t('shop') : t('warehouse')} · ${t('sales_rep')}: ${assignedRepName || '—'}`
+            ? assignedDisplayName || assignedRepName || ''
             : isShopOnly
             ? t('shop_staff_subtitle')
             : isWarehouseOnly
@@ -539,7 +559,7 @@ export const MoreView: React.FC<MoreViewProps> = ({
               <div className="min-w-0">
                 <div className="text-sm font-bold text-[#141A17] dark:text-white">
                   {isSalesman
-                    ? `${t('salesman_mode')}${assignedRepName ? ` · ${assignedRepName}` : ''}`
+                    ? assignedDisplayName || assignedRepName || userEmail
                     : isShopOnly
                     ? t('shop_staff')
                     : isWarehouseOnly
@@ -548,7 +568,6 @@ export const MoreView: React.FC<MoreViewProps> = ({
                 </div>
                 <div className="text-xs text-slate-500 dark:text-slate-400 truncate">
                   {userEmail}
-                  {isSalesman ? ` · ${assignedSheet === 'shop' ? t('shop') : t('warehouse')}` : ''}
                 </div>
               </div>
             </div>
@@ -627,7 +646,7 @@ export const MoreView: React.FC<MoreViewProps> = ({
                   value={staffEmail}
                   onChange={(e) => setStaffEmail(e.target.value)}
                   placeholder={t('staff_gmail_placeholder')}
-                  className="sm:col-span-5 min-h-[44px] px-3 py-2 rounded-xl bg-[#eef4f1] dark:bg-[#1c2420] border border-[#cfddd6] dark:border-[#314139] text-sm text-[#141A17] dark:text-white"
+                  className="sm:col-span-4 min-h-[44px] px-3 py-2 rounded-xl bg-[#eef4f1] dark:bg-[#1c2420] border border-[#cfddd6] dark:border-[#314139] text-sm text-[#141A17] dark:text-white"
                 />
                 <input
                   type="text"
@@ -635,6 +654,15 @@ export const MoreView: React.FC<MoreViewProps> = ({
                   onChange={(e) => setStaffName(e.target.value)}
                   placeholder={t('display_name_placeholder')}
                   className="sm:col-span-3 min-h-[44px] px-3 py-2 rounded-xl bg-[#eef4f1] dark:bg-[#1c2420] border border-[#cfddd6] dark:border-[#314139] text-sm text-[#141A17] dark:text-white"
+                />
+                <input
+                  type="tel"
+                  inputMode="tel"
+                  dir="ltr"
+                  value={staffPhone}
+                  onChange={(e) => setStaffPhone(e.target.value)}
+                  placeholder="Phone for OTP (+9665...)"
+                  className="sm:col-span-3 min-h-[44px] px-3 py-2 rounded-xl bg-[#eef4f1] dark:bg-[#1c2420] border border-[#cfddd6] dark:border-[#314139] text-sm font-num text-[#141A17] dark:text-white"
                 />
                 <select
                   value={staffRole}
@@ -647,10 +675,15 @@ export const MoreView: React.FC<MoreViewProps> = ({
                   <option value="warehouse_staff">{t('role_wh_opt')}</option>
                   <option value="admin">{t('role_admin_opt')}</option>
                 </select>
+              </div>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                  Add a phone number (e.g. <span className="font-num" dir="ltr">+966551234567</span>) to let that staff member sign in with Phone OTP.
+                </p>
                 <button
                   type="submit"
                   disabled={savingStaff}
-                  className="sm:col-span-2 min-h-[44px] px-4 py-2 rounded-xl bg-[#c8ff4d] hover:bg-[#b6f035] disabled:opacity-60 text-[#0a0c0a] text-sm font-semibold flex items-center justify-center gap-1.5 whitespace-nowrap"
+                  className="min-h-[42px] px-5 py-2 rounded-xl bg-[#c8ff4d] hover:bg-[#b6f035] disabled:opacity-60 text-[#0a0c0a] text-sm font-semibold flex items-center justify-center gap-1.5 whitespace-nowrap"
                 >
                   <UserPlus className="w-4 h-4" />
                   <span>{staffRole === 'salesman' ? t('assign') : t('grant')}</span>
@@ -806,12 +839,39 @@ export const MoreView: React.FC<MoreViewProps> = ({
                     <div className="font-semibold text-[#141A17] dark:text-white truncate">
                       {MAIN_ADMIN_EMAIL}
                     </div>
-                    <div className="text-slate-500 dark:text-slate-400">
-                      {t('primary_owner')}
+                    <div className="text-slate-500 dark:text-slate-400 flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                      <span>{t('primary_owner')}</span>
+                      {mainAdminRecord?.phone && (
+                        <span
+                          dir="ltr"
+                          className="inline-flex items-center gap-1 text-[11px] font-semibold font-num text-[#0e7562] dark:text-[#2de2c4]"
+                        >
+                          <Phone className="w-3 h-3 shrink-0" />
+                          {mainAdminRecord.phone}
+                        </span>
+                      )}
                     </div>
                   </div>
                 </div>
                 <div className="flex items-center gap-1.5 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      handleEditStaffRow({
+                        email: MAIN_ADMIN_EMAIL,
+                        role: 'admin',
+                        name: mainAdminRecord?.name || 'Main Admin',
+                        phone: mainAdminRecord?.phone,
+                      })
+                    }
+                    aria-label={`Link phone for ${MAIN_ADMIN_EMAIL}`}
+                    className="min-h-[36px] px-2.5 py-1 rounded-lg bg-[#eef4f1] dark:bg-[#1c2420] border border-[#cfddd6] dark:border-[#314139] text-[#141A17] dark:text-white hover:bg-[#e2ece7] dark:hover:bg-[#26332d] font-semibold inline-flex items-center gap-1"
+                  >
+                    <Phone className="w-3.5 h-3.5 text-[#0e7562] dark:text-[#c8ff4d]" />
+                    <span className="hidden sm:inline">
+                      {mainAdminRecord?.phone ? t('edit') : 'Phone'}
+                    </span>
+                  </button>
                   <button
                     type="button"
                     disabled={busyAvatarEmail === MAIN_ADMIN_EMAIL}
@@ -922,14 +982,25 @@ export const MoreView: React.FC<MoreViewProps> = ({
                             <div className="font-semibold text-[#141A17] dark:text-white truncate">
                               {member.name ? `${member.name} · ${member.email}` : member.email}
                             </div>
-                            <div className="text-slate-500 dark:text-slate-400">
-                              {member.role === 'admin'
-                                ? 'Main Admin (Full Warehouse + Shop + Ledgers)'
-                                : member.role === 'salesman'
-                                ? `Salesman · ${member.assignedSheet === 'shop' ? 'Shop' : 'WH'} · Rep: ${member.repName || 'Not set'} · ${enabledCount}/9 pages ON${curTarget && curTarget.targetAmt > 0 ? ` · Target ${curTarget.targetAmt}` : ''}`
-                                : member.role === 'warehouse_staff'
-                                ? 'Warehouse Only (Add Warehouse Entry only · No Stock In)'
-                                : 'Shop Only (Add Shop Entry only · No Stock In)'}
+                            <div className="text-slate-500 dark:text-slate-400 flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                              <span>
+                                {member.role === 'admin'
+                                  ? 'Main Admin (Full Warehouse + Shop + Ledgers)'
+                                  : member.role === 'salesman'
+                                  ? `Salesman · ${member.assignedSheet === 'shop' ? 'Shop' : 'WH'} · Rep: ${member.repName || 'Not set'} · ${enabledCount}/9 pages ON${curTarget && curTarget.targetAmt > 0 ? ` · Target ${curTarget.targetAmt}` : ''}`
+                                  : member.role === 'warehouse_staff'
+                                  ? 'Warehouse Only (Add Warehouse Entry only · No Stock In)'
+                                  : 'Shop Only (Add Shop Entry only · No Stock In)'}
+                              </span>
+                              {member.phone && (
+                                <span
+                                  dir="ltr"
+                                  className="inline-flex items-center gap-1 text-[11px] font-semibold font-num text-[#0e7562] dark:text-[#2de2c4]"
+                                >
+                                  <Phone className="w-3 h-3 shrink-0" />
+                                  {member.phone}
+                                </span>
+                              )}
                             </div>
                           </div>
                         </div>
