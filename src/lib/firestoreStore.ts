@@ -516,31 +516,31 @@ export function subscribeAdminLayer(handlers: {
   );
 
   const u3 = onSnapshot(
-    query(collection(db, 'warehouse_collections'), orderBy('d', 'desc'), limit(500)),
+    query(collection(db, 'warehouse_collections'), orderBy('d', 'desc'), limit(200)),
     (snap) => handlers.onWarehouseCollections(mapCollectionDocs(snap.docs)),
     wrapErr(OperationType.LIST, 'warehouse_collections')
   );
 
   const u4 = onSnapshot(
-    query(collection(db, 'warehouse_expenses'), orderBy('d', 'desc'), limit(500)),
+    query(collection(db, 'warehouse_expenses'), orderBy('d', 'desc'), limit(150)),
     (snap) => handlers.onWarehouseExpenses(mapExpenseDocs(snap.docs)),
     wrapErr(OperationType.LIST, 'warehouse_expenses')
   );
 
   const u5 = onSnapshot(
-    query(collection(db, 'shop_collections'), orderBy('d', 'desc'), limit(500)),
+    query(collection(db, 'shop_collections'), orderBy('d', 'desc'), limit(200)),
     (snap) => handlers.onShopCollections(mapCollectionDocs(snap.docs)),
     wrapErr(OperationType.LIST, 'shop_collections')
   );
 
   const u6 = onSnapshot(
-    query(collection(db, 'shop_expenses'), orderBy('d', 'desc'), limit(500)),
+    query(collection(db, 'shop_expenses'), orderBy('d', 'desc'), limit(150)),
     (snap) => handlers.onShopExpenses(mapExpenseDocs(snap.docs)),
     wrapErr(OperationType.LIST, 'shop_expenses')
   );
 
   const u7 = onSnapshot(
-    query(collection(db, 'staff_access'), limit(100)),
+    query(collection(db, 'staff_access'), limit(60)),
     (snap) => {
       const staff = snap.docs
         .map((docSnap) => {
@@ -583,9 +583,11 @@ export function subscribeAdminLayer(handlers: {
     wrapErr(OperationType.LIST, 'staff_access')
   );
 
-  const u8 = onSnapshot(
-    query(collection(db, 'user_avatars'), limit(100)),
-    (snap) => {
+  // One-time avatar fetch instead of permanent real-time listener on base64 image docs
+  let cancelled = false;
+  void getDocs(query(collection(db, 'user_avatars'), limit(50)))
+    .then((snap) => {
+      if (cancelled) return;
       const map: Record<string, string> = {};
       snap.docs.forEach((docSnap) => {
         const d = docSnap.data();
@@ -595,17 +597,17 @@ export function subscribeAdminLayer(handlers: {
         }
       });
       handlers.onAvatars(map);
-    },
-    wrapErr(OperationType.LIST, 'user_avatars')
-  );
+    })
+    .catch(wrapErr(OperationType.LIST, 'user_avatars'));
 
   const u9 = onSnapshot(
-    query(collection(db, 'salesman_expenses'), orderBy('d', 'desc'), limit(500)),
+    query(collection(db, 'salesman_expenses'), orderBy('d', 'desc'), limit(150)),
     (snap) => handlers.onSalesmanExpenses(mapSalesmanExpenseDocs(snap.docs)),
     wrapErr(OperationType.LIST, 'salesman_expenses')
   );
 
   return () => {
+    cancelled = true;
     u1();
     u2();
     u3();
@@ -613,7 +615,6 @@ export function subscribeAdminLayer(handlers: {
     u5();
     u6();
     u7();
-    u8();
     u9();
   };
 }

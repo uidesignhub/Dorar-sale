@@ -291,11 +291,11 @@ export function subscribeDeliveryAssignments(
 ): Unsubscribe {
   const email = normEmail(opts.email);
   const q = opts.isAdmin
-    ? query(collection(db, ASSIGNMENTS_COLLECTION), limit(250))
+    ? query(collection(db, ASSIGNMENTS_COLLECTION), limit(150))
     : query(
         collection(db, ASSIGNMENTS_COLLECTION),
         where('assignedEmail', '==', email),
-        limit(120)
+        limit(100)
       );
 
   return onSnapshot(
@@ -368,11 +368,11 @@ export function subscribeAppNotifications(
 ): Unsubscribe {
   const email = normEmail(opts.email);
   const q = opts.isAdmin
-    ? query(collection(db, NOTIFICATIONS_COLLECTION), limit(120))
+    ? query(collection(db, NOTIFICATIONS_COLLECTION), limit(50))
     : query(
         collection(db, NOTIFICATIONS_COLLECTION),
         where('targetEmail', '==', email),
-        limit(80)
+        limit(40)
       );
 
   return onSnapshot(

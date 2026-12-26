@@ -488,6 +488,7 @@ export function App() {
     lng: 0,
   });
   const gpsDeniedRef = useRef(false);
+  const lastCloudErrRef = useRef<{ key: string; ms: number }>({ key: '', ms: 0 });
   const [gmpQuotaExceeded, setGmpQuotaExceeded] = useState(false);
   const seenNotifIdsRef = useRef<Set<string> | null>(null);
   const tabHistoryRef = useRef<TabId[]>([]);
@@ -547,6 +548,21 @@ export function App() {
   const reportCloudError = useCallback(
     (err: unknown, contextLabel = 'Cloud sync') => {
       const info = extractFirestoreError(err);
+      const errKey = info.isPermission
+        ? `perm:${info.path || ''}`
+        : info.isRateOrQuota
+          ? 'rate'
+          : info.isInternalOrTransient
+            ? 'transient'
+            : `${contextLabel}:${info.message}`;
+      const now = Date.now();
+      if (
+        lastCloudErrRef.current.key === errKey &&
+        now - lastCloudErrRef.current.ms < 8000
+      ) {
+        return;
+      }
+      lastCloudErrRef.current = { key: errKey, ms: now };
       console.error(`${contextLabel} error:`, info);
       if (info.isPermission) {
         const msg = info.path
@@ -554,6 +570,13 @@ export function App() {
           : 'Your account does not have permission for this action.';
         setCloudNotice(msg);
         showToast('Action not permitted');
+        return;
+      }
+      if (info.isRateOrQuota) {
+        const msg =
+          'Too many requests right now (rate limit). Please wait a moment and retry.';
+        setCloudNotice(msg);
+        showToast('Rate limit hit — please wait a moment');
         return;
       }
       if (info.isInternalOrTransient) {
@@ -753,10 +776,6 @@ export function App() {
       if (signingOutRef.current || !auth.currentUser) return;
       reportCloudError(err, 'Billing sync');
     });
-    const unsubCust = subscribeBillingCustomers(setBillingCustomers, (err) => {
-      if (signingOutRef.current || !auth.currentUser) return;
-      reportCloudError(err, 'Billing customers sync');
-    });
     const unsubAssign = subscribeDeliveryAssignments(
       { isAdmin: true },
       setDeliveryAssignments,
@@ -765,18 +784,6 @@ export function App() {
         reportCloudError(err, 'Delivery assignments sync');
       }
     );
-    const unsubLoc = subscribeSalesmanLocations(
-      { isAdmin: true },
-      setSalesmanLocations,
-      (err) => {
-        if (signingOutRef.current || !auth.currentUser) return;
-        reportCloudError(err, 'Salesman locations sync');
-      }
-    );
-    const unsubTargets = subscribeSalesmanTargets(null, setSalesmanTargets, (err) => {
-      if (signingOutRef.current || !auth.currentUser) return;
-      reportCloudError(err, 'Targets sync');
-    });
     const unsubReceipts = subscribeSalesmanReceipts(null, setSalesmanReceipts, (err) => {
       if (signingOutRef.current || !auth.currentUser) return;
       reportCloudError(err, 'Receipts sync');
@@ -788,34 +795,62 @@ export function App() {
     return () => {
       unsub();
       unsubInv();
-      unsubCust();
       unsubAssign();
-      unsubLoc();
-      unsubTargets();
       unsubReceipts();
       unsubDetailedExp();
     };
   }, [authReady, uid, userRole, reportCloudError]);
 
-  // Lazy Admin live subscription for Field Review (only when tab === 'field_review' to keep reads low)
+  // Lazy Admin live subscriptions (only subscribe when the relevant tab is open to cut initial reads & avoid rate limits)
   useEffect(() => {
-    if (!authReady || !uid || userRole !== 'admin' || tab !== 'field_review') return;
-    const unsubVisits = subscribeSalesmanVisits(null, setSalesmanVisits, (err) => {
-      if (signingOutRef.current || !auth.currentUser) return;
-      reportCloudError(err, 'Visits review sync');
-    });
-    const unsubAttendance = subscribeSalesmanAttendance(null, setSalesmanAttendance, (err) => {
-      if (signingOutRef.current || !auth.currentUser) return;
-      reportCloudError(err, 'Attendance review sync');
-    });
-    const unsubDayCloses = subscribeSalesmanDayCloses(null, setSalesmanDayCloses, (err) => {
-      if (signingOutRef.current || !auth.currentUser) return;
-      reportCloudError(err, 'Day close review sync');
-    });
+    if (!authReady || !uid || userRole !== 'admin') return;
+    const unsubs: (() => void)[] = [];
+    if (tab === 'billing') {
+      unsubs.push(
+        subscribeBillingCustomers(setBillingCustomers, (err) => {
+          if (signingOutRef.current || !auth.currentUser) return;
+          reportCloudError(err, 'Billing customers sync');
+        })
+      );
+    }
+    if (tab === 'live_locations' || tab === 'salesmen') {
+      unsubs.push(
+        subscribeSalesmanLocations({ isAdmin: true }, setSalesmanLocations, (err) => {
+          if (signingOutRef.current || !auth.currentUser) return;
+          reportCloudError(err, 'Salesman locations sync');
+        })
+      );
+    }
+    if (tab === 'more') {
+      unsubs.push(
+        subscribeSalesmanTargets(null, setSalesmanTargets, (err) => {
+          if (signingOutRef.current || !auth.currentUser) return;
+          reportCloudError(err, 'Targets sync');
+        })
+      );
+    }
+    if (tab === 'field_review') {
+      unsubs.push(
+        subscribeSalesmanVisits(null, setSalesmanVisits, (err) => {
+          if (signingOutRef.current || !auth.currentUser) return;
+          reportCloudError(err, 'Visits review sync');
+        })
+      );
+      unsubs.push(
+        subscribeSalesmanAttendance(null, setSalesmanAttendance, (err) => {
+          if (signingOutRef.current || !auth.currentUser) return;
+          reportCloudError(err, 'Attendance review sync');
+        })
+      );
+      unsubs.push(
+        subscribeSalesmanDayCloses(null, setSalesmanDayCloses, (err) => {
+          if (signingOutRef.current || !auth.currentUser) return;
+          reportCloudError(err, 'Day close review sync');
+        })
+      );
+    }
     return () => {
-      unsubVisits();
-      unsubAttendance();
-      unsubDayCloses();
+      unsubs.forEach((fn) => fn());
     };
   }, [authReady, uid, userRole, tab, reportCloudError]);
 
@@ -2540,6 +2575,8 @@ export function App() {
     try {
       const fittedDataUrl = await processAvatarFile(file);
       await saveUserAvatar(email, fittedDataUrl, user.uid);
+      const emailKey = normalizeEmail(email);
+      setAvatarMap((prev) => ({ ...prev, [emailKey]: fittedDataUrl }));
       showToast('Profile photo updated (auto-fitted)');
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Photo upload failed';
@@ -2555,6 +2592,13 @@ export function App() {
     if (userRole !== 'admin') return;
     try {
       await deleteUserAvatar(email);
+      const emailKey = normalizeEmail(email);
+      setAvatarMap((prev) => {
+        if (!(emailKey in prev)) return prev;
+        const next = { ...prev };
+        delete next[emailKey];
+        return next;
+      });
       showToast('Profile photo deleted');
     } catch (err) {
       reportCloudError(err, 'Delete photo');

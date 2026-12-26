@@ -39,7 +39,7 @@ export function subscribeBillingInvoices(
   const q = query(
     collection(db, INVOICES_COLLECTION),
     orderBy('d', 'desc'),
-    limit(400)
+    limit(200)
   );
   return onSnapshot(
     q,
@@ -107,7 +107,7 @@ export function subscribeBillingCustomers(
   const q = query(
     collection(db, CUSTOMERS_COLLECTION),
     orderBy('name', 'asc'),
-    limit(400)
+    limit(250)
   );
   return onSnapshot(
     q,

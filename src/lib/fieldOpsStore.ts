@@ -64,9 +64,9 @@ export function subscribeSalesmanReceipts(
         collection(db, RECEIPTS_COL),
         where('email', '==', normalizeEmail(emailRaw)),
         orderBy('d', 'desc'),
-        limit(400)
+        limit(150)
       )
-    : query(collection(db, RECEIPTS_COL), orderBy('d', 'desc'), limit(250));
+    : query(collection(db, RECEIPTS_COL), orderBy('d', 'desc'), limit(120));
   return onSnapshot(
     q,
     (snap) => {
@@ -145,9 +145,9 @@ export function subscribeSalesmanVisits(
         collection(db, VISITS_COL),
         where('email', '==', normalizeEmail(emailRaw)),
         orderBy('d', 'desc'),
-        limit(400)
+        limit(150)
       )
-    : query(collection(db, VISITS_COL), orderBy('d', 'desc'), limit(250));
+    : query(collection(db, VISITS_COL), orderBy('d', 'desc'), limit(120));
   return onSnapshot(
     q,
     (snap) => {

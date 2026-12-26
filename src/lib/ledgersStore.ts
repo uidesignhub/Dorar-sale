@@ -5,6 +5,7 @@ import {
   doc,
   limit,
   onSnapshot,
+  orderBy,
   query,
   serverTimestamp,
   setDoc,
@@ -77,10 +78,15 @@ function subscribeCollection<T extends { d: string }>(
   colName: string,
   mapDoc: (id: string, data: Record<string, any>) => T,
   onData: (items: T[]) => void,
-  onError: (err: unknown) => void
+  onError: (err: unknown) => void,
+  opts?: { maxDocs?: number; orderByDate?: boolean }
 ): Unsubscribe {
+  const maxDocs = opts?.maxDocs ?? 250;
+  const q = opts?.orderByDate
+    ? query(collection(db, colName), orderBy('d', 'desc'), limit(maxDocs))
+    : query(collection(db, colName), limit(maxDocs));
   return onSnapshot(
-    query(collection(db, colName), limit(500)),
+    q,
     (snap) => {
       const rows = snap.docs.map((docSnap) => {
         const d = docSnap.data();
@@ -270,7 +276,8 @@ export const subscribeDetailedExpenses = (
       status: d.status === 'Pending' ? 'Pending' : 'Done',
     }),
     onData,
-    onError
+    onError,
+    { maxDocs: 150, orderByDate: true }
   );
 
 export const saveDetailedExpense = (

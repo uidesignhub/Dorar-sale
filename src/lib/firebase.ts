@@ -103,6 +103,7 @@ export function extractFirestoreError(err: unknown): {
   operationType?: string;
   path?: string | null;
   isPermission: boolean;
+  isRateOrQuota: boolean;
   isInternalOrTransient: boolean;
 } {
   const rawMessage = err instanceof Error ? err.message : String(err);
@@ -129,6 +130,14 @@ export function extractFirestoreError(err: unknown): {
   const isPermission =
     lower.includes('permission-denied') ||
     lower.includes('missing or insufficient permissions');
+  const isRateOrQuota =
+    lower.includes('resource-exhausted') ||
+    lower.includes('quota exceeded') ||
+    lower.includes('rate exceeded') ||
+    lower.includes('rate limit') ||
+    lower.includes('too-many-requests') ||
+    lower.includes('too many requests') ||
+    lower.includes('429');
   const isInternalOrTransient =
     lower.includes('internal') ||
     lower.includes('indexed database') ||
@@ -139,7 +148,15 @@ export function extractFirestoreError(err: unknown): {
     lower.includes('network') ||
     lower.includes('offline');
 
-  return { message, code, operationType, path, isPermission, isInternalOrTransient };
+  return {
+    message,
+    code,
+    operationType,
+    path,
+    isPermission,
+    isRateOrQuota,
+    isInternalOrTransient,
+  };
 }
 
 export function handleFirestoreError(
