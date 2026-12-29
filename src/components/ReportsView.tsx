@@ -30,6 +30,7 @@ import {
 } from '../types/warehouse';
 import { shareTextSummary } from '../lib/shareSummary';
 import { useI18n } from '../lib/i18n';
+import { MonthPickerBar } from './DatePickerBar';
 
 interface ReportsViewProps {
   state: WarehouseState;
@@ -310,26 +311,10 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
 
   return (
     <div className="space-y-4">
-      {/* Header */}
       <div className="flex items-center justify-between gap-3">
-        <div className="flex items-center gap-2.5 min-w-0">
-          <button
-            type="button"
-            onClick={onBack}
-            aria-label="Back to Accounts Hub"
-            className="min-h-[44px] min-w-[44px] rounded-xl border border-[#cfddd6] dark:border-[#26322c] bg-white dark:bg-[#141A17] flex items-center justify-center text-slate-700 dark:text-slate-300 shrink-0"
-          >
-            <ArrowLeft className="w-5 h-5" />
-          </button>
-          <div className="min-w-0">
-            <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-[#141A17] dark:text-white truncate">
-              {t('pending_reports')}
-            </h1>
-            <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 truncate">
-              {t('pending_reports_desc')}
-            </p>
-          </div>
-        </div>
+        <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 truncate">
+          {t('pending_reports_desc')}
+        </p>
 
         <button
           type="button"
@@ -642,18 +627,14 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
       {/* ---------------- TAB 3: MONTHLY SUMMARY ---------------- */}
       {activeTab === 'monthly' && (
         <div className="space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
-              <label className="text-xs font-semibold text-slate-500 dark:text-slate-400">
-                Month
-              </label>
-              <input
-                type="month"
-                value={selectedMonth}
-                onChange={(e) => e.target.value && setSelectedMonth(e.target.value)}
-                className="min-h-[42px] px-3 py-1.5 rounded-xl bg-white dark:bg-[#141A17] border border-[#cfddd6] dark:border-[#26322c] text-sm font-semibold font-num text-[#141A17] dark:text-white"
-              />
-            </div>
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <MonthPickerBar
+              month={selectedMonth}
+              onChange={setSelectedMonth}
+              ariaLabel="Select report month"
+              compact
+              className="w-full sm:w-auto sm:min-w-[280px]"
+            />
             <button
               type="button"
               disabled={loadingHistory}

@@ -19,6 +19,7 @@ import {
   BillingInvoice,
   DeliveryAssignment,
   NotificationType,
+  PaymentStatus,
   SalesmanLocation,
   SheetId,
   StaffMember,
@@ -340,6 +341,12 @@ export function subscribeDeliveryAssignments(
             typeof d.settlementSavedAt?.toMillis === 'function'
               ? d.settlementSavedAt.toMillis()
               : undefined,
+          adminApproved: d.adminApproved === true,
+          adminApprovedAtMs:
+            typeof d.adminApprovedAt?.toMillis === 'function'
+              ? d.adminApprovedAt.toMillis()
+              : undefined,
+          adminApprovedBy: d.adminApprovedBy ? normEmail(String(d.adminApprovedBy)) : undefined,
         };
       });
       const rank = (s: DeliveryAssignment['status']) =>
@@ -824,12 +831,64 @@ export async function updateDeliverySettlementInCloud(params: {
   }
 }
 
+export async function approveDeliveryAssignmentInCloud(params: {
+  assignment: DeliveryAssignment;
+  adminEmail: string;
+  uid: string;
+}): Promise<void> {
+  const { assignment, adminEmail, uid } = params;
+  const assignId = assignment.id || assignment.invoiceId;
+  const cleanAdminEmail = normEmail(adminEmail);
+  const isPaid = isDeliveryFullyPaid(assignment);
+  const pendingAmt = getPendingCashAmount(assignment);
+
+  const batch = writeBatch(db);
+  const updateData: Record<string, unknown> = {
+    adminApproved: true,
+    adminApprovedAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  };
+  if (cleanAdminEmail) {
+    updateData.adminApprovedBy = cleanAdminEmail;
+  }
+  batch.update(doc(db, ASSIGNMENTS_COLLECTION, assignId), updateData);
+
+  const salesmanEmail = normEmail(assignment.assignedEmail);
+  if (salesmanEmail) {
+    const notifId = makeDocId('ntf');
+    batch.set(doc(db, NOTIFICATIONS_COLLECTION, notifId), {
+      targetRole: 'salesman',
+      targetEmail: salesmanEmail,
+      title: `Approved: ${assignment.invoiceNo}`,
+      message: isPaid
+        ? `${assignment.customer} · Approved by Admin and moved to Paid.`.slice(0, 260)
+        : `${assignment.customer} · Approved by Admin (Pending SAR ${pendingAmt.toFixed(2)}).`.slice(
+            0,
+            260
+          ),
+      type: 'delivery_completed',
+      refId: assignId,
+      read: false,
+      createdBy: uid,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+  }
+
+  try {
+    await batch.commit();
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, `${ASSIGNMENTS_COLLECTION}/${assignId}`);
+  }
+}
+
 export async function settleDeliveryPendingCashInCloud(params: {
   assignment: DeliveryAssignment;
   mode: 'cash' | 'transfer';
   uid: string;
+  adminEmail?: string;
 }): Promise<void> {
-  const { assignment, mode, uid } = params;
+  const { assignment, mode, uid, adminEmail } = params;
   const assignId = assignment.id || assignment.invoiceId;
   const pendingAmt = getPendingCashAmount(assignment);
   if (pendingAmt <= 0.01) return;
@@ -838,14 +897,22 @@ export async function settleDeliveryPendingCashInCloud(params: {
   const prevTransfer = roundMoney(assignment.transferAmt || 0);
   const nextPaid = mode === 'cash' ? roundMoney(prevPaid + pendingAmt) : prevPaid;
   const nextTransfer = mode === 'transfer' ? roundMoney(prevTransfer + pendingAmt) : prevTransfer;
+  const cleanAdminEmail = normEmail(adminEmail);
 
-  const batch = writeBatch(db);
-  batch.update(doc(db, ASSIGNMENTS_COLLECTION, assignId), {
+  const updateFields: Record<string, unknown> = {
     paidAmt: nextPaid,
     transferAmt: nextTransfer,
     pendingAmt: 0,
+    adminApproved: true,
+    adminApprovedAt: serverTimestamp(),
     updatedAt: serverTimestamp(),
-  });
+  };
+  if (cleanAdminEmail) {
+    updateFields.adminApprovedBy = cleanAdminEmail;
+  }
+
+  const batch = writeBatch(db);
+  batch.update(doc(db, ASSIGNMENTS_COLLECTION, assignId), updateFields);
 
   const salesmanEmail = normEmail(assignment.assignedEmail);
   if (salesmanEmail) {
@@ -1105,3 +1172,153 @@ export function formatRelativeTime(ms?: number): string {
   const diffDay = Math.floor(diffHr / 24);
   return `${diffDay}d ago`;
 }
+
+/**
+ * Syncs an Admin payment status change from a Sale Entry (`entries` / `shop_entries`)
+ * across its linked `billing_invoices` and `delivery_assignments` documents so every
+ * page (All Sales, Cash Pending, To Approve, Billing, Salesman My Invoices, Deliveries)
+ * moves cleanly between Paid and Pending in real time.
+ */
+export async function syncPaymentFromEntryInCloud(params: {
+  payStatus: PaymentStatus;
+  paidAmt: number;
+  entryTotalAmt: number;
+  linkedInvoice?: BillingInvoice | null;
+  linkedAssignment?: DeliveryAssignment | null;
+  adminEmail?: string;
+}): Promise<void> {
+  const {
+    payStatus,
+    paidAmt,
+    entryTotalAmt,
+    linkedInvoice,
+    linkedAssignment,
+    adminEmail,
+  } = params;
+  if (!linkedInvoice?.id && !linkedAssignment) return;
+
+  const cleanAdminEmail = normEmail(adminEmail);
+  const payable = roundMoney(
+    linkedInvoice?.payable || linkedAssignment?.payable || entryTotalAmt || 0
+  );
+  const clampedPaid =
+    payStatus === 'pending'
+      ? 0
+      : roundMoney(
+          Math.max(0, payable > 0 ? Math.min(paidAmt || payable, payable) : paidAmt)
+        );
+  const cashAmt = payStatus === 'cash' ? clampedPaid : 0;
+  const bankAmt = payStatus === 'transfer' ? clampedPaid : 0;
+  const pendingAmt =
+    payStatus === 'pending'
+      ? payable
+      : roundMoney(Math.max(0, payable - clampedPaid));
+
+  const batch = writeBatch(db);
+  let hasWrites = false;
+
+  if (linkedInvoice?.id) {
+    batch.update(doc(db, INVOICES_COLLECTION, linkedInvoice.id), {
+      cashAmt,
+      bankAmt,
+      creditAmt: pendingAmt,
+      updatedAt: serverTimestamp(),
+    });
+    hasWrites = true;
+  }
+
+  if (linkedAssignment) {
+    const assignId = linkedAssignment.id || linkedAssignment.invoiceId;
+    if (assignId) {
+      const assignUpdate: Record<string, unknown> = {
+        paidAmt: cashAmt,
+        transferAmt: bankAmt,
+        pendingAmt,
+        updatedAt: serverTimestamp(),
+      };
+      if (linkedAssignment.status === 'completed') {
+        assignUpdate.adminApproved = true;
+        assignUpdate.adminApprovedAt = serverTimestamp();
+        if (cleanAdminEmail) {
+          assignUpdate.adminApprovedBy = cleanAdminEmail;
+        }
+      }
+      batch.update(doc(db, ASSIGNMENTS_COLLECTION, assignId), assignUpdate);
+      hasWrites = true;
+    }
+  }
+
+  if (!hasWrites) return;
+  try {
+    await batch.commit();
+  } catch (error) {
+    handleFirestoreError(
+      error,
+      OperationType.UPDATE,
+      linkedAssignment
+        ? `${ASSIGNMENTS_COLLECTION}/${linkedAssignment.id || linkedAssignment.invoiceId}`
+        : `${INVOICES_COLLECTION}/${linkedInvoice?.id}`
+    );
+  }
+}
+
+/**
+ * Syncs a DeliveryAssignment payment/approval update back to its linked
+ * `billing_invoices` and `entries`/`shop_entries` documents so Admin All Sales,
+ * Hero Cash/Transfer totals, Cash Pending, Ledgers, and Billing stay identical.
+ */
+export async function syncInvoiceAndEntryFromAssignmentInCloud(params: {
+  assignment: DeliveryAssignment;
+  linkedInvoice?: BillingInvoice | null;
+  paidCash: number;
+  paidTransfer: number;
+  pendingAmt: number;
+}): Promise<{ payStatus: PaymentStatus; paidAmt: number } | null> {
+  const { assignment, linkedInvoice, paidCash, paidTransfer, pendingAmt } = params;
+  const cashVal = roundMoney(Math.max(0, paidCash));
+  const transferVal = roundMoney(Math.max(0, paidTransfer));
+  const pendVal = roundMoney(Math.max(0, pendingAmt));
+  const totalPaid = roundMoney(cashVal + transferVal);
+  const nextPayStatus: PaymentStatus =
+    totalPaid <= 0.01 ? 'pending' : transferVal > cashVal ? 'transfer' : 'cash';
+
+  const batch = writeBatch(db);
+  let hasWrites = false;
+
+  if (linkedInvoice?.id) {
+    batch.update(doc(db, INVOICES_COLLECTION, linkedInvoice.id), {
+      cashAmt: cashVal,
+      bankAmt: transferVal,
+      creditAmt: pendVal,
+      updatedAt: serverTimestamp(),
+    });
+    hasWrites = true;
+  }
+
+  const targetEntryId = linkedInvoice?.entryId;
+  const targetSheet: SheetId = linkedInvoice?.sheet || assignment.sheet;
+  if (targetEntryId) {
+    batch.update(doc(db, entryCol(targetSheet), targetEntryId), {
+      payStatus: nextPayStatus,
+      paidAmt: totalPaid,
+      updatedAt: serverTimestamp(),
+    });
+    hasWrites = true;
+  }
+
+  if (!hasWrites) return null;
+  try {
+    await batch.commit();
+    return { payStatus: nextPayStatus, paidAmt: totalPaid };
+  } catch (error) {
+    handleFirestoreError(
+      error,
+      OperationType.UPDATE,
+      targetEntryId
+        ? `${entryCol(targetSheet)}/${targetEntryId}`
+        : `${INVOICES_COLLECTION}/${linkedInvoice?.id}`
+    );
+    return null;
+  }
+}
+

@@ -38,6 +38,7 @@ import {
 } from '../types/warehouse';
 import { SheetSwitcher } from './SheetSwitcher';
 import { useI18n } from '../lib/i18n';
+import { DateInputField } from './DatePickerBar';
 
 interface AddEntryViewProps {
   state: WarehouseState;
@@ -449,42 +450,20 @@ export const AddEntryView: React.FC<AddEntryViewProps> = ({
 
   return (
     <div className="max-w-4xl mx-auto space-y-4 pb-24 lg:pb-8">
-      {/* Header */}
       <div className="flex items-center justify-between gap-2">
-        <div className="min-w-0 flex-1">
-          <h1 className="text-lg sm:text-2xl font-bold tracking-tight text-[#141A17] dark:text-white truncate leading-tight">
-            {isEditing
-              ? isSalesman
-                ? draft.t === 'sale'
-                  ? t('edit_sale')
-                  : `${t('edit')} ${entryTypeMeta?.shortLabel || ''}`
-                : `Edit ${effectiveSheet === 'shop' ? t('shop') : t('warehouse')}`
-              : isSalesman
-              ? draft.t === 'sale'
-                ? t('new_sale')
-                : draft.t === 'ret'
-                ? t('new_return')
-                : `${entryTypeMeta?.shortLabel || t('new_sale')}`
-              : isShopOnly
-              ? 'Shop Entry'
-              : isWarehouseOnly
-              ? 'WH Entry'
-              : t('new_entry')}
-          </h1>
-          <p className="text-[11px] sm:text-xs text-slate-500 dark:text-slate-400 truncate leading-tight mt-0.5">
-            {isSimpleStockIn
-              ? `${effectiveSheet === 'shop' ? 'Shop' : 'WH'} Stock In · ${date}`
-              : isSalesman
-              ? `${effectiveSheet === 'shop' ? 'Shop' : 'WH'} · ${lockedRepName || 'No rep'}`
-              : isShopOnly
-              ? 'Shop bill'
-              : isWarehouseOnly
-              ? 'WH bill'
-              : effectiveSheet === 'shop'
-              ? 'Shop counter'
-              : 'WH bill'}
-          </p>
-        </div>
+        <p className="text-xs text-slate-500 dark:text-slate-400 truncate flex-1 min-w-0">
+          {isSimpleStockIn
+            ? `${effectiveSheet === 'shop' ? 'Shop' : 'WH'} Stock In · ${date}`
+            : isSalesman
+            ? `${effectiveSheet === 'shop' ? 'Shop' : 'WH'} · ${lockedRepName || 'No rep'}`
+            : isShopOnly
+            ? 'Shop bill'
+            : isWarehouseOnly
+            ? 'WH bill'
+            : effectiveSheet === 'shop'
+            ? 'Shop counter'
+            : 'WH bill'}
+        </p>
 
         <div className="flex items-center gap-1.5 shrink-0">
           {!isEditing && !isSheetLocked && (
@@ -608,12 +587,11 @@ export const AddEntryView: React.FC<AddEntryViewProps> = ({
               >
                 Date
               </label>
-              <input
+              <DateInputField
                 id="entry-date"
-                type="date"
                 value={date}
-                onChange={(e) => e.target.value && onDateChange(e.target.value)}
-                className="w-full min-h-[44px] px-3 py-2 rounded-xl bg-[#eef4f1] dark:bg-[#1c2420] border border-[#cfddd6] dark:border-[#314139] text-sm font-medium text-[#141A17] dark:text-white focus:outline-none focus:ring-2 focus:ring-[#c8ff4d]/40 focus:border-[#a8e328]"
+                onChange={(d) => d && onDateChange(d)}
+                ariaLabel="Entry date"
               />
             </div>
 

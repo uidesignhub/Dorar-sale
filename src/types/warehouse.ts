@@ -312,6 +312,12 @@ export interface DeliveryAssignment {
   invoiceProofData?: string;
   /** Server timestamp (ms) when settlement/completion was first saved (starts 10-min edit lock) */
   settlementSavedAtMs?: number;
+  /** True only after Admin explicitly approves the completed salesman bill (or settles it as Paid) */
+  adminApproved?: boolean;
+  /** Server timestamp (ms) when Admin approved the bill */
+  adminApprovedAtMs?: number;
+  /** Normalized email of the Admin who approved the bill */
+  adminApprovedBy?: string;
 }
 
 export type NotificationType =

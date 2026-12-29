@@ -65,6 +65,7 @@ import { ConfirmSheet } from './ConfirmSheet';
 import { PWAInstallButton } from './PWAInstallButton';
 import { ProfileAvatar } from './ProfileAvatar';
 import { LanguageSwitcher, useI18n } from '../lib/i18n';
+import { DateInputField, MonthInputField } from './DatePickerBar';
 
 interface MoreViewProps {
   state: WarehouseState;
@@ -513,20 +514,15 @@ export const MoreView: React.FC<MoreViewProps> = ({
 
   return (
     <div className="space-y-4">
-      <div>
-        <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-[#141A17] dark:text-white">
-          {isRestrictedStaff ? t('account_settings') : t('tools_permissions')}
-        </h1>
-        <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400">
-          {isSalesman
-            ? assignedDisplayName || assignedRepName || ''
-            : isShopOnly
-            ? t('shop_staff_subtitle')
-            : isWarehouseOnly
-            ? t('wh_staff_subtitle')
-            : t('admin_tools_subtitle')}
-        </p>
-      </div>
+      <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400">
+        {isSalesman
+          ? assignedDisplayName || assignedRepName || ''
+          : isShopOnly
+          ? t('shop_staff_subtitle')
+          : isWarehouseOnly
+          ? t('wh_staff_subtitle')
+          : t('admin_tools_subtitle')}
+      </p>
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 items-start">
         {/* Account & Role Card */}
@@ -892,7 +888,7 @@ export const MoreView: React.FC<MoreViewProps> = ({
                       onClick={() => setPendingDeleteAvatar(MAIN_ADMIN_EMAIL)}
                       aria-label={`Delete photo for ${MAIN_ADMIN_EMAIL}`}
                       title="Delete photo"
-                      className="min-h-[36px] min-w-[36px] flex items-center justify-center rounded-lg border border-red-200 dark:border-red-900/50 text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/30 disabled:opacity-60"
+                      className="min-h-[36px] min-w-[36px] flex items-center justify-center rounded-full bg-transparent text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/30 disabled:opacity-60 transition-colors cursor-pointer"
                     >
                       <Trash2 className="w-3.5 h-3.5" />
                     </button>
@@ -1049,7 +1045,7 @@ export const MoreView: React.FC<MoreViewProps> = ({
                               onClick={() => setPendingDeleteAvatar(memberKey)}
                               aria-label={`Delete photo for ${member.email}`}
                               title="Delete photo"
-                              className="min-h-[36px] min-w-[36px] flex items-center justify-center rounded-lg border border-red-200 dark:border-red-900/50 text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/30 disabled:opacity-60"
+                              className="min-h-[36px] min-w-[36px] flex items-center justify-center rounded-full bg-transparent text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/30 disabled:opacity-60 transition-colors cursor-pointer"
                             >
                               <Trash2 className="w-3.5 h-3.5" />
                             </button>
@@ -1246,20 +1242,18 @@ export const MoreView: React.FC<MoreViewProps> = ({
             <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-end">
               <label className="sm:col-span-4 space-y-1 text-xs font-semibold text-slate-500 dark:text-slate-400">
                 <span>{t('from_date')}</span>
-                <input
-                  type="date"
+                <DateInputField
                   value={rangeFrom}
-                  onChange={(e) => e.target.value && setRangeFrom(e.target.value)}
-                  className="w-full min-h-[44px] px-3 py-2 rounded-xl bg-[#eef4f1] dark:bg-[#1c2420] border border-[#cfddd6] dark:border-[#314139] text-sm font-num text-[#141A17] dark:text-white"
+                  onChange={(d) => d && setRangeFrom(d)}
+                  ariaLabel={t('from_date')}
                 />
               </label>
               <label className="sm:col-span-4 space-y-1 text-xs font-semibold text-slate-500 dark:text-slate-400">
                 <span>{t('to_date')}</span>
-                <input
-                  type="date"
+                <DateInputField
                   value={rangeTo}
-                  onChange={(e) => e.target.value && setRangeTo(e.target.value)}
-                  className="w-full min-h-[44px] px-3 py-2 rounded-xl bg-[#eef4f1] dark:bg-[#1c2420] border border-[#cfddd6] dark:border-[#314139] text-sm font-num text-[#141A17] dark:text-white"
+                  onChange={(d) => d && setRangeTo(d)}
+                  ariaLabel={t('to_date')}
                 />
               </label>
               <button
@@ -1584,16 +1578,16 @@ export const MoreView: React.FC<MoreViewProps> = ({
               </button>
             </div>
             <div className="space-y-3">
-              <label className="block space-y-1 text-xs font-semibold text-slate-500 dark:text-slate-400">
+              <div className="block space-y-1 text-xs font-semibold text-slate-500 dark:text-slate-400">
                 <span>Month</span>
-                <input
-                  type="month"
-                  required
+                <MonthInputField
                   value={targetModal.month}
-                  onChange={(e) => setTargetModal({ ...targetModal, month: e.target.value })}
-                  className="w-full min-h-[42px] px-3 rounded-xl bg-[#eef4f1] dark:bg-[#1c2420] border border-[#cfddd6] dark:border-[#314139] text-sm font-num text-[#141A17] dark:text-white"
+                  onChange={(m) => setTargetModal({ ...targetModal, month: m })}
+                  ariaLabel="Target month"
+                  placeholder="Select month"
+                  title="Target Month"
                 />
-              </label>
+              </div>
               <label className="block space-y-1 text-xs font-semibold text-slate-500 dark:text-slate-400">
                 <span>Sales Target (SAR)</span>
                 <input

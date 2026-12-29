@@ -604,6 +604,9 @@
         "pendingAmt": { "type": "number", "description": "Remaining pending balance on delivery." },
         "invoiceProofData": { "type": "string", "minLength": 30, "maxLength": 45000, "pattern": "^data:image/(jpeg|webp|png);base64,[A-Za-z0-9+/=]+$", "description": "Compressed data URL of uploaded signed invoice photo." },
         "settlementSavedAt": { "type": "string", "format": "date-time", "description": "Immutable server timestamp when delivery settlement was first saved (10-minute salesman edit lock)." },
+        "adminApproved": { "type": "boolean", "description": "Admin-only flag controlling when a completed salesman bill moves into Paid or Cash Pending tabs." },
+        "adminApprovedAt": { "type": "string", "format": "date-time", "description": "Server timestamp when Admin approved the delivery bill." },
+        "adminApprovedBy": { "type": "string", "maxLength": 128, "description": "Email of the Admin who approved the delivery bill." },
         "createdBy": { "type": "string", "maxLength": 128 },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }

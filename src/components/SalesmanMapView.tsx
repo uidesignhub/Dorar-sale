@@ -146,28 +146,10 @@ export const SalesmanMapView: React.FC<SalesmanMapViewProps> = ({
 
   return (
     <div className="space-y-4">
-      {/* Header */}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-3 min-w-0">
-          {onBack && (
-            <button
-              type="button"
-              onClick={onBack}
-              className="w-10 h-10 rounded-xl border border-[#cfddd6] dark:border-[#26322c] bg-white dark:bg-[#141A17] text-[#141A17] dark:text-white flex items-center justify-center shrink-0 hover:bg-[#eef4f1] dark:hover:bg-[#1c2420]"
-              aria-label="Back"
-            >
-              <ArrowLeft className="w-4 h-4" />
-            </button>
-          )}
-          <div className="min-w-0">
-            <h1 className="text-xl sm:text-2xl font-bold text-[#141A17] dark:text-white truncate">
-              Salesman Live Locations
-            </h1>
-            <p className="text-xs text-slate-500 dark:text-slate-400">
-              Latest shared GPS pins and invoice delivery check-ins
-            </p>
-          </div>
-        </div>
+        <p className="text-xs text-slate-500 dark:text-slate-400">
+          Latest shared GPS pins and invoice delivery check-ins
+        </p>
         {onOpenBilling && (
           <button
             type="button"

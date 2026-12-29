@@ -29,6 +29,8 @@ import {
   Truck,
   UserCheck,
   Users,
+  Volume2,
+  VolumeX,
   Wallet,
   Wrench,
   X,
@@ -93,6 +95,13 @@ import { NotificationBell } from './components/NotificationBell';
 import { PWAInstallButton } from './components/PWAInstallButton';
 import { BrandLogo } from './components/BrandLogo';
 import { SplitLogoSplash } from './components/SplitLogoSplash';
+import {
+  isSplashMuted,
+  setSplashMuted,
+  startSplashMusic,
+  stopSplashMusic,
+  unlockAndPlaySplashMusic,
+} from './lib/splashAudio';
 import { DuplicateMergeModal } from './components/DuplicateMergeModal';
 import { ProfileAvatar } from './components/ProfileAvatar';
 import { PackingLoadingView } from './components/PackingLoadingView';
@@ -155,9 +164,11 @@ import {
   saveBillingInvoiceInCloud,
   subscribeBillingCustomers,
   subscribeBillingInvoices,
+  updateBillingCustomerInCloud,
 } from './lib/billingStore';
 import {
   ActionReminderItem,
+  approveDeliveryAssignmentInCloud,
   completeDeliveryInCloud,
   deleteDeliveryAssignmentInCloud,
   deleteNotificationInCloud,
@@ -174,6 +185,8 @@ import {
   subscribeDeliveryAssignments,
   subscribeSalesmanLocations,
   syncAssignmentForInvoice,
+  syncInvoiceAndEntryFromAssignmentInCloud,
+  syncPaymentFromEntryInCloud,
   updateDeliverySettlementInCloud,
   updateSalesmanLocationInCloud,
   uploadDeliveryInvoiceProofInCloud,
@@ -431,7 +444,14 @@ const emptySheetData = (): SheetData => ({
 export function App() {
   const { t } = useI18n();
   const [authReady, setAuthReady] = useState(false);
-  const [splashMinDone, setSplashMinDone] = useState(false);
+  const [splashMinDone, setSplashMinDone] = useState<boolean>(() => {
+    try {
+      return typeof window !== 'undefined' && window.sessionStorage.getItem('dorar_splash_done') === '1';
+    } catch {
+      return false;
+    }
+  });
+  const [splashMutedState, setSplashMutedState] = useState<boolean>(() => isSplashMuted());
   const [user, setUser] = useState<User | null>(null);
   const [userRole, setUserRole] = useState<UserRole | null>(null);
   const [userProfile, setUserProfile] = useState<StaffProfile | null>(null);
@@ -472,12 +492,17 @@ export function App() {
   const [delivNavNonce, setDelivNavNonce] = useState(0);
   const [billingNavPreset, setBillingNavPreset] = useState<{
     mode: 'form' | 'list';
-    payFilter: 'all' | 'to_deliver' | 'cash_pending' | 'paid';
+    payFilter: 'all' | 'to_approve' | 'to_deliver' | 'cash_pending' | 'paid';
     nonce: number;
   }>({ mode: 'form', payFilter: 'all', nonce: 0 });
+  const [salesmenNavPreset, setSalesmenNavPreset] = useState<{
+    repKey: string | null;
+    nonce: number;
+  }>({ repKey: null, nonce: 0 });
   const [collectPrefillCustomer, setCollectPrefillCustomer] = useState<string>('');
   const [billingInvoices, setBillingInvoices] = useState<BillingInvoice[]>([]);
   const [billingCustomers, setBillingCustomers] = useState<BillingCustomer[]>([]);
+  const autoSavedCustomerKeysRef = useRef<Set<string>>(new Set());
   const [deliveryAssignments, setDeliveryAssignments] = useState<DeliveryAssignment[]>([]);
   const [appNotifications, setAppNotifications] = useState<AppNotification[]>([]);
   const [salesmanLocations, setSalesmanLocations] = useState<SalesmanLocation[]>([]);
@@ -527,6 +552,7 @@ export function App() {
   const [cloudNotice, setCloudNotice] = useState<string | null>(null);
   const toastTimerRef = useRef<number | null>(null);
   const configDebounceRef = useRef<{ warehouse?: number; shop?: number }>({});
+  const autoLoadedDatesRef = useRef<Set<string>>(new Set());
   const signingOutRef = useRef(false);
   const whConfigRef = useRef(whConfig);
   const shopConfigRef = useRef(shopConfig);
@@ -592,6 +618,27 @@ export function App() {
     [showToast]
   );
 
+  const handleClientBalanceErr = useCallback(
+    (err: unknown) => reportCloudError(err, 'Client balance'),
+    [reportCloudError]
+  );
+  const handleEmpAdvanceErr = useCallback(
+    (err: unknown) => reportCloudError(err, 'Employee advances'),
+    [reportCloudError]
+  );
+  const handleExpensesErr = useCallback(
+    (err: unknown) => reportCloudError(err, 'Expenses'),
+    [reportCloudError]
+  );
+  const handleGhadheerErr = useCallback(
+    (err: unknown) => reportCloudError(err, 'Ghadheer ledger'),
+    [reportCloudError]
+  );
+  const handlePackingErr = useCallback(
+    (err: unknown) => reportCloudError(err, 'Packing & loading'),
+    [reportCloudError]
+  );
+
   if (fatalError) {
     throw fatalError;
   }
@@ -636,15 +683,69 @@ export function App() {
     setDraft(emptyDraft('warehouse'));
   }, []);
 
-  // Single-shot minimum splash playback so the first-load DORAR | DAMMAM -> icon morph finishes smoothly
+  // Single-shot splash playback once per session so DORAR | DAMMAM -> icon morph never repeats
   useEffect(() => {
+    if (splashMinDone) return;
     const prefersReduced =
       typeof window !== 'undefined' &&
       window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
     const ms = prefersReduced ? 300 : 3400;
-    const timer = window.setTimeout(() => setSplashMinDone(true), ms);
+    const timer = window.setTimeout(() => {
+      try {
+        window.sessionStorage.setItem('dorar_splash_done', '1');
+      } catch {
+        // Ignore storage errors
+      }
+      setSplashMinDone(true);
+    }, ms);
     return () => window.clearTimeout(timer);
-  }, []);
+  }, [splashMinDone]);
+
+  // Play ambient background music during the splash screen (gracefully unlocks on first tap if browser blocks autoplay)
+  const showingLoadingSplash = !authReady || !splashMinDone;
+  useEffect(() => {
+    if (!showingLoadingSplash) {
+      stopSplashMusic(0.55);
+      return;
+    }
+    if (splashMutedState) {
+      stopSplashMusic(0.25);
+      return;
+    }
+    let cancelled = false;
+    const cleanupUnlockListeners = () => {
+      window.removeEventListener('pointerdown', handleUnlock);
+      window.removeEventListener('keydown', handleUnlock);
+    };
+    const handleUnlock = () => {
+      if (cancelled) return;
+      void unlockAndPlaySplashMusic().then((ok) => {
+        if (ok) cleanupUnlockListeners();
+      });
+    };
+    void startSplashMusic().then((status) => {
+      if (cancelled) return;
+      if (status === 'blocked') {
+        window.addEventListener('pointerdown', handleUnlock, { passive: true });
+        window.addEventListener('keydown', handleUnlock, { passive: true });
+      }
+    });
+    return () => {
+      cancelled = true;
+      cleanupUnlockListeners();
+    };
+  }, [showingLoadingSplash, splashMutedState]);
+
+  const toggleSplashSound = () => {
+    const nextMuted = !splashMutedState;
+    setSplashMutedState(nextMuted);
+    setSplashMuted(nextMuted);
+    if (nextMuted) {
+      stopSplashMusic(0.2);
+    } else {
+      void unlockAndPlaySplashMusic(true);
+    }
+  };
 
   // Auth listener + redirect result recovery for standalone PWAs
   useEffect(() => {
@@ -813,7 +914,7 @@ export function App() {
         })
       );
     }
-    if (tab === 'live_locations' || tab === 'salesmen') {
+    if (tab === 'day' || tab === 'live_locations' || tab === 'salesmen') {
       unsubs.push(
         subscribeSalesmanLocations({ isAdmin: true }, setSalesmanLocations, (err) => {
           if (signingOutRef.current || !auth.currentUser) return;
@@ -829,17 +930,19 @@ export function App() {
         })
       );
     }
-    if (tab === 'field_review') {
-      unsubs.push(
-        subscribeSalesmanVisits(null, setSalesmanVisits, (err) => {
-          if (signingOutRef.current || !auth.currentUser) return;
-          reportCloudError(err, 'Visits review sync');
-        })
-      );
+    if (tab === 'day' || tab === 'field_review' || tab === 'salesmen') {
       unsubs.push(
         subscribeSalesmanAttendance(null, setSalesmanAttendance, (err) => {
           if (signingOutRef.current || !auth.currentUser) return;
           reportCloudError(err, 'Attendance review sync');
+        })
+      );
+    }
+    if (tab === 'day' || tab === 'field_review') {
+      unsubs.push(
+        subscribeSalesmanVisits(null, setSalesmanVisits, (err) => {
+          if (signingOutRef.current || !auth.currentUser) return;
+          reportCloudError(err, 'Visits review sync');
         })
       );
       unsubs.push(
@@ -1000,18 +1103,6 @@ export function App() {
         reportCloudError(err, 'Deliveries sync');
       }
     );
-    const unsubLoc = subscribeSalesmanLocations(
-      { isAdmin: false, email: userEmailForAvatar },
-      setSalesmanLocations,
-      (err) => {
-        if (signingOutRef.current || !auth.currentUser) return;
-        reportCloudError(err, 'Location sync');
-      }
-    );
-    const unsubCust = subscribeBillingCustomers(setBillingCustomers, (err) => {
-      if (signingOutRef.current || !auth.currentUser) return;
-      reportCloudError(err, 'Customers sync');
-    });
     const unsubReceipts = subscribeSalesmanReceipts(
       userEmailForAvatar,
       setSalesmanReceipts,
@@ -1020,50 +1111,89 @@ export function App() {
         reportCloudError(err, 'Receipts sync');
       }
     );
-    const unsubVisits = subscribeSalesmanVisits(
-      userEmailForAvatar,
-      setSalesmanVisits,
-      (err) => {
-        if (signingOutRef.current || !auth.currentUser) return;
-        reportCloudError(err, 'Visits sync');
-      }
-    );
-    const unsubAttendance = subscribeSalesmanAttendance(
-      userEmailForAvatar,
-      setSalesmanAttendance,
-      (err) => {
-        if (signingOutRef.current || !auth.currentUser) return;
-        reportCloudError(err, 'Attendance sync');
-      }
-    );
-    const unsubTargets = subscribeSalesmanTargets(
-      userEmailForAvatar,
-      setSalesmanTargets,
-      (err) => {
-        if (signingOutRef.current || !auth.currentUser) return;
-        reportCloudError(err, 'Targets sync');
-      }
-    );
-    const unsubDayCloses = subscribeSalesmanDayCloses(
-      userEmailForAvatar,
-      setSalesmanDayCloses,
-      (err) => {
-        if (signingOutRef.current || !auth.currentUser) return;
-        reportCloudError(err, 'Day close sync');
-      }
-    );
     return () => {
       unsub();
       unsubAssign();
-      unsubLoc();
-      unsubCust();
       unsubReceipts();
-      unsubVisits();
-      unsubAttendance();
-      unsubTargets();
-      unsubDayCloses();
     };
   }, [authReady, uid, userRole, salesmanRepName, userEmailForAvatar, reportCloudError]);
+
+  // Lazy Salesman live subscriptions (subscribe only when needed for the open tab / live GPS to cut initial reads)
+  useEffect(() => {
+    if (!authReady || !uid || userRole !== 'salesman' || !userEmailForAvatar) return;
+    const unsubs: (() => void)[] = [];
+    if (tab === 'deliveries' || tab === 'sm_customers' || tab === 'sm_collections') {
+      unsubs.push(
+        subscribeBillingCustomers(setBillingCustomers, (err) => {
+          if (signingOutRef.current || !auth.currentUser) return;
+          reportCloudError(err, 'Customers sync');
+        })
+      );
+    }
+    if (liveGpsOn || tab === 'deliveries') {
+      unsubs.push(
+        subscribeSalesmanLocations(
+          { isAdmin: false, email: userEmailForAvatar },
+          setSalesmanLocations,
+          (err) => {
+            if (signingOutRef.current || !auth.currentUser) return;
+            reportCloudError(err, 'Location sync');
+          }
+        )
+      );
+    }
+    if (tab === 'deliveries') {
+      unsubs.push(
+        subscribeSalesmanVisits(
+          userEmailForAvatar,
+          setSalesmanVisits,
+          (err) => {
+            if (signingOutRef.current || !auth.currentUser) return;
+            reportCloudError(err, 'Visits sync');
+          }
+        )
+      );
+    }
+    if (tab === 'day' || tab === 'sm_utilities') {
+      unsubs.push(
+        subscribeSalesmanAttendance(
+          userEmailForAvatar,
+          setSalesmanAttendance,
+          (err) => {
+            if (signingOutRef.current || !auth.currentUser) return;
+            reportCloudError(err, 'Attendance sync');
+          }
+        )
+      );
+    }
+    if (tab === 'day' || tab === 'sm_reports') {
+      unsubs.push(
+        subscribeSalesmanTargets(
+          userEmailForAvatar,
+          setSalesmanTargets,
+          (err) => {
+            if (signingOutRef.current || !auth.currentUser) return;
+            reportCloudError(err, 'Targets sync');
+          }
+        )
+      );
+    }
+    if (tab === 'sm_reports') {
+      unsubs.push(
+        subscribeSalesmanDayCloses(
+          userEmailForAvatar,
+          setSalesmanDayCloses,
+          (err) => {
+            if (signingOutRef.current || !auth.currentUser) return;
+            reportCloudError(err, 'Day close sync');
+          }
+        )
+      );
+    }
+    return () => {
+      unsubs.forEach((fn) => fn());
+    };
+  }, [authReady, uid, userRole, userEmailForAvatar, tab, liveGpsOn, reportCloudError]);
 
   // Real-time notifications listener for Admin & Salesman
   useEffect(() => {
@@ -1254,11 +1384,24 @@ export function App() {
     const unsub = subscribeOwnStaffProfile(userEmailForAvatar, (profile) => {
       if (profile) {
         setUserProfile(profile);
-        if (profile.role === 'salesman') {
-          setTab((curr) =>
-            isSalesmanTabAllowed(curr, profile) ? curr : firstAllowedSalesmanTab(profile)
-          );
+        if (profile.role !== 'salesman') {
+          setUserRole(profile.role);
+          if (profile.role === 'shop_staff') {
+            setScope('shop');
+            setDraft(emptyDraft('shop'));
+            setTab('day');
+          } else if (profile.role === 'warehouse_staff') {
+            setScope('warehouse');
+            setDraft(emptyDraft('warehouse'));
+            setTab('day');
+          } else if (profile.role === 'admin') {
+            setTab((cur) => (SALESMAN_ONLY_TABS.includes(cur) ? 'day' : cur));
+          }
+          return;
         }
+        setTab((cur) =>
+          isSalesmanTabAllowed(cur, profile) ? cur : firstAllowedSalesmanTab(profile)
+        );
       }
     });
     return unsub;
@@ -1834,6 +1977,28 @@ export function App() {
     }
     try {
       await updateEntryPaymentInCloud(sheet, targetId, patch);
+      const linkedInvoice =
+        userRole === 'admin'
+          ? billingInvoices.find((inv) => inv.entryId === targetId) || null
+          : null;
+      const linkedAssignment =
+        userRole === 'admin' && linkedInvoice?.id
+          ? deliveryAssignments.find((a) => a.invoiceId === linkedInvoice.id) || null
+          : null;
+      if (userRole === 'admin' && (linkedInvoice || linkedAssignment)) {
+        const entryTotalAmt =
+          Number(entry.amt) > 0
+            ? Number(entry.amt)
+            : calcEntryTotal(sheetData.P, entry.q);
+        await syncPaymentFromEntryInCloud({
+          payStatus: patch.payStatus,
+          paidAmt: patch.paidAmt,
+          entryTotalAmt,
+          linkedInvoice,
+          linkedAssignment,
+          adminEmail: user?.email || '',
+        });
+      }
       const patchFn = (prev: Entry[]) =>
         prev.map((e) =>
           e.id === targetId
@@ -1848,7 +2013,11 @@ export function App() {
       if (sheet === 'shop') setArchShopEntries(patchFn);
       else setArchWhEntries(patchFn);
       const label =
-        patch.payStatus === 'cash'
+        linkedAssignment && linkedAssignment.status === 'completed'
+          ? patch.payStatus === 'pending'
+            ? `Approved & moved to Pending`
+            : `Approved & synced as ${patch.payStatus === 'transfer' ? 'Transfer Paid' : 'Cash Paid'}`
+          : patch.payStatus === 'cash'
           ? `Cash Paid · ${fmtSAR(patch.paidAmt)} received`
           : patch.payStatus === 'transfer'
           ? `Transfer · ${fmtSAR(patch.paidAmt)} received`
@@ -1890,11 +2059,71 @@ export function App() {
 
   const handleSaveBillingInvoice = async (
     invoice: Omit<BillingInvoice, 'id' | 'createdAtMs'>,
-    options?: { existingId?: string; prevSheet?: SheetId; existingEntryId?: string }
+    options?: {
+      existingId?: string;
+      prevSheet?: SheetId;
+      existingEntryId?: string;
+      customerLocation?: { address?: string; lat?: number; lng?: number };
+    }
   ) => {
     if (!user || userRole !== 'admin') return null;
     try {
       const saved = await saveBillingInvoiceInCloud(invoice, user.uid, options);
+      // Auto-save new customer (or update saved location/GPS) in billing_customers
+      const rawCustName = (invoice.customer || '').trim();
+      const custKey = rawCustName.toLowerCase();
+      const locAddr = (options?.customerLocation?.address || '').trim();
+      const locLat = options?.customerLocation?.lat;
+      const locLng = options?.customerLocation?.lng;
+      const hasCoords = typeof locLat === 'number' && typeof locLng === 'number';
+      if (rawCustName && custKey !== 'walk-in' && custKey !== 'walk-in sale') {
+        const existingCust = billingCustomers.find(
+          (c) => c.name.trim().toLowerCase() === custKey
+        );
+        if (existingCust) {
+          const nextAddr = locAddr || existingCust.address || '';
+          const nextPhone = (invoice.customerPhone || '').trim() || existingCust.phone || '';
+          const nextVat = (invoice.customerVatNo || '').trim() || existingCust.vatNo || '';
+          const nextLat = hasCoords ? locLat : existingCust.lat;
+          const nextLng = hasCoords ? locLng : existingCust.lng;
+          const changed =
+            nextAddr !== (existingCust.address || '') ||
+            nextPhone !== (existingCust.phone || '') ||
+            nextVat !== (existingCust.vatNo || '') ||
+            nextLat !== existingCust.lat ||
+            nextLng !== existingCust.lng;
+          if (changed) {
+            try {
+              await updateBillingCustomerInCloud(existingCust, {
+                address: nextAddr,
+                phone: nextPhone,
+                vatNo: nextVat,
+                ...(typeof nextLat === 'number' && typeof nextLng === 'number'
+                  ? { lat: nextLat, lng: nextLng }
+                  : {}),
+              });
+            } catch {
+              // Non-fatal: invoice already saved
+            }
+          }
+        } else if (!autoSavedCustomerKeysRef.current.has(custKey)) {
+          autoSavedCustomerKeysRef.current.add(custKey);
+          try {
+            await addBillingCustomerInCloud(
+              {
+                name: rawCustName,
+                phone: (invoice.customerPhone || '').trim(),
+                vatNo: (invoice.customerVatNo || '').trim(),
+                address: locAddr,
+                ...(hasCoords ? { lat: locLat, lng: locLng } : {}),
+              },
+              user.uid
+            );
+          } catch {
+            autoSavedCustomerKeysRef.current.delete(custKey);
+          }
+        }
+      }
       const assignedEmail = resolveSalesmanEmail(staffList, invoice.rep);
       const prevAssignment = options?.existingId
         ? deliveryAssignments.find((a) => a.invoiceId === options.existingId)
@@ -1968,19 +2197,105 @@ export function App() {
     }
   };
 
+  const handleApproveAssignment = async (assignment: DeliveryAssignment) => {
+    if (!user || userRole !== 'admin') return;
+    try {
+      await approveDeliveryAssignmentInCloud({
+        assignment,
+        adminEmail: user.email || '',
+        uid: user.uid,
+      });
+      const total = Math.max(0, Number(assignment.payable) || 0);
+      const cashVal = Math.max(0, Number(assignment.paidAmt) || 0);
+      const transferVal = Math.max(0, Number(assignment.transferAmt) || 0);
+      const received = cashVal + transferVal;
+      const pending = Math.max(
+        Math.max(0, Math.round((total - received) * 100) / 100),
+        Number(assignment.pendingAmt) || 0
+      );
+      const linkedInvoice =
+        billingInvoices.find((inv) => inv.id === assignment.invoiceId) || null;
+      const syncedEntry = await syncInvoiceAndEntryFromAssignmentInCloud({
+        assignment,
+        linkedInvoice,
+        paidCash: cashVal,
+        paidTransfer: transferVal,
+        pendingAmt: pending,
+      });
+      if (syncedEntry && linkedInvoice?.entryId) {
+        const patchFn = (prev: Entry[]) =>
+          prev.map((e) =>
+            e.id === linkedInvoice.entryId
+              ? { ...e, payStatus: syncedEntry.payStatus, paidAmt: syncedEntry.paidAmt }
+              : e
+          );
+        if (linkedInvoice.sheet === 'shop') setArchShopEntries(patchFn);
+        else setArchWhEntries(patchFn);
+      }
+      showToast(
+        pending <= 0.01 && (total <= 0.01 || received >= total - 0.01)
+          ? `${assignment.invoiceNo}: Approved & synced to Paid`
+          : `${assignment.invoiceNo}: Approved & synced to Cash Pending`
+      );
+    } catch (err) {
+      reportCloudError(err, 'Approve invoice');
+    }
+  };
+
   const handleSettlePendingCash = async (
     assignment: DeliveryAssignment,
     mode: 'cash' | 'transfer'
   ) => {
     if (!user || userRole !== 'admin') return;
     try {
+      const pendingAmt = Math.max(
+        Math.max(
+          0,
+          Math.round(
+            ((Number(assignment.payable) || 0) -
+              ((Number(assignment.paidAmt) || 0) +
+                (Number(assignment.transferAmt) || 0))) *
+              100
+          ) / 100
+        ),
+        Number(assignment.pendingAmt) || 0
+      );
+      const nextCash =
+        mode === 'cash'
+          ? Math.round(((Number(assignment.paidAmt) || 0) + pendingAmt) * 100) / 100
+          : Math.round((Number(assignment.paidAmt) || 0) * 100) / 100;
+      const nextTransfer =
+        mode === 'transfer'
+          ? Math.round(((Number(assignment.transferAmt) || 0) + pendingAmt) * 100) / 100
+          : Math.round((Number(assignment.transferAmt) || 0) * 100) / 100;
+
       await settleDeliveryPendingCashInCloud({
         assignment,
         mode,
         uid: user.uid,
+        adminEmail: user.email || '',
       });
+      const linkedInvoice =
+        billingInvoices.find((inv) => inv.id === assignment.invoiceId) || null;
+      const syncedEntry = await syncInvoiceAndEntryFromAssignmentInCloud({
+        assignment,
+        linkedInvoice,
+        paidCash: nextCash,
+        paidTransfer: nextTransfer,
+        pendingAmt: 0,
+      });
+      if (syncedEntry && linkedInvoice?.entryId) {
+        const patchFn = (prev: Entry[]) =>
+          prev.map((e) =>
+            e.id === linkedInvoice.entryId
+              ? { ...e, payStatus: syncedEntry.payStatus, paidAmt: syncedEntry.paidAmt }
+              : e
+          );
+        if (linkedInvoice.sheet === 'shop') setArchShopEntries(patchFn);
+        else setArchWhEntries(patchFn);
+      }
       showToast(
-        `${assignment.invoiceNo}: Pending cash marked ${mode === 'transfer' ? 'Transfer' : 'Paid'}`
+        `${assignment.invoiceNo}: Approved & synced as ${mode === 'transfer' ? 'Transfer Paid' : 'Cash Paid'}`
       );
     } catch (err) {
       reportCloudError(err, 'Clear pending cash');
@@ -2052,8 +2367,48 @@ export function App() {
     customer: Omit<BillingCustomer, 'id' | 'createdAtMs'>
   ) => {
     if (!user || (userRole !== 'admin' && userRole !== 'salesman')) return null;
+    const custName = (customer.name || '').trim();
+    const custKey = custName.toLowerCase();
+    if (!custName) return null;
+    const existing = billingCustomers.find((c) => c.name.trim().toLowerCase() === custKey);
+    if (existing) {
+      if (userRole === 'admin') {
+        const nextAddr = (customer.address || '').trim() || existing.address || '';
+        const nextPhone = (customer.phone || '').trim() || existing.phone || '';
+        const nextVat = (customer.vatNo || '').trim() || existing.vatNo || '';
+        const hasCoords = typeof customer.lat === 'number' && typeof customer.lng === 'number';
+        const nextLat = hasCoords ? customer.lat : existing.lat;
+        const nextLng = hasCoords ? customer.lng : existing.lng;
+        const changed =
+          nextAddr !== (existing.address || '') ||
+          nextPhone !== (existing.phone || '') ||
+          nextVat !== (existing.vatNo || '') ||
+          nextLat !== existing.lat ||
+          nextLng !== existing.lng;
+        if (changed) {
+          try {
+            const updated = await updateBillingCustomerInCloud(existing, {
+              address: nextAddr,
+              phone: nextPhone,
+              vatNo: nextVat,
+              ...(typeof nextLat === 'number' && typeof nextLng === 'number'
+                ? { lat: nextLat, lng: nextLng }
+                : {}),
+            });
+            showToast(`Customer "${updated.name}" updated`);
+            return updated;
+          } catch (err) {
+            reportCloudError(err, 'Update customer');
+            return existing;
+          }
+        }
+      }
+      showToast(`Customer "${existing.name}" already saved`);
+      return existing;
+    }
     try {
-      const created = await addBillingCustomerInCloud(customer, user.uid);
+      const created = await addBillingCustomerInCloud({ ...customer, name: custName }, user.uid);
+      autoSavedCustomerKeysRef.current.add(custKey);
       showToast(`Customer "${created.name}" saved`);
       return created;
     } catch (err) {
@@ -2193,7 +2548,53 @@ export function App() {
     }
   };
 
+  const handleDashboardDateChange = useCallback(
+    (nextDate: string) => {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(nextDate)) return;
+      setDate(nextDate);
+      if (!user || userRole !== 'admin') return;
+      const today = todayISO();
+      if (nextDate >= today) return;
+      if (autoLoadedDatesRef.current.has(nextDate)) return;
+      autoLoadedDatesRef.current.add(nextDate);
+      setLoadingHistory(true);
+      void loadHistoryByDateRange(nextDate, nextDate, true)
+        .then((res) => {
+          if (res.whEntries.length > 0) {
+            setArchWhEntries((prev) => mergeById(res.whEntries, prev));
+          }
+          if (res.shopEntries.length > 0) {
+            setArchShopEntries((prev) => mergeById(res.shopEntries, prev));
+          }
+          if (res.whCollections.length > 0) {
+            setArchWhCollections((prev) => mergeById(res.whCollections, prev));
+          }
+          if (res.shopCollections.length > 0) {
+            setArchShopCollections((prev) => mergeById(res.shopCollections, prev));
+          }
+          if (res.whExpenses.length > 0) {
+            setArchWhExpenses((prev) => mergeById(res.whExpenses, prev));
+          }
+          if (res.shopExpenses.length > 0) {
+            setArchShopExpenses((prev) => mergeById(res.shopExpenses, prev));
+          }
+          if (res.salesmanExpenses.length > 0) {
+            setArchSalesmanExpenses((prev) => mergeById(res.salesmanExpenses, prev));
+          }
+        })
+        .catch((err) => {
+          autoLoadedDatesRef.current.delete(nextDate);
+          reportCloudError(err, 'Load selected date');
+        })
+        .finally(() => {
+          setLoadingHistory(false);
+        });
+    },
+    [user, userRole, reportCloudError]
+  );
+
   const handleClearLoadedHistory = () => {
+    autoLoadedDatesRef.current.clear();
     setArchWhEntries([]);
     setArchShopEntries([]);
     setArchWhCollections([]);
@@ -2612,6 +3013,19 @@ export function App() {
           aria-hidden="true"
           className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_75%_60%_at_30%_15%,rgba(45,226,196,0.22),transparent_65%),radial-gradient(ellipse_65%_55%_at_80%_90%,rgba(200,255,77,0.18),transparent_60%)]"
         />
+        <button
+          type="button"
+          onClick={toggleSplashSound}
+          aria-label={splashMutedState ? 'Unmute splash music' : 'Mute splash music'}
+          title={splashMutedState ? 'Sound On' : 'Sound Off'}
+          className="absolute top-[calc(16px+env(safe-area-inset-top,0px))] end-4 z-10 w-10 h-10 rounded-full bg-white/10 hover:bg-white/15 border border-white/15 backdrop-blur-sm flex items-center justify-center text-[#c8ff4d] transition-colors cursor-pointer"
+        >
+          {splashMutedState ? (
+            <VolumeX className="w-4 h-4 text-slate-300" />
+          ) : (
+            <Volume2 className="w-4 h-4" />
+          )}
+        </button>
         <div className="relative flex flex-col items-center gap-6 w-full">
           <SplitLogoSplash mode="cinematic" size="loading" />
 
@@ -2667,7 +3081,9 @@ export function App() {
   const salesmanMonthTarget =
     salesmanTargets.find((tg) => tg.month === date.slice(0, 7)) || null;
   const salesmanTodayAttendance =
-    salesmanAttendance.find((a) => a.d === date) || null;
+    salesmanAttendance.find((a) => a.d === date && !a.checkOutAtMs) ||
+    salesmanAttendance.find((a) => a.d === date) ||
+    null;
   const salesmanDisplayName = (
     salesmanRepName ||
     userProfile?.name ||
@@ -2761,7 +3177,13 @@ export function App() {
         more: t('account'),
       }
     : {
-        day: t('dashboard'),
+        day:
+          user?.email
+            ?.split('@')[0]
+            ?.replace(/[._-]+/g, ' ')
+            .trim()
+            .replace(/^./, (c) => c.toUpperCase())
+            .split(' ')[0] || t('dashboard'),
         billing: t('billing'),
         stock: t('stock'),
         add: t('add_entry'),
@@ -2805,8 +3227,8 @@ export function App() {
       <aside className="hidden lg:flex lg:flex-col lg:w-64 lg:fixed lg:inset-y-0 lg:start-0 bg-white dark:bg-[#0f1512]/95 dark:backdrop-blur-md border-e border-[#cfddd6] dark:border-[#26322c] z-30">
         <div className="px-5 py-5 border-b border-[#e2ece7] dark:border-[#26322c] flex items-center gap-3">
           <BrandLogo
-            variant="badge"
-            className="w-10 h-10 shrink-0 shadow-xs"
+            variant="mark"
+            className="w-10 h-10 shrink-0"
             alt="Dorar Warehouse logo"
           />
           <div className="min-w-0 flex-1">
@@ -3101,16 +3523,11 @@ export function App() {
               aria-label={`Back to ${tabTitle[resolveBackTarget()]}`}
               className="min-h-[44px] ps-1 pe-2.5 flex items-center gap-2 rounded-xl hover:bg-[#e2ece7] dark:hover:bg-[#222c27] transition-colors shrink-0 min-w-0"
             >
-              <span className="w-9 h-9 rounded-xl bg-[#eef4f1] dark:bg-[#1c2420] border border-[#cfddd6] dark:border-[#314139] text-[#141A17] dark:text-[#c8ff4d] flex items-center justify-center shrink-0">
-                <ArrowLeft className="w-4 h-4 rtl:rotate-180" />
+              <span className="w-9 h-9 rounded-full bg-transparent text-[#141A17] dark:text-[#c8ff4d] flex items-center justify-center shrink-0">
+                <ArrowLeft className="w-5 h-5 rtl:rotate-180" />
               </span>
-              <span className="min-w-0 text-start">
-                <span className="block text-base font-bold tracking-tight text-[#141A17] dark:text-white truncate max-w-[160px] leading-tight">
-                  {tabTitle[tab]}
-                </span>
-                <span className="block text-[10px] font-semibold text-slate-500 dark:text-slate-400 truncate max-w-[160px] leading-tight">
-                  ← {tabTitle[resolveBackTarget()]}
-                </span>
+              <span className="text-base font-bold tracking-tight text-[#141A17] dark:text-white truncate max-w-[200px]">
+                {tabTitle[tab]}
               </span>
             </button>
           ) : (
@@ -3121,8 +3538,8 @@ export function App() {
               className="min-h-[44px] px-1.5 flex items-center gap-2 rounded-xl hover:bg-[#e2ece7] dark:hover:bg-[#222c27] transition-colors shrink-0"
             >
               <BrandLogo
-                variant="badge"
-                className="w-8 h-8 shrink-0 shadow-xs"
+                variant="mark"
+                className="w-8 h-8 shrink-0"
                 alt="Dorar logo"
               />
               <span className="text-base font-bold tracking-tight text-[#141A17] dark:text-white truncate max-w-[140px]">
@@ -3176,19 +3593,21 @@ export function App() {
       {/* Main Content Area */}
       <main className="relative flex-1 lg:ps-64 pb-[calc(76px+env(safe-area-inset-bottom,0px))] lg:pb-10">
         <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-3 sm:py-6 space-y-4">
-          {tab !== (isSalesman ? firstAllowedSalesmanTab(userProfile) : 'day') &&
-            !PAGES_WITH_OWN_BACK.has(tab) && (
-              <div className="hidden lg:flex items-center">
-                <button
-                  type="button"
-                  onClick={goBack}
-                  className="min-h-[36px] px-3 py-1.5 rounded-xl bg-white dark:bg-[#141A17] border border-[#cfddd6] dark:border-[#26322c] hover:border-[#a8e328] text-xs font-bold text-[#141A17] dark:text-slate-200 inline-flex items-center gap-1.5 transition-colors"
-                >
-                  <ArrowLeft className="w-3.5 h-3.5 rtl:rotate-180" />
-                  <span>Back to {tabTitle[resolveBackTarget()]}</span>
-                </button>
-              </div>
-            )}
+          {tab !== (isSalesman ? firstAllowedSalesmanTab(userProfile) : 'day') && (
+            <div className="hidden lg:flex items-center gap-2 pb-1">
+              <button
+                type="button"
+                onClick={goBack}
+                aria-label={`Back to ${tabTitle[resolveBackTarget()]}`}
+                className="w-9 h-9 rounded-full bg-transparent hover:bg-[#e2ece7]/80 dark:hover:bg-white/10 text-[#141A17] dark:text-[#c8ff4d] flex items-center justify-center shrink-0 transition-colors cursor-pointer"
+              >
+                <ArrowLeft className="w-5 h-5 rtl:rotate-180" />
+              </button>
+              <h1 className="text-xl font-bold tracking-tight text-[#141A17] dark:text-white truncate">
+                {tabTitle[tab]}
+              </h1>
+            </div>
+          )}
 
           {gmpQuotaExceeded && (
             <div className="bg-amber-50 border border-amber-200 text-amber-900 px-4 py-2.5 text-xs md:text-sm text-center sticky top-0 z-50 shadow-sm rounded-xl">
@@ -3541,20 +3960,24 @@ export function App() {
               attendance={salesmanAttendance}
               initialTab={utilInitialTab}
               onCheckIn={async (item) => {
-                if (!user) return;
+                if (!user) return false;
                 try {
                   await checkInAttendanceInCloud(item, user.uid);
                   showToast('Shift started · Checked In');
+                  return true;
                 } catch (err) {
                   reportCloudError(err, 'Check in');
+                  return false;
                 }
               }}
               onCheckOut={async (docId, coords) => {
                 try {
                   await checkOutAttendanceInCloud(docId, coords);
                   showToast('Shift ended · Checked Out');
+                  return true;
                 } catch (err) {
                   reportCloudError(err, 'Check out');
+                  return false;
                 }
               }}
               onOpenAccount={() => switchTab('more')}
@@ -3607,7 +4030,8 @@ export function App() {
                 scope={isShopOnly ? 'shop' : isWarehouseOnly ? 'warehouse' : scope}
                 onScopeChange={isRestrictedStaff ? () => {} : setScope}
                 date={date}
-                onDateChange={setDate}
+                onDateChange={handleDashboardDateChange}
+                loadingDate={loadingHistory}
                 onAddNew={(targetSheet) => {
                   const allowedSheet: SheetId = isShopOnly
                     ? 'shop'
@@ -3631,6 +4055,16 @@ export function App() {
                 salesmanReceipts={userRole === 'admin' ? salesmanReceipts : undefined}
                 salesmanExpenses={userRole === 'admin' ? mergedSalesmanExpenses : undefined}
                 detailedExpenses={userRole === 'admin' ? detailedExpenses : undefined}
+                salesmanAttendance={userRole === 'admin' ? salesmanAttendance : undefined}
+                salesmanVisits={userRole === 'admin' ? salesmanVisits : undefined}
+                salesmanDayCloses={userRole === 'admin' ? salesmanDayCloses : undefined}
+                salesmanLocations={userRole === 'admin' ? salesmanLocations : undefined}
+                onOpenFieldReview={
+                  userRole === 'admin' ? () => switchTab('field_review') : undefined
+                }
+                onOpenLiveLocations={
+                  userRole === 'admin' ? () => switchTab('live_locations') : undefined
+                }
                 onOpenCollections={
                   userRole === 'admin' ? () => switchTab('collect') : undefined
                 }
@@ -3649,6 +4083,28 @@ export function App() {
                           nonce: p.nonce + 1,
                         }));
                         switchTab('billing');
+                      }
+                    : undefined
+                }
+                onOpenPendingInvoices={
+                  userRole === 'admin'
+                    ? (filter) => {
+                        setBillingNavPreset((p) => ({
+                          mode: 'list',
+                          payFilter: filter,
+                          nonce: p.nonce + 1,
+                        }));
+                        switchTab('billing');
+                      }
+                    : undefined
+                }
+                onOpenSalesmanProfile={
+                  userRole === 'admin'
+                    ? (repName) => {
+                        const clean = repName.trim().toLowerCase();
+                        if (!clean) return;
+                        setSalesmenNavPreset((p) => ({ repKey: clean, nonce: p.nonce + 1 }));
+                        switchTab('salesmen');
                       }
                     : undefined
                 }
@@ -3675,6 +4131,7 @@ export function App() {
               assignments={deliveryAssignments}
               onReassignInvoice={handleReassignInvoice}
               onToggleGps={handleToggleAssignmentGps}
+              onApproveAssignment={handleApproveAssignment}
               onSettlePendingCash={handleSettlePendingCash}
               onUploadInvoiceProof={handleUploadDeliveryInvoiceProof}
               initialViewMode={billingNavPreset.mode}
@@ -3704,6 +4161,14 @@ export function App() {
               visits={salesmanVisits}
               receipts={salesmanReceipts}
               dayCloses={salesmanDayCloses}
+              onCheckOutAttendance={async (docId) => {
+                try {
+                  await checkOutAttendanceInCloud(docId, null);
+                  showToast('Shift ended');
+                } catch (err) {
+                  reportCloudError(err, 'End shift');
+                }
+              }}
               onBack={goBack}
             />
           )}
@@ -3785,14 +4250,19 @@ export function App() {
 
           {tab === 'salesmen' && userRole === 'admin' && (
             <AdminSalesmenView
+              key={`salesmen-${salesmenNavPreset.nonce}`}
               state={state}
               staffList={staffList}
               avatarMap={avatarMap}
               salesmanExpenses={mergedSalesmanExpenses}
               date={date}
               currentUid={user?.uid}
+              initialSalesmanKey={salesmenNavPreset.repKey}
               onDateChange={setDate}
-              onBack={goBack}
+              onBack={() => {
+                setSalesmenNavPreset((p) => ({ repKey: null, nonce: p.nonce + 1 }));
+                goBack();
+              }}
               onEditEntry={handleEditEntry}
               onUpdatePayment={(sheet, idx, patch) => void handleUpdatePayment(sheet, idx, patch)}
               onAddExpense={handleAddSalesmanExpense}
@@ -3802,6 +4272,33 @@ export function App() {
               onGoStaffSetup={() => switchTab('more')}
               locations={salesmanLocations}
               assignments={deliveryAssignments}
+              attendance={salesmanAttendance}
+              onStartShift={async (email, repName, shiftDate) => {
+                if (!user) return;
+                try {
+                  await checkInAttendanceInCloud(
+                    {
+                      d: shiftDate,
+                      rep: repName.trim() || 'Salesman',
+                      email,
+                      checkInAtMs: Date.now(),
+                      note: 'Started by Admin',
+                    },
+                    user.uid
+                  );
+                  showToast(`Shift started for ${repName || email}`);
+                } catch (err) {
+                  reportCloudError(err, 'Start shift');
+                }
+              }}
+              onEndShift={async (docId, repName) => {
+                try {
+                  await checkOutAttendanceInCloud(docId, null);
+                  showToast(`Shift ended${repName ? ` for ${repName}` : ''}`);
+                } catch (err) {
+                  reportCloudError(err, 'End shift');
+                }
+              }}
               onToggleGps={handleToggleAssignmentGps}
               onOpenLiveMap={() => switchTab('live_locations')}
               onToast={showToast}
@@ -3813,7 +4310,7 @@ export function App() {
               uid={user.uid}
               onBack={goBack}
               onToast={showToast}
-              onFatalError={(err) => reportCloudError(err, 'Client balance')}
+              onFatalError={handleClientBalanceErr}
             />
           )}
 
@@ -3822,16 +4319,17 @@ export function App() {
               uid={user.uid}
               onBack={goBack}
               onToast={showToast}
-              onFatalError={(err) => reportCloudError(err, 'Employee advances')}
+              onFatalError={handleEmpAdvanceErr}
             />
           )}
 
           {tab === 'expenses' && userRole === 'admin' && (
             <ExpensesView
               uid={user.uid}
+              liveItems={detailedExpenses}
               onBack={goBack}
               onToast={showToast}
-              onFatalError={(err) => reportCloudError(err, 'Expenses')}
+              onFatalError={handleExpensesErr}
             />
           )}
 
@@ -3844,7 +4342,7 @@ export function App() {
               }}
               onBack={goBack}
               onToast={showToast}
-              onFatalError={(err) => reportCloudError(err, 'Ghadheer ledger')}
+              onFatalError={handleGhadheerErr}
             />
           )}
 
@@ -3853,7 +4351,7 @@ export function App() {
               uid={user.uid}
               onBack={goBack}
               onToast={showToast}
-              onFatalError={(err) => reportCloudError(err, 'Packing & loading')}
+              onFatalError={handlePackingErr}
             />
           )}
 
@@ -4227,7 +4725,7 @@ export function App() {
                   onClick={handleCloseReminderOverlay}
                   aria-label="Close notification"
                   title="Hide until next login"
-                  className="self-stretch px-3 border-l border-[#eef2ef] dark:border-[#202a25] text-slate-400 hover:text-slate-700 dark:hover:text-white hover:bg-[#f4f8f6] dark:hover:bg-[#1c2420] flex items-center justify-center shrink-0 transition-colors"
+                  className="self-stretch px-3 bg-transparent text-slate-400 hover:text-slate-700 dark:hover:text-white hover:bg-[#f4f8f6] dark:hover:bg-white/10 flex items-center justify-center shrink-0 transition-colors cursor-pointer"
                 >
                   <X className="w-4 h-4" />
                 </button>

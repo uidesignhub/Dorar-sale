@@ -250,26 +250,19 @@ export const StockView: React.FC<StockViewProps> = ({
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between gap-2">
-        <div className="min-w-0 flex-1">
-          <h1 className="text-lg sm:text-2xl font-bold tracking-tight text-[#141A17] dark:text-white truncate leading-tight">
-            {scope === 'combined'
-              ? 'Total Inventory'
-              : scope === 'shop'
-              ? 'Shop Stock'
-              : 'Warehouse Stock'}
-          </h1>
-          <p className="text-[11px] sm:text-xs text-slate-500 dark:text-slate-400 truncate leading-tight mt-0.5">
-            {isSalesman
-              ? 'Live available stock'
-              : isDaily
-              ? 'Daily Open / In / Out'
-              : isRestrictedStaff
-              ? 'View-only stock'
-              : scope === 'combined'
-              ? 'WH + Shop combined'
-              : 'All-time ledger'}
-          </p>
-        </div>
+        <p className="text-xs text-slate-500 dark:text-slate-400 truncate flex-1 min-w-0">
+          {isSalesman
+            ? 'Live available stock'
+            : isDaily
+            ? 'Daily Open / In / Out'
+            : isRestrictedStaff
+            ? 'View-only stock'
+            : scope === 'combined'
+            ? 'WH + Shop combined'
+            : scope === 'shop'
+            ? 'Shop · All-time ledger'
+            : 'WH · All-time ledger'}
+        </p>
         <div className="flex items-center gap-1.5 shrink-0">
           <button
             type="button"
@@ -1326,7 +1319,7 @@ export const StockView: React.FC<StockViewProps> = ({
                                   type="button"
                                   onClick={() => setRenameTarget({ idx, g: p.g, s: p.s, scheme: p.scheme || '' })}
                                   aria-label={`Rename ${p.g} ${p.s}`}
-                                  className="min-h-[34px] min-w-[34px] rounded-xl bg-[#eef4f1] dark:bg-[#1c2420] border border-[#cfddd6] dark:border-[#314139] text-slate-500 hover:text-[#0e7562] dark:hover:text-[#2de2c4] flex items-center justify-center"
+                                  className="min-h-[34px] min-w-[34px] rounded-full bg-transparent text-slate-500 hover:text-[#0e7562] dark:hover:text-[#2de2c4] hover:bg-[#eef4f1] dark:hover:bg-white/10 flex items-center justify-center transition-colors cursor-pointer"
                                 >
                                   <Pencil className="w-3.5 h-3.5" />
                                 </button>

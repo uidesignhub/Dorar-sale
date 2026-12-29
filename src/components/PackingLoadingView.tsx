@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useI18n } from '../lib/i18n';
 import {
   ArrowLeft,
@@ -35,6 +35,7 @@ import {
   subscribePackingDays,
 } from '../lib/ledgersStore';
 import { ConfirmSheet } from './ConfirmSheet';
+import { DateInputField, MonthInputField } from './DatePickerBar';
 
 interface PackingLoadingViewProps {
   uid: string;
@@ -110,26 +111,29 @@ export const PackingLoadingView: React.FC<PackingLoadingViewProps> = ({
     { kind: 'packing'; row: PackingDayRecord } | { kind: 'munna'; row: MunnaLoadItem } | null
   >(null);
 
+  const onFatalErrorRef = useRef(onFatalError);
+  onFatalErrorRef.current = onFatalError;
+
   useEffect(() => {
     const u1 = subscribePackingDays(
       (rows) => {
         setPackingRows(rows);
         setPackingLoaded(true);
       },
-      (err) => onFatalError(err instanceof Error ? err : new Error(String(err)))
+      (err) => onFatalErrorRef.current(err instanceof Error ? err : new Error(String(err)))
     );
     const u2 = subscribeMunnaLoads(
       (rows) => {
         setMunnaRows(rows);
         setMunnaLoaded(true);
       },
-      (err) => onFatalError(err instanceof Error ? err : new Error(String(err)))
+      (err) => onFatalErrorRef.current(err instanceof Error ? err : new Error(String(err)))
     );
     return () => {
       u1();
       u2();
     };
-  }, [onFatalError]);
+  }, []);
 
   const months = useMemo(() => {
     const src = subTab === 'packing' ? packingRows : munnaRows;
@@ -299,32 +303,16 @@ export const PackingLoadingView: React.FC<PackingLoadingViewProps> = ({
 
   return (
     <div className="space-y-4">
-      {/* Header */}
       <div className="flex items-center justify-between gap-2">
-        <div className="flex items-center gap-2 min-w-0">
-          <button
-            type="button"
-            onClick={onBack}
-            aria-label="Back to Accounts Hub"
-            className="min-h-[44px] min-w-[44px] rounded-xl border border-[#cfddd6] dark:border-[#26322c] bg-white dark:bg-[#141A17] flex items-center justify-center text-slate-700 dark:text-slate-300 shrink-0"
-          >
-            <ArrowLeft className="w-4 h-4" />
-          </button>
-          <div className="min-w-0">
-            <h1 className="text-lg sm:text-xl font-bold text-[#141A17] dark:text-white truncate">
-              {t('packing_loading')}
-            </h1>
-            <p className="text-xs text-slate-500 dark:text-slate-400">
-              {t('packing_desc')}
-            </p>
-          </div>
-        </div>
+        <p className="text-xs text-slate-500 dark:text-slate-400 truncate">
+          {t('packing_desc')}
+        </p>
         <div className="flex items-center gap-2 shrink-0">
           <button
             type="button"
             onClick={handleExport}
             aria-label="Export CSV"
-            className="min-h-[44px] min-w-[44px] px-3 rounded-xl border border-[#cfddd6] dark:border-[#26322c] bg-white dark:bg-[#141A17] text-slate-700 dark:text-slate-300 flex items-center justify-center gap-1.5 text-xs font-semibold"
+            className="min-h-[44px] min-w-[44px] px-3 rounded-full bg-transparent hover:bg-[#e2ece7]/80 dark:hover:bg-white/10 text-slate-700 dark:text-slate-200 flex items-center justify-center gap-1.5 text-xs font-semibold transition-colors cursor-pointer"
           >
             <Download className="w-4 h-4" />
           </button>
@@ -383,19 +371,17 @@ export const PackingLoadingView: React.FC<PackingLoadingViewProps> = ({
         </div>
 
         <div className="p-3 flex flex-wrap items-center gap-2">
-          <select
-            value={monthFilter}
-            onChange={(e) => setMonthFilter(e.target.value)}
-            aria-label="Filter month"
-            className="min-h-[40px] px-3 rounded-xl bg-[#eef4f1] dark:bg-[#1c2420] border border-[#cfddd6] dark:border-[#314139] text-xs font-semibold"
-          >
-            <option value="All">All Months</option>
-            {months.map((m) => (
-              <option key={m} value={m}>
-                {m}
-              </option>
-            ))}
-          </select>
+          <MonthInputField
+            value={monthFilter === 'All' ? '' : monthFilter}
+            onChange={(m) => setMonthFilter(m || 'All')}
+            valueType="name"
+            allowClear
+            placeholder="All Months"
+            ariaLabel="Filter month"
+            activeMonths={new Set(months)}
+            compact
+            className="w-40 shrink-0"
+          />
 
           {subTab === 'munna' && (
             <>
@@ -743,12 +729,10 @@ export const PackingLoadingView: React.FC<PackingLoadingViewProps> = ({
             <form onSubmit={(e) => void handleSavePacking(e)} className="p-5 space-y-3">
               <label className="block space-y-1 text-xs font-semibold">
                 <span>Date</span>
-                <input
-                  type="date"
-                  required
+                <DateInputField
                   value={pkForm.d}
-                  onChange={(e) => setPkForm({ ...pkForm, d: e.target.value })}
-                  className="w-full min-h-[42px] px-3 rounded-xl bg-[#eef4f1] dark:bg-[#1c2420] border border-[#cfddd6] dark:border-[#314139] text-sm"
+                  onChange={(d) => setPkForm({ ...pkForm, d })}
+                  ariaLabel="Packing date"
                 />
               </label>
               {PACKER_META.map((p) => {
@@ -849,12 +833,10 @@ export const PackingLoadingView: React.FC<PackingLoadingViewProps> = ({
               <div className="grid grid-cols-2 gap-3">
                 <label className="block space-y-1 text-xs font-semibold">
                   <span>Date</span>
-                  <input
-                    type="date"
-                    required
+                  <DateInputField
                     value={mlForm.d}
-                    onChange={(e) => setMlForm({ ...mlForm, d: e.target.value })}
-                    className="w-full min-h-[42px] px-3 rounded-xl bg-[#eef4f1] dark:bg-[#1c2420] border border-[#cfddd6] dark:border-[#314139] text-sm"
+                    onChange={(d) => setMlForm({ ...mlForm, d })}
+                    ariaLabel="Loading date"
                   />
                 </label>
                 <label className="block space-y-1 text-xs font-semibold">

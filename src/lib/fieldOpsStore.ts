@@ -63,8 +63,7 @@ export function subscribeSalesmanReceipts(
     ? query(
         collection(db, RECEIPTS_COL),
         where('email', '==', normalizeEmail(emailRaw)),
-        orderBy('d', 'desc'),
-        limit(150)
+        limit(200)
       )
     : query(collection(db, RECEIPTS_COL), orderBy('d', 'desc'), limit(120));
   return onSnapshot(
@@ -144,8 +143,7 @@ export function subscribeSalesmanVisits(
     ? query(
         collection(db, VISITS_COL),
         where('email', '==', normalizeEmail(emailRaw)),
-        orderBy('d', 'desc'),
-        limit(150)
+        limit(200)
       )
     : query(collection(db, VISITS_COL), orderBy('d', 'desc'), limit(120));
   return onSnapshot(
@@ -210,8 +208,7 @@ export function subscribeSalesmanAttendance(
     ? query(
         collection(db, ATTENDANCE_COL),
         where('email', '==', normalizeEmail(emailRaw)),
-        orderBy('d', 'desc'),
-        limit(60)
+        limit(100)
       )
     : query(collection(db, ATTENDANCE_COL), orderBy('d', 'desc'), limit(120));
   return onSnapshot(
@@ -243,7 +240,10 @@ export function subscribeSalesmanAttendance(
             createdAtMs: ts || undefined,
           };
         })
-        .sort((a, b) => b.d.localeCompare(a.d));
+        .sort((a, b) => {
+          if (b.d !== a.d) return b.d.localeCompare(a.d);
+          return (b.checkInAtMs || 0) - (a.checkInAtMs || 0);
+        });
       onItems(items);
     },
     wrapErr(OperationType.LIST, ATTENDANCE_COL, onError)
@@ -373,8 +373,7 @@ export function subscribeSalesmanDayCloses(
     ? query(
         collection(db, DAY_CLOSES_COL),
         where('email', '==', normalizeEmail(emailRaw)),
-        orderBy('d', 'desc'),
-        limit(60)
+        limit(100)
       )
     : query(collection(db, DAY_CLOSES_COL), orderBy('d', 'desc'), limit(120));
   return onSnapshot(

@@ -28,11 +28,13 @@ import {
   Search,
   Share2,
   Square,
+  Store,
   Table2,
   Trash2,
   Truck,
   UserCheck,
   UserPlus,
+  Warehouse,
   X,
 } from 'lucide-react';
 import {
@@ -57,13 +59,15 @@ import {
 } from '../types/warehouse';
 import {
   formatRelativeTime,
+  getCurrentCoords,
   getPendingCashAmount,
   isDeliveryFullyPaid,
 } from '../lib/dispatchStore';
-import { SheetSwitcher } from './SheetSwitcher';
 import { ConfirmSheet } from './ConfirmSheet';
 import { useI18n } from '../lib/i18n';
 import { processProofPhoto } from '../lib/photoImage';
+import { DateInputField, DatePickerBar, MonthPickerBar } from './DatePickerBar';
+import { fetchClientBalanceLocations } from '../lib/ledgersStore';
 
 interface BillingViewProps {
   state: WarehouseState;
@@ -73,7 +77,12 @@ interface BillingViewProps {
   onDateChange: (d: string) => void;
   onSaveInvoice: (
     invoice: Omit<BillingInvoice, 'id' | 'createdAtMs'>,
-    options?: { existingId?: string; prevSheet?: SheetId; existingEntryId?: string }
+    options?: {
+      existingId?: string;
+      prevSheet?: SheetId;
+      existingEntryId?: string;
+      customerLocation?: { address?: string; lat?: number; lng?: number };
+    }
   ) => Promise<{ id: string; entryId: string; invoiceNo: string } | null>;
   onDeleteInvoice: (invoice: BillingInvoice) => Promise<void>;
   onAddCustomer: (
@@ -88,10 +97,11 @@ interface BillingViewProps {
   assignments?: DeliveryAssignment[];
   onReassignInvoice?: (invoice: BillingInvoice, nextRep: string) => Promise<void>;
   onToggleGps?: (assignment: DeliveryAssignment, enabled: boolean) => Promise<void>;
+  onApproveAssignment?: (assignment: DeliveryAssignment) => Promise<void>;
   onSettlePendingCash?: (assignment: DeliveryAssignment, mode: 'cash' | 'transfer') => Promise<void>;
   onUploadInvoiceProof?: (assignment: DeliveryAssignment, invoiceProofData: string) => Promise<void>;
   initialViewMode?: 'form' | 'list';
-  initialPayFilter?: 'all' | 'to_deliver' | 'cash_pending' | 'paid';
+  initialPayFilter?: 'all' | 'to_approve' | 'to_deliver' | 'cash_pending' | 'paid';
   onOpenLiveMap?: () => void;
   onOpenAddEntry: () => void;
   onToast: (msg: string) => void;
@@ -163,6 +173,7 @@ export const BillingView: React.FC<BillingViewProps> = ({
   assignments = [],
   onReassignInvoice,
   onToggleGps,
+  onApproveAssignment,
   onSettlePendingCash,
   onUploadInvoiceProof,
   initialViewMode = 'form',
@@ -173,9 +184,10 @@ export const BillingView: React.FC<BillingViewProps> = ({
 }) => {
   const { t } = useI18n();
   const [viewMode, setViewMode] = useState<'form' | 'list'>(initialViewMode);
-  const [listPayFilter, setListPayFilter] = useState<'all' | 'to_deliver' | 'cash_pending' | 'paid'>(
-    initialPayFilter
-  );
+  const [listPayFilter, setListPayFilter] = useState<
+    'all' | 'to_approve' | 'to_deliver' | 'cash_pending' | 'paid'
+  >(initialPayFilter);
+  const [approvingId, setApprovingId] = useState<string | null>(null);
   const [itemViewMode, setItemViewMode] = useState<'quick' | 'table'>('quick');
   const [saving, setSaving] = useState(false);
 
@@ -192,6 +204,13 @@ export const BillingView: React.FC<BillingViewProps> = ({
   const [customerFocused, setCustomerFocused] = useState(false);
   const [customerPhone, setCustomerPhone] = useState<string>('');
   const [customerVatNo, setCustomerVatNo] = useState<string>('');
+  const [customerLocation, setCustomerLocation] = useState<string>('');
+  const [customerLat, setCustomerLat] = useState<number | undefined>(undefined);
+  const [customerLng, setCustomerLng] = useState<number | undefined>(undefined);
+  const [locatingCustomer, setLocatingCustomer] = useState(false);
+  const [locationAutoFilled, setLocationAutoFilled] = useState(false);
+  const [clientBalLocs, setClientBalLocs] = useState<Array<{ name: string; location: string }>>([]);
+  const autoFilledCustKeyRef = useRef<string>('');
   const [reference, setReference] = useState<string>('');
   const [bankDetails, setBankDetails] = useState<string>('');
   const [customBankMode, setCustomBankMode] = useState(false);
@@ -232,6 +251,9 @@ export const BillingView: React.FC<BillingViewProps> = ({
   const [newCustPhone, setNewCustPhone] = useState('');
   const [newCustVat, setNewCustVat] = useState('');
   const [newCustAddr, setNewCustAddr] = useState('');
+  const [newCustLat, setNewCustLat] = useState<number | undefined>(undefined);
+  const [newCustLng, setNewCustLng] = useState<number | undefined>(undefined);
+  const [locatingNewCust, setLocatingNewCust] = useState(false);
 
   const [itemModalOpen, setItemModalOpen] = useState(false);
   const [newItemGroup, setNewItemGroup] = useState('');
@@ -243,6 +265,15 @@ export const BillingView: React.FC<BillingViewProps> = ({
   const [deleteTarget, setDeleteTarget] = useState<BillingInvoice | null>(null);
   const [listSearch, setListSearch] = useState('');
   const [listMonth, setListMonth] = useState(() => date.slice(0, 7));
+  const [listDate, setListDate] = useState(() => date);
+  const [listFilterMode, setListFilterMode] = useState<'month' | 'day'>(() =>
+    initialPayFilter === 'all' ? 'day' : 'month'
+  );
+
+  useEffect(() => {
+    setListDate(date);
+    setListMonth(date.slice(0, 7));
+  }, [date]);
 
   const quickQtyRef = useRef<HTMLInputElement>(null);
 
@@ -327,32 +358,155 @@ export const BillingView: React.FC<BillingViewProps> = ({
     return lines.find((l) => l.productIdx === pIdx) || null;
   }, [lines, quickEffectiveIdx]);
 
-  // Customer suggestions (matching AddEntryView pill suggestions)
+  // Load existing client locations from Client Balance ledger once (bounded read)
+  useEffect(() => {
+    let active = true;
+    void fetchClientBalanceLocations().then((rows) => {
+      if (active && rows.length > 0) setClientBalLocs(rows);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  // Customer suggestions (saved customers + client balances + past invoices + entry clients)
   const mergedCustomers = useMemo(() => {
-    const map = new Map<string, { name: string; phone: string; vatNo: string }>();
+    const map = new Map<
+      string,
+      { name: string; phone: string; vatNo: string; address: string; lat?: number; lng?: number }
+    >();
     for (const c of customers) {
-      map.set(c.name.toLowerCase(), {
-        name: c.name,
+      const name = (c.name || '').trim();
+      if (!name) continue;
+      map.set(name.toLowerCase(), {
+        name,
         phone: c.phone || '',
         vatNo: c.vatNo || '',
+        address: (c.address || c.area || '').trim(),
+        lat: typeof c.lat === 'number' ? c.lat : undefined,
+        lng: typeof c.lng === 'number' ? c.lng : undefined,
       });
     }
+    for (const row of clientBalLocs) {
+      const key = row.name.toLowerCase();
+      const existing = map.get(key);
+      if (!existing) {
+        map.set(key, { name: row.name, phone: '', vatNo: '', address: row.location });
+      } else if (!existing.address && row.location) {
+        existing.address = row.location;
+      }
+    }
+    for (const inv of invoices) {
+      const name = (inv.customer || '').trim();
+      if (!name) continue;
+      const key = name.toLowerCase();
+      const existing = map.get(key);
+      if (!existing) {
+        map.set(key, {
+          name,
+          phone: inv.customerPhone || '',
+          vatNo: inv.customerVatNo || '',
+          address: '',
+        });
+      } else {
+        if (!existing.phone && inv.customerPhone) existing.phone = inv.customerPhone;
+        if (!existing.vatNo && inv.customerVatNo) existing.vatNo = inv.customerVatNo;
+      }
+    }
     for (const n of [...getAllClients(state), ...getAllClients(state.shop)]) {
-      if (!map.has(n.toLowerCase())) {
-        map.set(n.toLowerCase(), { name: n, phone: '', vatNo: '' });
+      const name = (n || '').trim();
+      if (name && !map.has(name.toLowerCase())) {
+        map.set(name.toLowerCase(), { name, phone: '', vatNo: '', address: '' });
       }
     }
     return Array.from(map.values()).sort((a, b) => a.name.localeCompare(b.name));
-  }, [customers, state]);
+  }, [customers, clientBalLocs, invoices, state]);
+
+  const applySavedCustomerDetails = (nameVal: string) => {
+    const key = nameVal.trim().toLowerCase();
+    const match = key ? mergedCustomers.find((c) => c.name.toLowerCase() === key) : undefined;
+    if (!match) {
+      // Clear stale auto-filled data when switching away from a matched customer
+      if (autoFilledCustKeyRef.current && autoFilledCustKeyRef.current !== key) {
+        autoFilledCustKeyRef.current = '';
+        setCustomerPhone('');
+        setCustomerVatNo('');
+        setCustomerLocation('');
+        setCustomerLat(undefined);
+        setCustomerLng(undefined);
+        setLocationAutoFilled(false);
+      }
+      return;
+    }
+    autoFilledCustKeyRef.current = key;
+    setCustomerPhone(match.phone);
+    setCustomerVatNo(match.vatNo);
+    setCustomerLocation(match.address);
+    setCustomerLat(match.lat);
+    setCustomerLng(match.lng);
+    setLocationAutoFilled(
+      Boolean(match.address || (typeof match.lat === 'number' && typeof match.lng === 'number'))
+    );
+  };
+
+  // Reactively auto-fill saved location/GPS when customer data finishes loading from cloud
+  useEffect(() => {
+    const key = customer.trim().toLowerCase();
+    if (!key) return;
+    const match = mergedCustomers.find((c) => c.name.toLowerCase() === key);
+    if (!match) return;
+    const hasSavedLoc = Boolean(match.address);
+    const hasSavedCoords = typeof match.lat === 'number' && typeof match.lng === 'number';
+    if (!hasSavedLoc && !hasSavedCoords && !match.phone && !match.vatNo) return;
+    if (autoFilledCustKeyRef.current === key) return;
+    autoFilledCustKeyRef.current = key;
+    if (!customerPhone && match.phone) setCustomerPhone(match.phone);
+    if (!customerVatNo && match.vatNo) setCustomerVatNo(match.vatNo);
+    if (!customerLocation && hasSavedLoc) {
+      setCustomerLocation(match.address);
+      setLocationAutoFilled(true);
+    }
+    if (customerLat === undefined && customerLng === undefined && hasSavedCoords) {
+      setCustomerLat(match.lat);
+      setCustomerLng(match.lng);
+      setLocationAutoFilled(true);
+    }
+  }, [customer, mergedCustomers, customerLocation, customerLat, customerLng, customerPhone, customerVatNo]);
+
+  const handleCaptureCustomerGps = async (target: 'form' | 'modal') => {
+    if (target === 'form') setLocatingCustomer(true);
+    else setLocatingNewCust(true);
+    try {
+      const coords = await getCurrentCoords(8000);
+      const lat = Number(coords.lat.toFixed(6));
+      const lng = Number(coords.lng.toFixed(6));
+      if (target === 'form') {
+        setCustomerLat(lat);
+        setCustomerLng(lng);
+      } else {
+        setNewCustLat(lat);
+        setNewCustLng(lng);
+      }
+      onToast(`GPS pinned (${lat.toFixed(4)}, ${lng.toFixed(4)})`);
+    } catch {
+      onToast('Could not capture GPS. Allow location permission.');
+    } finally {
+      if (target === 'form') setLocatingCustomer(false);
+      else setLocatingNewCust(false);
+    }
+  };
 
   const customerSuggestions = useMemo(() => {
     const q = customer.trim().toLowerCase();
     const base = q
       ? mergedCustomers.filter(
-          (c) => c.name.toLowerCase().includes(q) || c.phone.toLowerCase().includes(q)
+          (c) =>
+            c.name.toLowerCase().includes(q) ||
+            c.phone.toLowerCase().includes(q) ||
+            c.address.toLowerCase().includes(q)
         )
       : mergedCustomers;
-    return base.filter((c) => c.name.toLowerCase() !== q).slice(0, 6);
+    return base.filter((c) => c.name.toLowerCase() !== q).slice(0, 8);
   }, [mergedCustomers, customer]);
 
   // Total qty & Financial calculations
@@ -664,6 +818,11 @@ export const BillingView: React.FC<BillingViewProps> = ({
     setCustomer('');
     setCustomerPhone('');
     setCustomerVatNo('');
+    setCustomerLocation('');
+    setCustomerLat(undefined);
+    setCustomerLng(undefined);
+    setLocationAutoFilled(false);
+    autoFilledCustKeyRef.current = '';
     setReference('');
     setBankDetails('');
     setCustomBankMode(false);
@@ -701,6 +860,12 @@ export const BillingView: React.FC<BillingViewProps> = ({
     setCustomer(inv.customer || '');
     setCustomerPhone(inv.customerPhone || '');
     setCustomerVatNo(inv.customerVatNo || '');
+    const savedCust = mergedCustomers.find(
+      (c) => c.name.toLowerCase() === (inv.customer || '').trim().toLowerCase()
+    );
+    setCustomerLocation(savedCust?.address || '');
+    setCustomerLat(savedCust?.lat);
+    setCustomerLng(savedCust?.lng);
     setReference(inv.reference || '');
     setBankDetails(inv.bankDetails || '');
     setCustomBankMode(Boolean(inv.bankDetails && !DEFAULT_BANKS.includes(inv.bankDetails)));
@@ -776,12 +941,22 @@ export const BillingView: React.FC<BillingViewProps> = ({
       entryId: editingEntryId || '',
     };
     try {
-      const saved = await onSaveInvoice(
-        payload,
-        editingId
+      const locInfo =
+        customerLocation.trim() ||
+        (typeof customerLat === 'number' && typeof customerLng === 'number')
+          ? {
+              address: customerLocation.trim(),
+              ...(typeof customerLat === 'number' && typeof customerLng === 'number'
+                ? { lat: customerLat, lng: customerLng }
+                : {}),
+            }
+          : undefined;
+      const saved = await onSaveInvoice(payload, {
+        ...(editingId
           ? { existingId: editingId, prevSheet: editingPrevSheet, existingEntryId: editingEntryId }
-          : undefined
-      );
+          : {}),
+        ...(locInfo ? { customerLocation: locInfo } : {}),
+      });
       if (saved) {
         if (openPrintAfter) {
           setPrintInvoice({ ...payload, id: saved.id, entryId: saved.entryId });
@@ -803,15 +978,23 @@ export const BillingView: React.FC<BillingViewProps> = ({
       phone: newCustPhone.trim(),
       vatNo: newCustVat.trim(),
       address: newCustAddr.trim(),
+      ...(typeof newCustLat === 'number' && typeof newCustLng === 'number'
+        ? { lat: newCustLat, lng: newCustLng }
+        : {}),
     });
     if (created) {
       setCustomer(created.name);
       setCustomerPhone(created.phone);
       setCustomerVatNo(created.vatNo);
+      setCustomerLocation(created.address || created.area || '');
+      setCustomerLat(created.lat);
+      setCustomerLng(created.lng);
       setNewCustName('');
       setNewCustPhone('');
       setNewCustVat('');
       setNewCustAddr('');
+      setNewCustLat(undefined);
+      setNewCustLng(undefined);
       setCustModalOpen(false);
     }
   };
@@ -882,11 +1065,15 @@ export const BillingView: React.FC<BillingViewProps> = ({
     }
   };
 
-  // List view filtering with separate Cash Pending / Paid / To Deliver tabs
-  const getInvoicePayBucket = (inv: BillingInvoice): 'to_deliver' | 'cash_pending' | 'paid' => {
+  // List view filtering: completed salesman-assigned bills STAY in 'to_approve'
+  // (whether saved as Paid or Pending) until Admin explicitly approves them.
+  const getInvoicePayBucket = (
+    inv: BillingInvoice
+  ): 'to_approve' | 'to_deliver' | 'cash_pending' | 'paid' => {
     const a = inv.id ? assignmentByInvoiceId[inv.id] : undefined;
     if (a) {
       if (a.status !== 'completed') return 'to_deliver';
+      if (!a.adminApproved) return 'to_approve';
       return isDeliveryFullyPaid(a) ? 'paid' : 'cash_pending';
     }
     const total = Math.max(0, Number(inv.payable) || 0);
@@ -900,7 +1087,11 @@ export const BillingView: React.FC<BillingViewProps> = ({
   const monthSearchedInvoices = useMemo(() => {
     const q = listSearch.trim().toLowerCase();
     return invoices.filter((inv) => {
-      if (listMonth && !inv.d.startsWith(listMonth)) return false;
+      if (listFilterMode === 'day') {
+        if (listDate && inv.d !== listDate) return false;
+      } else {
+        if (listMonth && !(inv.d || '').startsWith(listMonth)) return false;
+      }
       if (!q) return true;
       return (
         inv.invoiceNo.toLowerCase().includes(q) ||
@@ -910,19 +1101,29 @@ export const BillingView: React.FC<BillingViewProps> = ({
         (inv.ourRefNo || '').toLowerCase().includes(q)
       );
     });
-  }, [invoices, listMonth, listSearch]);
+  }, [invoices, listFilterMode, listDate, listMonth, listSearch]);
+
+  const activePeriodInvoiceCount = useMemo(() => {
+    if (viewMode === 'list' && listFilterMode === 'month') {
+      return invoices.filter((inv) => !listMonth || (inv.d || '').startsWith(listMonth)).length;
+    }
+    const targetDay = viewMode === 'list' ? listDate : date;
+    return invoices.filter((inv) => inv.d === targetDay).length;
+  }, [invoices, viewMode, listFilterMode, listDate, listMonth, date]);
 
   const listBucketCounts = useMemo(() => {
+    let toApprove = 0;
     let toDeliver = 0;
     let cashPending = 0;
     let paid = 0;
     for (const inv of monthSearchedInvoices) {
       const b = getInvoicePayBucket(inv);
-      if (b === 'to_deliver') toDeliver++;
+      if (b === 'to_approve') toApprove++;
+      else if (b === 'to_deliver') toDeliver++;
       else if (b === 'cash_pending') cashPending++;
       else paid++;
     }
-    return { all: monthSearchedInvoices.length, toDeliver, cashPending, paid };
+    return { all: monthSearchedInvoices.length, toApprove, toDeliver, cashPending, paid };
   }, [monthSearchedInvoices, assignmentByInvoiceId]);
 
   const filteredInvoices = useMemo(() => {
@@ -947,19 +1148,33 @@ export const BillingView: React.FC<BillingViewProps> = ({
     [filteredInvoices]
   );
 
-  const shiftMonth = (delta: number) => {
-    const [y, m] = listMonth.split('-').map(Number);
-    const dt = new Date(y, (m || 1) - 1 + delta, 1);
-    setListMonth(`${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}`);
-  };
+  const invoiceDates = useMemo(
+    () => new Set(invoices.map((inv) => inv.d).filter(Boolean)),
+    [invoices]
+  );
 
-  const monthLabel = useMemo(() => {
+  const invoiceMonths = useMemo(
+    () => new Set(invoices.map((inv) => (inv.d || '').slice(0, 7)).filter(Boolean)),
+    [invoices]
+  );
+
+  const periodLabel = useMemo(() => {
+    if (listFilterMode === 'day') {
+      const dt = new Date(`${listDate}T12:00:00`);
+      return Number.isNaN(dt.getTime())
+        ? listDate
+        : dt.toLocaleDateString('en-GB', {
+            day: '2-digit',
+            month: 'short',
+            year: 'numeric',
+          });
+    }
     const [y, m] = listMonth.split('-').map(Number);
     return new Date(y, (m || 1) - 1, 1).toLocaleDateString('en-US', {
       month: 'long',
       year: 'numeric',
     });
-  }, [listMonth]);
+  }, [listFilterMode, listDate, listMonth]);
 
   const quickQtyDisplay =
     quickEffectiveIdx && quickQty !== ''
@@ -981,17 +1196,64 @@ export const BillingView: React.FC<BillingViewProps> = ({
 
   return (
     <div className="max-w-4xl mx-auto space-y-4 pb-24 lg:pb-8">
-      {/* Header (Single-row title + primary toggle on mobile) */}
+      {/* Compact 2-Row Header */}
       <div className="space-y-2.5">
+        {/* Row 1: WH/Shop toggle + New/Invoices toggle on one crisp line */}
         <div className="flex items-center justify-between gap-2">
-          <div className="min-w-0 flex-1">
-            <h1 className="text-lg sm:text-2xl font-bold tracking-tight text-[#141A17] dark:text-white truncate leading-tight">
-              {editingId ? `Edit ${invoiceNo}` : t('billing')}
-            </h1>
-            <p className="text-[11px] sm:text-xs text-slate-500 dark:text-slate-400 truncate leading-tight mt-0.5">
-              {sheet === 'shop' ? 'Shop invoice' : 'WH invoice'}
+          {!editingId && viewMode === 'form' ? (
+            <div
+              role="tablist"
+              aria-label="Sheet selector"
+              className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-white dark:bg-[#141A17] border border-[#cfddd6] dark:border-[#26322c] shrink-0"
+            >
+              <button
+                type="button"
+                role="tab"
+                aria-selected={sheet === 'warehouse'}
+                onClick={() => handleSheetSwitch('warehouse')}
+                className={`min-h-[34px] px-2.5 sm:px-3 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition-all whitespace-nowrap cursor-pointer ${
+                  sheet === 'warehouse'
+                    ? 'bg-[#c8ff4d] text-[#0a0c0a] shadow-xs'
+                    : 'text-slate-500 dark:text-slate-400 hover:text-[#141A17] dark:hover:text-white'
+                }`}
+              >
+                <Warehouse className="w-3.5 h-3.5 shrink-0" />
+                <span className="sm:hidden">WH</span>
+                <span className="hidden sm:inline">{t('warehouse')}</span>
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={sheet === 'shop'}
+                onClick={() => handleSheetSwitch('shop')}
+                className={`min-h-[34px] px-2.5 sm:px-3 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition-all whitespace-nowrap cursor-pointer ${
+                  sheet === 'shop'
+                    ? 'bg-[#c8ff4d] text-[#0a0c0a] shadow-xs'
+                    : 'text-slate-500 dark:text-slate-400 hover:text-[#141A17] dark:hover:text-white'
+                }`}
+              >
+                <Store className="w-3.5 h-3.5 shrink-0" />
+                <span>{t('shop')}</span>
+              </button>
+            </div>
+          ) : editingId ? (
+            <div className="flex items-center gap-1.5 min-w-0">
+              <span className="text-xs font-num font-bold text-[#141A17] dark:text-[#c8ff4d] truncate">
+                {invoiceNo}
+              </span>
+              <button
+                type="button"
+                onClick={resetForm}
+                className="min-h-[32px] px-2.5 rounded-full bg-transparent text-slate-500 dark:text-slate-300 hover:bg-[#eef4f1] dark:hover:bg-white/10 text-xs font-semibold whitespace-nowrap cursor-pointer"
+              >
+                Cancel
+              </button>
+            </div>
+          ) : (
+            <p className="text-xs font-semibold text-slate-500 dark:text-slate-400 truncate">
+              {sheet === 'shop' ? 'Shop' : 'WH'} · {activePeriodInvoiceCount} {t('invoices')}
             </p>
-          </div>
+          )}
 
           <div
             className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-[#e2ece7] dark:bg-[#1c2420] shrink-0"
@@ -1001,66 +1263,101 @@ export const BillingView: React.FC<BillingViewProps> = ({
             <button
               type="button"
               onClick={() => setViewMode('form')}
-              className={`min-h-[34px] px-2.5 rounded-lg text-xs font-bold transition-all whitespace-nowrap ${
+              className={`min-h-[34px] px-2.5 sm:px-3 rounded-lg text-xs font-bold transition-all whitespace-nowrap cursor-pointer ${
                 viewMode === 'form'
-                  ? 'bg-white dark:bg-[#0a0c0a] text-[#0e7562] dark:text-[#c8ff4d] shadow-xs'
+                  ? 'bg-white dark:bg-[#0a0c0a] text-[#0a0c0a] dark:text-[#c8ff4d] shadow-xs'
                   : 'text-slate-500 dark:text-slate-400'
               }`}
             >
-              {t('new_invoice')}
+              <span className="sm:hidden">New</span>
+              <span className="hidden sm:inline">{t('new_invoice')}</span>
             </button>
             <button
               type="button"
               onClick={() => setViewMode('list')}
-              className={`min-h-[34px] px-2.5 rounded-lg text-xs font-bold transition-all whitespace-nowrap flex items-center justify-center gap-1 ${
+              className={`min-h-[34px] px-2.5 sm:px-3 rounded-lg text-xs font-bold transition-all whitespace-nowrap flex items-center justify-center gap-1 cursor-pointer ${
                 viewMode === 'list'
-                  ? 'bg-white dark:bg-[#0a0c0a] text-[#0e7562] dark:text-[#c8ff4d] shadow-xs'
+                  ? 'bg-white dark:bg-[#0a0c0a] text-[#0a0c0a] dark:text-[#c8ff4d] shadow-xs'
                   : 'text-slate-500 dark:text-slate-400'
               }`}
             >
               <span>{t('invoices')}</span>
-              <span className="font-num opacity-75">{invoices.length}</span>
+              <span className="font-num opacity-75">{activePeriodInvoiceCount}</span>
             </button>
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          {!editingId && viewMode === 'form' && (
-            <SheetSwitcher
-              scope={sheet}
-              onChange={(s) => handleSheetSwitch(s === 'shop' ? 'shop' : 'warehouse')}
-              includeCombined={false}
+        {/* Row 2: Unified Pill Calendar Bar + exact same Date | Month popup on both tabs */}
+        <div className="flex items-center gap-1.5 sm:gap-2">
+          {viewMode === 'form' ? (
+            <DatePickerBar
+              date={date}
+              onChange={(d) => d && onDateChange(d)}
+              ariaLabel="Invoice date"
+              activeDates={invoiceDates}
+              activeMonths={invoiceMonths}
+              compact
+              className="flex-1 min-w-0"
             />
-          )}
-
-          {editingId && (
-            <button
-              type="button"
-              onClick={resetForm}
-              className="min-h-[38px] px-3 rounded-xl border border-[#cfddd6] dark:border-[#26322c] bg-white dark:bg-[#141A17] text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-[#eef4f1] dark:hover:bg-[#222c27] whitespace-nowrap"
-            >
-              Cancel Edit
-            </button>
+          ) : listFilterMode === 'day' ? (
+            <DatePickerBar
+              date={listDate}
+              onChange={(d) => {
+                setListDate(d);
+                setListMonth(d.slice(0, 7));
+                onDateChange(d);
+              }}
+              onSelectMonth={(m) => {
+                setListMonth(m);
+                setListFilterMode('month');
+              }}
+              ariaLabel="Filter invoices by date or month"
+              activeDates={invoiceDates}
+              activeMonths={invoiceMonths}
+              compact
+              className="flex-1 min-w-0"
+            />
+          ) : (
+            <MonthPickerBar
+              month={listMonth}
+              onChange={setListMonth}
+              onSelectDate={(d) => {
+                setListDate(d);
+                setListMonth(d.slice(0, 7));
+                setListFilterMode('day');
+              }}
+              ariaLabel="Filter invoices by month or date"
+              activeDates={invoiceDates}
+              activeMonths={invoiceMonths}
+              compact
+              className="flex-1 min-w-0"
+            />
           )}
 
           {onOpenLiveMap && (
             <button
               type="button"
               onClick={onOpenLiveMap}
-              className="min-h-[38px] px-3 rounded-xl border border-[#cfddd6] dark:border-[#26322c] bg-white dark:bg-[#141A17] text-xs font-semibold text-slate-700 dark:text-slate-200 hover:border-[#a8e328] flex items-center gap-1.5 whitespace-nowrap"
+              title={t('live_map')}
+              aria-label={t('live_map')}
+              className="w-10 h-10 sm:w-auto sm:h-10 sm:px-3 rounded-full bg-transparent sm:bg-white sm:dark:bg-[#141A17] sm:border sm:border-[#cfddd6] sm:dark:border-[#26322c] text-[#0e7562] dark:text-[#2de2c4] hover:bg-[#eef4f1] dark:hover:bg-white/10 active:scale-95 flex items-center justify-center gap-1.5 text-xs font-bold whitespace-nowrap transition-all shrink-0 cursor-pointer"
             >
-              <MapPin className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400" />
-              <span>{t('live_map')}</span>
+              <MapPin className="w-4 h-4 shrink-0" />
+              <span className="hidden sm:inline text-[#141A17] dark:text-slate-200">
+                {t('live_map')}
+              </span>
             </button>
           )}
 
           <button
             type="button"
             onClick={onOpenAddEntry}
-            className="min-h-[38px] px-3 rounded-xl border border-[#cfddd6] dark:border-[#26322c] bg-white dark:bg-[#141A17] text-xs font-semibold text-slate-700 dark:text-slate-200 hover:border-[#a8e328] flex items-center gap-1.5 whitespace-nowrap"
+            title={t('add_entry')}
+            aria-label={t('add_entry')}
+            className="w-10 h-10 sm:w-auto sm:h-10 sm:px-3.5 rounded-full bg-[#c8ff4d] hover:bg-[#b8f037] active:scale-95 text-[#0a0c0a] flex items-center justify-center gap-1.5 text-xs font-bold whitespace-nowrap transition-all shrink-0 cursor-pointer"
           >
-            <Package className="w-3.5 h-3.5 text-[#0e7562] dark:text-[#c8ff4d]" />
-            <span>{t('add_entry')}</span>
+            <Package className="w-4 h-4 shrink-0" />
+            <span className="hidden sm:inline">{t('add_entry')}</span>
           </button>
         </div>
       </div>
@@ -1104,23 +1401,8 @@ export const BillingView: React.FC<BillingViewProps> = ({
               </div>
             </div>
 
-            {/* 3-col row matching AddEntryView: Date | Sales Rep | Customer */}
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-              <div>
-                <label
-                  htmlFor="bill-date"
-                  className="block text-xs font-semibold text-slate-500 dark:text-slate-400 mb-1"
-                >
-                  Date
-                </label>
-                <input
-                  id="bill-date"
-                  type="date"
-                  value={date}
-                  onChange={(e) => e.target.value && onDateChange(e.target.value)}
-                  className="w-full min-h-[44px] px-3 py-2 rounded-xl bg-[#eef4f1] dark:bg-[#1c2420] border border-[#cfddd6] dark:border-[#314139] text-sm font-medium text-[#141A17] dark:text-white focus:outline-none focus:ring-2 focus:ring-[#c8ff4d]/40 focus:border-[#a8e328]"
-                />
-              </div>
+            {/* 2-col row: Sales Rep | Customer (Date moved into top single-row action bar) */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
 
               <div>
                 <label
@@ -1185,7 +1467,19 @@ export const BillingView: React.FC<BillingViewProps> = ({
                   </label>
                   <button
                     type="button"
-                    onClick={() => setCustModalOpen(true)}
+                    onClick={() => {
+                      if (customer.trim() && !newCustName.trim()) {
+                        setNewCustName(customer.trim());
+                      }
+                      if (customerLocation.trim() && !newCustAddr.trim()) {
+                        setNewCustAddr(customerLocation.trim());
+                      }
+                      if (typeof customerLat === 'number' && typeof customerLng === 'number') {
+                        setNewCustLat(customerLat);
+                        setNewCustLng(customerLng);
+                      }
+                      setCustModalOpen(true);
+                    }}
                     className="text-[11px] font-bold text-[#0e7562] dark:text-[#2de2c4] hover:underline flex items-center gap-0.5"
                   >
                     <UserPlus className="w-3 h-3" />
@@ -1199,7 +1493,11 @@ export const BillingView: React.FC<BillingViewProps> = ({
                     value={customer}
                     onFocus={() => setCustomerFocused(true)}
                     onBlur={() => setTimeout(() => setCustomerFocused(false), 160)}
-                    onChange={(e) => setCustomer(e.target.value)}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setCustomer(val);
+                      applySavedCustomerDetails(val);
+                    }}
                     placeholder="Select or type customer"
                     className="w-full min-h-[44px] px-3 pe-9 py-2 rounded-xl bg-[#eef4f1] dark:bg-[#1c2420] border border-[#cfddd6] dark:border-[#314139] text-sm font-medium text-[#141A17] dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#c8ff4d]/40 focus:border-[#a8e328]"
                   />
@@ -1210,6 +1508,11 @@ export const BillingView: React.FC<BillingViewProps> = ({
                         setCustomer('');
                         setCustomerPhone('');
                         setCustomerVatNo('');
+                        setCustomerLocation('');
+                        setCustomerLat(undefined);
+                        setCustomerLng(undefined);
+                        setLocationAutoFilled(false);
+                        autoFilledCustKeyRef.current = '';
                       }}
                       aria-label="Clear customer"
                       className="absolute end-1 top-1/2 -translate-y-1/2 min-h-[36px] min-w-[36px] flex items-center justify-center text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
@@ -1221,27 +1524,131 @@ export const BillingView: React.FC<BillingViewProps> = ({
               </div>
             </div>
 
-            {/* Customer quick-pick chips (matching AddEntryView client suggestions) */}
+            {/* Customer quick-pick chips (with saved location preview) */}
             {customerFocused && customerSuggestions.length > 0 && (
               <div className="flex items-center gap-1.5 flex-wrap pt-0.5">
-                {customerSuggestions.map((c) => (
-                  <button
-                    key={c.name}
-                    type="button"
-                    onMouseDown={(e) => {
-                      e.preventDefault();
-                      setCustomer(c.name);
-                      setCustomerPhone(c.phone);
-                      setCustomerVatNo(c.vatNo);
-                      setCustomerFocused(false);
-                    }}
-                    className="min-h-[32px] px-2.5 py-1 rounded-lg bg-[#e2ece7] dark:bg-[#1c2420] text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-[#cfddd6] dark:hover:bg-[#26332d]"
-                  >
-                    {c.name}
-                  </button>
-                ))}
+                {customerSuggestions.map((c) => {
+                  const hasCoords = typeof c.lat === 'number' && typeof c.lng === 'number';
+                  const hasLoc = Boolean(c.address || hasCoords);
+                  return (
+                    <button
+                      key={c.name}
+                      type="button"
+                      onMouseDown={(e) => {
+                        e.preventDefault();
+                        autoFilledCustKeyRef.current = c.name.trim().toLowerCase();
+                        setCustomer(c.name);
+                        setCustomerPhone(c.phone);
+                        setCustomerVatNo(c.vatNo);
+                        setCustomerLocation(c.address);
+                        setCustomerLat(c.lat);
+                        setCustomerLng(c.lng);
+                        setLocationAutoFilled(hasLoc);
+                        setCustomerFocused(false);
+                      }}
+                      className="min-h-[32px] px-2.5 py-1 rounded-lg bg-[#e2ece7] dark:bg-[#1c2420] text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-[#cfddd6] dark:hover:bg-[#26332d] inline-flex items-center gap-1 max-w-full"
+                    >
+                      <span className="truncate">{c.name}</span>
+                      {hasLoc && (
+                        <MapPin className="w-3 h-3 text-[#0e7562] dark:text-[#2de2c4] shrink-0" />
+                      )}
+                      {c.address && (
+                        <span className="text-[10px] text-slate-500 dark:text-slate-400 truncate max-w-[110px]">
+                          {c.address}
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
               </div>
             )}
+
+            {/* Auto-saved Customer Location & GPS Pin */}
+            <div className="flex items-center gap-2">
+              <div className="relative flex-1 min-w-0">
+                <MapPin className="w-3.5 h-3.5 text-[#0e7562] dark:text-[#2de2c4] pointer-events-none absolute start-3 top-1/2 -translate-y-1/2" />
+                <input
+                  id="bill-location"
+                  type="text"
+                  maxLength={200}
+                  value={customerLocation}
+                  onChange={(e) => {
+                    setCustomerLocation(e.target.value);
+                    setLocationAutoFilled(false);
+                  }}
+                  placeholder="Customer location / area (auto-saves)"
+                  className={`w-full min-h-[40px] ps-8 py-1.5 rounded-xl bg-[#eef4f1] dark:bg-[#1c2420] border text-xs font-medium text-[#141A17] dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#c8ff4d]/40 focus:border-[#a8e328] ${
+                    locationAutoFilled && customerLocation ? 'pe-16' : 'pe-8'
+                  } ${
+                    locationAutoFilled
+                      ? 'border-[#0e7562]/40 dark:border-[#2de2c4]/40'
+                      : 'border-[#cfddd6] dark:border-[#314139]'
+                  }`}
+                />
+                {locationAutoFilled && customerLocation && (
+                  <span className="pointer-events-none absolute end-8 top-1/2 -translate-y-1/2 text-[9px] font-bold uppercase tracking-wide text-[#0e7562] dark:text-[#2de2c4]">
+                    Auto
+                  </span>
+                )}
+                {customerLocation && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCustomerLocation('');
+                      setLocationAutoFilled(false);
+                    }}
+                    aria-label="Clear location"
+                    className="absolute end-1 top-1/2 -translate-y-1/2 min-h-[32px] min-w-[32px] flex items-center justify-center text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                )}
+              </div>
+              <button
+                type="button"
+                disabled={locatingCustomer}
+                onClick={() => void handleCaptureCustomerGps('form')}
+                aria-label="Pin current GPS location"
+                title={
+                  typeof customerLat === 'number' && typeof customerLng === 'number'
+                    ? `GPS pinned: ${customerLat.toFixed(4)}, ${customerLng.toFixed(4)}`
+                    : 'Pin current GPS location'
+                }
+                className={`min-h-[40px] px-3 rounded-xl border text-xs font-bold inline-flex items-center gap-1 whitespace-nowrap shrink-0 transition-colors cursor-pointer disabled:opacity-60 ${
+                  typeof customerLat === 'number' && typeof customerLng === 'number'
+                    ? 'bg-[#c8ff4d] border-[#a8e328] text-[#0a0c0a]'
+                    : 'bg-[#eef4f1] dark:bg-[#1c2420] border-[#cfddd6] dark:border-[#314139] text-[#0e7562] dark:text-[#2de2c4] hover:bg-[#e2ece7] dark:hover:bg-[#26332d]'
+                }`}
+              >
+                <MapPin className={`w-3.5 h-3.5 ${locatingCustomer ? 'animate-pulse' : ''}`} />
+                <span>
+                  {locatingCustomer
+                    ? 'GPS…'
+                    : typeof customerLat === 'number' && typeof customerLng === 'number'
+                    ? 'GPS Saved'
+                    : 'GPS'}
+                </span>
+              </button>
+              {((typeof customerLat === 'number' && typeof customerLng === 'number') ||
+                customerLocation.trim()) && (
+                <a
+                  href={
+                    typeof customerLat === 'number' && typeof customerLng === 'number'
+                      ? `https://www.google.com/maps/dir/?api=1&destination=${customerLat},${customerLng}`
+                      : `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(
+                          [customer.trim(), customerLocation.trim()].filter(Boolean).join(', ')
+                        )}`
+                  }
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  aria-label="Open customer location in Google Maps"
+                  title="Open in Google Maps"
+                  className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl bg-[#eef4f1] dark:bg-[#1c2420] border border-[#cfddd6] dark:border-[#314139] text-[#0e7562] dark:text-[#2de2c4] hover:bg-[#dff6ee] dark:hover:bg-[#162c22] shrink-0"
+                >
+                  <ExternalLink className="w-3.5 h-3.5" />
+                </a>
+              )}
+            </div>
 
             {/* Collapsible Bank / Reference / PO / Delivery Note Drawer */}
             <div className="pt-2 border-t border-[#e2ece7] dark:border-[#26322c]">
@@ -1351,11 +1758,12 @@ export const BillingView: React.FC<BillingViewProps> = ({
                     <label className="block text-[11px] font-semibold text-slate-500 dark:text-slate-400 mb-1">
                       P.O Date
                     </label>
-                    <input
-                      type="date"
+                    <DateInputField
                       value={poDate}
-                      onChange={(e) => setPoDate(e.target.value)}
-                      className="w-full min-h-[42px] px-3 rounded-xl bg-[#eef4f1] dark:bg-[#1c2420] border border-[#cfddd6] dark:border-[#314139] text-sm text-[#141A17] dark:text-white"
+                      onChange={setPoDate}
+                      placeholder="Optional"
+                      ariaLabel="P.O Date"
+                      allowClear
                     />
                   </div>
 
@@ -1376,11 +1784,13 @@ export const BillingView: React.FC<BillingViewProps> = ({
                       <label className="block text-[11px] font-semibold text-slate-500 dark:text-slate-400 mb-1">
                         DN Date
                       </label>
-                      <input
-                        type="date"
+                      <DateInputField
+                        compact
                         value={deliveryNoteDate}
-                        onChange={(e) => setDeliveryNoteDate(e.target.value)}
-                        className="w-full min-h-[42px] px-2 rounded-xl bg-[#eef4f1] dark:bg-[#1c2420] border border-[#cfddd6] dark:border-[#314139] text-xs text-[#141A17] dark:text-white"
+                        onChange={setDeliveryNoteDate}
+                        placeholder="Optional"
+                        ariaLabel="DN Date"
+                        allowClear
                       />
                     </div>
                   </div>
@@ -1598,8 +2008,9 @@ export const BillingView: React.FC<BillingViewProps> = ({
                       </div>
                     </div>
 
-                    <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-end">
-                      <div className="sm:col-span-4">
+                    {/* Qty Input + Quick Qty Taps directly underneath */}
+                    <div className="space-y-2">
+                      <div>
                         <label
                           htmlFor="bill-quick-qty"
                           className="block text-[11px] font-semibold text-slate-500 dark:text-slate-400 mb-1"
@@ -1611,7 +2022,7 @@ export const BillingView: React.FC<BillingViewProps> = ({
                             type="button"
                             onClick={() => bumpQuickQty(-1)}
                             aria-label="Decrease qty"
-                            className="min-h-[44px] min-w-[42px] rounded-xl bg-white dark:bg-[#0d110f] border border-[#cfddd6] dark:border-[#314139] text-lg font-bold text-[#141A17] dark:text-white hover:border-[#c8ff4d]/60"
+                            className="min-h-[44px] min-w-[44px] rounded-xl bg-white dark:bg-[#0d110f] border border-[#cfddd6] dark:border-[#314139] text-lg font-bold text-[#141A17] dark:text-white hover:border-[#c8ff4d]/60 cursor-pointer"
                           >
                             −
                           </button>
@@ -1637,14 +2048,43 @@ export const BillingView: React.FC<BillingViewProps> = ({
                             type="button"
                             onClick={() => bumpQuickQty(1)}
                             aria-label="Increase qty"
-                            className="min-h-[44px] min-w-[42px] rounded-xl bg-white dark:bg-[#0d110f] border border-[#cfddd6] dark:border-[#314139] text-lg font-bold text-[#141A17] dark:text-white hover:border-[#c8ff4d]/60"
+                            className="min-h-[44px] min-w-[44px] rounded-xl bg-white dark:bg-[#0d110f] border border-[#cfddd6] dark:border-[#314139] text-lg font-bold text-[#141A17] dark:text-white hover:border-[#c8ff4d]/60 cursor-pointer"
                           >
                             +
                           </button>
                         </div>
                       </div>
 
-                      <div className="sm:col-span-3">
+                      {/* Quick Qty Taps */}
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        {[1, 5, 10, 20, 50].map((n) => (
+                          <button
+                            key={n}
+                            type="button"
+                            onClick={() => bumpQuickQty(n)}
+                            className="min-h-[34px] px-3 rounded-lg bg-white dark:bg-[#1c2420] border border-[#cfddd6] dark:border-[#314139] text-xs font-num font-bold text-[#0e7562] dark:text-[#2de2c4] hover:border-[#c8ff4d]/60 cursor-pointer"
+                          >
+                            +{n}
+                          </button>
+                        ))}
+                        {currentLineForQuick && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setQuickQty('');
+                              upsertQuickLine(quickEffectiveIdx, 0);
+                            }}
+                            className="ms-auto min-h-[34px] px-2.5 rounded-lg text-xs font-semibold text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/30 cursor-pointer"
+                          >
+                            Clear
+                          </button>
+                        )}
+                      </div>
+                    </div>
+
+                    {/* Rate + Barcode + Add Item */}
+                    <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-end">
+                      <div className="sm:col-span-4">
                         <label className="block text-[11px] font-semibold text-slate-500 dark:text-slate-400 mb-1">
                           Rate (SAR)
                         </label>
@@ -1660,7 +2100,7 @@ export const BillingView: React.FC<BillingViewProps> = ({
                         />
                       </div>
 
-                      <div className="sm:col-span-2">
+                      <div className="sm:col-span-4">
                         <label className="block text-[11px] font-semibold text-slate-500 dark:text-slate-400 mb-1">
                           Barcode
                         </label>
@@ -1683,42 +2123,16 @@ export const BillingView: React.FC<BillingViewProps> = ({
                         />
                       </div>
 
-                      <div className="sm:col-span-3">
+                      <div className="sm:col-span-4">
                         <button
                           type="button"
                           onClick={handleQuickNextItem}
-                          className="w-full min-h-[44px] px-3 rounded-xl border border-dashed border-[#0e7562] dark:border-[#2de2c4] bg-[#e6fbf5] dark:bg-[#162c22] text-xs font-bold text-[#0e7562] dark:text-[#2de2c4] flex items-center justify-center gap-1 hover:bg-[#d7f7ee] dark:hover:bg-[#1c382b] whitespace-nowrap"
+                          className="w-full min-h-[44px] px-3 rounded-xl border border-dashed border-[#0e7562] dark:border-[#2de2c4] bg-[#e6fbf5] dark:bg-[#162c22] text-xs font-bold text-[#0e7562] dark:text-[#2de2c4] flex items-center justify-center gap-1 hover:bg-[#d7f7ee] dark:hover:bg-[#1c382b] whitespace-nowrap cursor-pointer"
                         >
                           <Plus className="w-3.5 h-3.5 stroke-[2.5]" />
-                          <span>Next (Alt+A)</span>
+                          <span>Add Item</span>
                         </button>
                       </div>
-                    </div>
-
-                    {/* Quick Qty Taps */}
-                    <div className="flex items-center gap-1.5 flex-wrap">
-                      {[1, 5, 10, 20, 50].map((n) => (
-                        <button
-                          key={n}
-                          type="button"
-                          onClick={() => bumpQuickQty(n)}
-                          className="min-h-[34px] px-3 rounded-lg bg-white dark:bg-[#1c2420] border border-[#cfddd6] dark:border-[#314139] text-xs font-num font-bold text-[#0e7562] dark:text-[#2de2c4] hover:border-[#c8ff4d]/60"
-                        >
-                          +{n}
-                        </button>
-                      ))}
-                      {currentLineForQuick && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setQuickQty('');
-                            upsertQuickLine(quickEffectiveIdx, 0);
-                          }}
-                          className="ms-auto min-h-[34px] px-2.5 rounded-lg text-xs font-semibold text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/30"
-                        >
-                          Clear
-                        </button>
-                      )}
                     </div>
                   </div>
                 )}
@@ -2202,40 +2616,15 @@ export const BillingView: React.FC<BillingViewProps> = ({
       ) : (
         /* SAVED INVOICES LIST VIEW */
         <div className="space-y-4">
-          <div className="flex flex-col sm:flex-row gap-2.5">
-            <div className="inline-flex items-center justify-between gap-2 px-2 min-h-[44px] rounded-2xl bg-white dark:bg-[#141A17] border border-[#cfddd6] dark:border-[#26322c] sm:w-64 shrink-0">
-              <button
-                type="button"
-                onClick={() => shiftMonth(-1)}
-                aria-label="Previous month"
-                className="w-9 h-9 rounded-xl hover:bg-[#eef4f1] dark:hover:bg-[#1c2420] flex items-center justify-center text-slate-600 dark:text-slate-300"
-              >
-                <ArrowLeft className="w-4 h-4" />
-              </button>
-              <div className="flex items-center gap-1.5 text-sm font-bold text-[#141A17] dark:text-white">
-                <Calendar className="w-4 h-4 text-[#0e7562] dark:text-[#c8ff4d]" />
-                <span>{monthLabel}</span>
-              </div>
-              <button
-                type="button"
-                onClick={() => shiftMonth(1)}
-                aria-label="Next month"
-                className="w-9 h-9 rounded-xl hover:bg-[#eef4f1] dark:hover:bg-[#1c2420] flex items-center justify-center text-slate-600 dark:text-slate-300"
-              >
-                <ArrowRight className="w-4 h-4" />
-              </button>
-            </div>
-
-            <div className="relative flex-1">
-              <Search className="w-4 h-4 text-slate-400 absolute start-3.5 top-1/2 -translate-y-1/2" />
-              <input
-                type="text"
-                value={listSearch}
-                onChange={(e) => setListSearch(e.target.value)}
-                placeholder="Search Invoice No, Customer, Salesman, PO Ref..."
-                className="w-full min-h-[44px] ps-10 pe-3 rounded-2xl bg-white dark:bg-[#141A17] border border-[#cfddd6] dark:border-[#26322c] text-sm text-[#141A17] dark:text-white focus:outline-none focus:ring-2 focus:ring-[#c8ff4d]/40"
-              />
-            </div>
+          <div className="relative">
+            <Search className="w-4 h-4 text-slate-400 absolute start-3.5 top-1/2 -translate-y-1/2" />
+            <input
+              type="text"
+              value={listSearch}
+              onChange={(e) => setListSearch(e.target.value)}
+              placeholder="Search Invoice No, Customer, Salesman, PO Ref..."
+              className="w-full min-h-[44px] ps-10 pe-3 rounded-2xl bg-white dark:bg-[#141A17] border border-[#cfddd6] dark:border-[#26322c] text-sm text-[#141A17] dark:text-white focus:outline-none focus:ring-2 focus:ring-[#c8ff4d]/40"
+            />
           </div>
 
           <section className="rounded-2xl bg-gradient-to-br from-[#133126] via-[#101b16] to-[#141A17] border border-[#1f4a3b]/60 p-4 text-white space-y-3">
@@ -2277,7 +2666,7 @@ export const BillingView: React.FC<BillingViewProps> = ({
             </div>
           </section>
 
-          {/* Separate Payment Status Tabs: All | Cash Pending | Paid | To Deliver */}
+          {/* Separate Payment Status Tabs: All | To Approve | Cash Pending | Paid | To Deliver */}
           <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
             {(
               [
@@ -2285,6 +2674,11 @@ export const BillingView: React.FC<BillingViewProps> = ({
                   id: 'all',
                   label: `All (${listBucketCounts.all})`,
                   activeCls: 'bg-[#133126] dark:bg-[#c8ff4d] text-white dark:text-[#0a0c0a] border-transparent',
+                },
+                {
+                  id: 'to_approve',
+                  label: `To Approve (${listBucketCounts.toApprove})`,
+                  activeCls: 'bg-[#c8ff4d] text-[#0a0c0a] border-transparent',
                 },
                 {
                   id: 'cash_pending',
@@ -2307,9 +2701,11 @@ export const BillingView: React.FC<BillingViewProps> = ({
                 key={item.id}
                 type="button"
                 onClick={() => setListPayFilter(item.id)}
-                className={`min-h-[36px] px-3 rounded-xl text-xs font-bold whitespace-nowrap shrink-0 transition-colors border ${
+                className={`min-h-[36px] px-3 rounded-xl text-xs font-bold whitespace-nowrap shrink-0 transition-colors border cursor-pointer ${
                   listPayFilter === item.id
                     ? item.activeCls
+                    : item.id === 'to_approve' && listBucketCounts.toApprove > 0
+                    ? 'bg-[#c8ff4d]/20 text-[#141A17] dark:text-[#c8ff4d] border-[#a8e328]'
                     : item.id === 'cash_pending' && listBucketCounts.cashPending > 0
                     ? 'bg-rose-50 dark:bg-rose-950/30 text-rose-700 dark:text-rose-300 border-rose-300 dark:border-rose-800'
                     : 'bg-white dark:bg-[#141A17] text-slate-600 dark:text-slate-300 border-[#cfddd6] dark:border-[#26322c] hover:bg-[#eef4f1] dark:hover:bg-[#1c2420]'
@@ -2324,13 +2720,15 @@ export const BillingView: React.FC<BillingViewProps> = ({
             <div className="rounded-2xl bg-white dark:bg-[#141A17] border border-dashed border-[#cfddd6] dark:border-[#26322c] p-10 text-center space-y-2">
               <FileText className="w-8 h-8 mx-auto text-slate-300 dark:text-slate-600" />
               <div className="text-sm font-semibold text-slate-600 dark:text-slate-300">
-                {listPayFilter === 'cash_pending'
-                  ? `No cash pending invoices for ${monthLabel}`
+                {listPayFilter === 'to_approve'
+                  ? `No invoices waiting for approval for ${periodLabel}`
+                  : listPayFilter === 'cash_pending'
+                  ? `No cash pending invoices for ${periodLabel}`
                   : listPayFilter === 'paid'
-                  ? `No paid invoices for ${monthLabel}`
+                  ? `No paid invoices for ${periodLabel}`
                   : listPayFilter === 'to_deliver'
-                  ? `No undelivered invoices for ${monthLabel}`
-                  : `No invoices found for ${monthLabel}`}
+                  ? `No undelivered invoices for ${periodLabel}`
+                  : `No invoices found for ${periodLabel}`}
               </div>
             </div>
           ) : (
@@ -2456,6 +2854,57 @@ export const BillingView: React.FC<BillingViewProps> = ({
                               )}
                             </span>
                           )}
+                          {isCompleted && assignment && assignment.adminApproved && (
+                            <span
+                              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-bold shrink-0 ${
+                                isDeliveryFullyPaid(assignment)
+                                  ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300'
+                                  : 'bg-sky-100 text-sky-800 dark:bg-sky-950/60 dark:text-sky-300'
+                              }`}
+                            >
+                              <CheckCircle2 className="w-3 h-3 shrink-0" />
+                              <span>
+                                {isDeliveryFullyPaid(assignment)
+                                  ? (assignment.transferAmt || 0) > 0.01 &&
+                                    (assignment.paidAmt || 0) <= 0.01
+                                    ? 'Approved · Transfer Paid'
+                                    : 'Approved · Cash Paid'
+                                  : 'Approved · Balance Due'}
+                              </span>
+                            </span>
+                          )}
+                          {isCompleted && assignment && !assignment.adminApproved && (
+                            <span className="inline-flex items-center gap-1.5 flex-wrap shrink-0">
+                              <span className="px-2 py-0.5 rounded-md bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300 text-[10px] font-bold">
+                                Waiting Approval ({isDeliveryFullyPaid(assignment) ? 'Paid' : 'Pending'})
+                              </span>
+                              {onApproveAssignment && (
+                                <button
+                                  type="button"
+                                  disabled={approvingId === (assignment.id || assignment.invoiceId)}
+                                  onClick={async () => {
+                                    const key = assignment.id || assignment.invoiceId;
+                                    setApprovingId(key);
+                                    try {
+                                      await onApproveAssignment(assignment);
+                                    } finally {
+                                      setApprovingId(null);
+                                    }
+                                  }}
+                                  className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg bg-[#c8ff4d] hover:bg-[#b8f037] text-[#0a0c0a] text-[10px] font-extrabold shrink-0 transition-colors cursor-pointer disabled:opacity-60"
+                                >
+                                  <Check className="w-3 h-3" />
+                                  <span>
+                                    {approvingId === (assignment.id || assignment.invoiceId)
+                                      ? 'Approving…'
+                                      : isDeliveryFullyPaid(assignment)
+                                      ? 'Approve → Paid'
+                                      : 'Approve → Pending'}
+                                  </span>
+                                </button>
+                              )}
+                            </span>
+                          )}
                           {isCompleted &&
                             assignment &&
                             getPendingCashAmount(assignment) > 0.01 &&
@@ -2463,7 +2912,7 @@ export const BillingView: React.FC<BillingViewProps> = ({
                               <button
                                 type="button"
                                 onClick={() => setSettleTarget(assignment)}
-                                className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-[10px] font-bold shrink-0 transition-colors"
+                                className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-[10px] font-bold shrink-0 transition-colors cursor-pointer"
                               >
                                 <CheckCircle2 className="w-3 h-3" />
                                 <span>Mark Paid</span>
@@ -2693,9 +3142,28 @@ export const BillingView: React.FC<BillingViewProps> = ({
                 type="text"
                 value={newCustAddr}
                 onChange={(e) => setNewCustAddr(e.target.value)}
-                placeholder="Address (optional)"
+                placeholder="Location / Address (optional)"
                 className="w-full min-h-[44px] px-3 rounded-xl bg-[#eef4f1] dark:bg-[#1c2420] border border-[#cfddd6] dark:border-[#314139] text-sm text-[#141A17] dark:text-white"
               />
+              <button
+                type="button"
+                disabled={locatingNewCust}
+                onClick={() => void handleCaptureCustomerGps('modal')}
+                className={`w-full min-h-[42px] px-3 rounded-xl border text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:opacity-60 ${
+                  typeof newCustLat === 'number' && typeof newCustLng === 'number'
+                    ? 'bg-[#c8ff4d]/25 border-[#a8e328] text-[#0e7562] dark:text-[#c8ff4d]'
+                    : 'bg-[#eef4f1] dark:bg-[#1c2420] border-[#cfddd6] dark:border-[#314139] text-[#0e7562] dark:text-[#2de2c4] hover:bg-[#e2ece7]'
+                }`}
+              >
+                <MapPin className={`w-4 h-4 ${locatingNewCust ? 'animate-pulse' : ''}`} />
+                <span>
+                  {locatingNewCust
+                    ? 'Capturing GPS…'
+                    : typeof newCustLat === 'number' && typeof newCustLng === 'number'
+                    ? `GPS Saved: ${newCustLat.toFixed(4)}, ${newCustLng.toFixed(4)}`
+                    : 'Pin Current GPS Location'}
+                </span>
+              </button>
             </div>
             <div className="flex justify-end gap-2">
               <button
@@ -2791,146 +3259,237 @@ export const BillingView: React.FC<BillingViewProps> = ({
         </div>
       )}
 
-      {/* Printable Tax Invoice Modal */}
+      {/* Printable Tax Invoice Modal — Unified Dorar Card Pattern */}
       {printInvoice && (
-        <div className="fixed inset-0 z-[80] bg-black/70 backdrop-blur-xs flex items-center justify-center p-3 pb-[calc(84px+env(safe-area-inset-bottom,0px))] sm:p-6 overflow-y-auto print:bg-white print:p-0">
-          <div className="w-full max-w-2xl bg-white text-[#141A17] rounded-2xl p-5 sm:p-7 space-y-5 shadow-2xl print:shadow-none print:rounded-none print:max-w-none">
-            <div className="flex items-start justify-between gap-4 border-b border-slate-200 pb-4">
-              <div>
-                <h2 className="text-lg sm:text-xl font-extrabold tracking-tight">
-                  {printInvoice.company}
-                </h2>
-                <div className="text-xs text-slate-500 mt-0.5">
-                  TAX INVOICE · {printInvoice.sheet === 'shop' ? 'Shop Branch' : 'Warehouse Branch'}
+        <div
+          className="fixed inset-0 z-[80] bg-black/65 backdrop-blur-xs flex items-end sm:items-center justify-center p-3 pb-[calc(84px+env(safe-area-inset-bottom,0px))] sm:p-6 overflow-y-auto print:bg-white print:p-0 print:items-start"
+          onClick={() => setPrintInvoice(null)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md sm:max-w-lg max-h-[calc(100dvh-100px)] sm:max-h-[90vh] overflow-y-auto bg-white dark:bg-[#141A17] text-[#141A17] dark:text-white border border-[#dce6e0] dark:border-[#24302a] rounded-3xl p-2.5 sm:p-3 shadow-2xl print:max-h-none print:overflow-visible print:shadow-none print:border-0 print:bg-white print:text-[#141A17] print:rounded-none print:max-w-none print:p-6"
+          >
+            {/* Rounded Top Dorar Hero Header */}
+            <div className="relative overflow-hidden rounded-2xl bg-gradient-to-b from-[#133126] via-[#1c2420] to-[#0a0c0a] border border-[#2de2c4]/20 text-white p-4 sm:p-5 space-y-4 print:bg-none print:border-0 print:text-[#141A17] print:rounded-none print:p-0 print:pb-4 print:border-b print:border-slate-300 print:space-y-2">
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute -top-16 -right-12 w-56 h-56 rounded-full bg-[#2de2c4]/18 blur-3xl print:hidden"
+              />
+
+              <div className="relative flex items-start justify-between gap-3">
+                <div className="min-w-0">
+                  <div className="type-label text-[#c8ff4d] print:text-slate-500">
+                    Tax Invoice · {printInvoice.sheet === 'shop' ? 'Shop' : 'Warehouse'}
+                  </div>
+                  <h2 className="mt-0.5 type-section text-white print:text-[#141A17] truncate">
+                    {printInvoice.company}
+                  </h2>
                 </div>
+
+                <button
+                  type="button"
+                  onClick={() => setPrintInvoice(null)}
+                  aria-label="Close"
+                  className="w-9 h-9 rounded-full bg-white/10 hover:bg-white/20 text-white inline-flex items-center justify-center shrink-0 transition-colors cursor-pointer print:hidden"
+                >
+                  <X className="w-4 h-4" />
+                </button>
               </div>
-              <div className="text-end">
-                <div className="text-base font-num font-extrabold text-[#0e7562]">
-                  {printInvoice.invoiceNo}
+
+              <div className="relative flex items-end justify-between gap-3">
+                <div className="min-w-0">
+                  <div className="type-meta text-slate-300/80 print:text-slate-500">
+                    Payable Total
+                  </div>
+                  <div className="mt-1 type-hero text-white print:text-[#141A17]">
+                    {fmtSAR(printInvoice.payable)}
+                  </div>
                 </div>
-                <div className="text-xs font-num text-slate-500">Date: {printInvoice.d}</div>
+                <div className="text-end shrink-0">
+                  <div className="type-kpi-sm text-[#2de2c4] print:text-[#0e7562]">
+                    {printInvoice.invoiceNo}
+                  </div>
+                  <div className="mt-0.5 type-meta font-num text-slate-300/80 print:text-slate-500">
+                    {printInvoice.d}
+                  </div>
+                </div>
               </div>
             </div>
 
-            <div className="grid grid-cols-2 gap-3 text-xs">
-              <div className="space-y-0.5">
-                <div className="font-bold text-slate-400 uppercase text-[10px]">Bill To</div>
-                <div className="font-bold text-sm">{printInvoice.customer}</div>
-                {printInvoice.customerPhone && <div>Tel: {printInvoice.customerPhone}</div>}
-                {printInvoice.customerVatNo && <div>VAT: {printInvoice.customerVatNo}</div>}
-              </div>
-              <div className="text-end space-y-0.5">
-                {printInvoice.ourRefNo && <div>Our Ref: {printInvoice.ourRefNo}</div>}
-                {printInvoice.poRefNo && (
-                  <div>
-                    P.O Ref: {printInvoice.poRefNo} {printInvoice.poDate || ''}
-                  </div>
-                )}
-                {printInvoice.deliveryNoteNo && (
-                  <div>
-                    DN: {printInvoice.deliveryNoteNo} {printInvoice.deliveryNoteDate || ''}
-                  </div>
-                )}
-                {printInvoice.rep && <div>Salesman: {printInvoice.rep}</div>}
-                {printInvoice.bankDetails && <div>Bank: {printInvoice.bankDetails}</div>}
-              </div>
-            </div>
-
-            <table className="w-full text-xs border-t border-b border-slate-200">
-              <thead className="bg-slate-50 text-slate-500 uppercase">
-                <tr>
-                  <th className="text-start py-2 px-2">#</th>
-                  <th className="text-start py-2 px-2">Item</th>
-                  <th className="text-center py-2 px-2">Unit</th>
-                  <th className="text-end py-2 px-2">Qty</th>
-                  <th className="text-end py-2 px-2">Rate</th>
-                  <th className="text-end py-2 px-2">Amount</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {printInvoice.items.map((l, idx) => (
-                  <tr key={idx}>
-                    <td className="py-2 px-2 font-num">{idx + 1}</td>
-                    <td className="py-2 px-2 font-semibold">{l.name}</td>
-                    <td className="py-2 px-2 text-center">{l.unit || 'Carton'}</td>
-                    <td className="py-2 px-2 text-end font-num">{fmt(l.qty)}</td>
-                    <td className="py-2 px-2 text-end font-num">{l.rate.toFixed(2)}</td>
-                    <td className="py-2 px-2 text-end font-num font-bold">{l.amount.toFixed(2)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
+            {/* Body */}
+            <div className="px-2.5 pt-4 pb-2 space-y-4 print:px-0 print:pt-4">
+              {/* Customer Title, Subtitle & Meta Row */}
               <div className="space-y-1.5">
-                <div className="font-bold text-slate-400 uppercase text-[10px]">Payment Summary</div>
-                <div className="flex gap-3 font-num font-bold">
-                  <span>Cash: {printInvoice.cashAmt.toFixed(2)}</span>
-                  <span>Bank: {printInvoice.bankAmt.toFixed(2)}</span>
-                  <span className="text-amber-700">Credit: {printInvoice.creditAmt.toFixed(2)}</span>
+                <div className="type-section text-[#141A17] dark:text-white print:text-[#141A17]">
+                  {printInvoice.customer}
                 </div>
-                {printInvoice.notes && <div className="text-slate-600">Notes: {printInvoice.notes}</div>}
+                <div className="type-meta text-slate-500 dark:text-slate-400 print:text-slate-500 flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                  {printInvoice.rep && <span>Salesman: {printInvoice.rep}</span>}
+                  {printInvoice.rep && printInvoice.customerPhone && (
+                    <span aria-hidden="true">·</span>
+                  )}
+                  {printInvoice.customerPhone && <span>Tel: {printInvoice.customerPhone}</span>}
+                  {(printInvoice.rep || printInvoice.customerPhone) && printInvoice.customerVatNo && (
+                    <span aria-hidden="true">·</span>
+                  )}
+                  {printInvoice.customerVatNo && <span>VAT: {printInvoice.customerVatNo}</span>}
+                  {!printInvoice.rep && !printInvoice.customerPhone && !printInvoice.customerVatNo && (
+                    <span>{printInvoice.sheet === 'shop' ? 'Shop Branch' : 'Warehouse Branch'}</span>
+                  )}
+                </div>
+
+                {/* Inline Icon Meta Strip */}
+                <div className="pt-1 flex flex-wrap items-center gap-x-4 gap-y-1 type-meta text-slate-600 dark:text-slate-300 print:text-slate-600">
+                  <span className="inline-flex items-center gap-1.5 font-num font-semibold text-[#141A17] dark:text-white print:text-[#141A17]">
+                    <FileText className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                    <span>{printInvoice.invoiceNo}</span>
+                  </span>
+                  <span className="inline-flex items-center gap-1.5 font-num">
+                    <Calendar className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                    <span>{printInvoice.d}</span>
+                  </span>
+                  <span className="text-slate-500 dark:text-slate-400">
+                    {printInvoice.items.length} {printInvoice.items.length === 1 ? 'item' : 'items'}
+                  </span>
+                </div>
+
+                {(printInvoice.ourRefNo ||
+                  printInvoice.poRefNo ||
+                  printInvoice.deliveryNoteNo ||
+                  printInvoice.bankDetails) && (
+                  <div className="pt-0.5 type-meta text-slate-500 dark:text-slate-400 flex flex-wrap gap-x-3 gap-y-0.5">
+                    {printInvoice.ourRefNo && <span>Our Ref: {printInvoice.ourRefNo}</span>}
+                    {printInvoice.poRefNo && (
+                      <span>
+                        PO: {printInvoice.poRefNo} {printInvoice.poDate || ''}
+                      </span>
+                    )}
+                    {printInvoice.deliveryNoteNo && (
+                      <span>
+                        DN: {printInvoice.deliveryNoteNo} {printInvoice.deliveryNoteDate || ''}
+                      </span>
+                    )}
+                    {printInvoice.bankDetails && <span>Bank: {printInvoice.bankDetails}</span>}
+                  </div>
+                )}
               </div>
 
-              <div className="space-y-1 text-end font-num">
-                <div className="flex justify-between">
-                  <span className="text-slate-500">Total Amount</span>
-                  <span>{printInvoice.totalAmount.toFixed(2)}</span>
+              {/* Clean Hairline Items List */}
+              <div className="border-t border-b border-[#e2ece7] dark:border-[#24302a] print:border-slate-300 overflow-x-auto">
+                <table className="w-full">
+                  <thead>
+                    <tr className="border-b border-[#e2ece7] dark:border-[#24302a] print:border-slate-200 type-label text-slate-500 dark:text-slate-400 print:text-slate-600">
+                      <th className="text-start py-2">Item</th>
+                      <th className="text-center py-2 px-1.5">Qty</th>
+                      <th className="text-end py-2 px-1.5">Rate</th>
+                      <th className="text-end py-2">Amount</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[#eef4f1] dark:divide-[#24302a] print:divide-slate-100">
+                    {printInvoice.items.map((l, idx) => (
+                      <tr key={idx}>
+                        <td className="py-2.5 pr-2">
+                          <div className="type-card-title text-[#141A17] dark:text-white print:text-[#141A17]">
+                            {l.name}
+                          </div>
+                          <div className="type-meta text-slate-500 dark:text-slate-400">
+                            {l.unit || 'Carton'}
+                          </div>
+                        </td>
+                        <td className="py-2.5 px-1.5 text-center type-meta font-num text-slate-700 dark:text-slate-200 print:text-slate-700">
+                          {fmt(l.qty)}
+                        </td>
+                        <td className="py-2.5 px-1.5 text-end type-meta font-num text-slate-500 dark:text-slate-400 print:text-slate-500">
+                          {l.rate.toFixed(2)}
+                        </td>
+                        <td className="py-2.5 text-end type-kpi-sm text-[#141A17] dark:text-white print:text-[#141A17]">
+                          {l.amount.toFixed(2)}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+
+              {/* Payment Split & Totals */}
+              <div className="space-y-2.5">
+                <div className="space-y-1.5 type-meta font-num">
+                  <div className="flex justify-between text-slate-500 dark:text-slate-400">
+                    <span>Subtotal</span>
+                    <span>{printInvoice.totalAmount.toFixed(2)}</span>
+                  </div>
+                  {printInvoice.offer > 0 && (
+                    <div className="flex justify-between text-slate-500 dark:text-slate-400">
+                      <span>Offer</span>
+                      <span>-{printInvoice.offer.toFixed(2)}</span>
+                    </div>
+                  )}
+                  {printInvoice.discountIncVat > 0 && (
+                    <div className="flex justify-between text-slate-500 dark:text-slate-400">
+                      <span>Discount (Inc VAT)</span>
+                      <span>-{printInvoice.discountIncVat.toFixed(2)}</span>
+                    </div>
+                  )}
+                  <div className="flex justify-between text-slate-500 dark:text-slate-400">
+                    <span>VAT ({printInvoice.vatPercent}%)</span>
+                    <span>{printInvoice.vatAmount.toFixed(2)}</span>
+                  </div>
+                  {printInvoice.roundOff !== 0 && (
+                    <div className="flex justify-between text-slate-500 dark:text-slate-400">
+                      <span>Round Off</span>
+                      <span>{printInvoice.roundOff.toFixed(2)}</span>
+                    </div>
+                  )}
+                  <div className="flex justify-between items-baseline pt-2 border-t border-[#dce6e0] dark:border-[#24302a] print:border-slate-300">
+                    <span className="type-label text-[#141A17] dark:text-white print:text-[#141A17]">
+                      Payable (SAR)
+                    </span>
+                    <span className="type-kpi text-[#0e7562] dark:text-[#c8ff4d] print:text-[#141A17]">
+                      {printInvoice.payable.toFixed(2)}
+                    </span>
+                  </div>
                 </div>
-                {printInvoice.offer > 0 && (
-                  <div className="flex justify-between">
-                    <span className="text-slate-500">Offer</span>
-                    <span>-{printInvoice.offer.toFixed(2)}</span>
+
+                <div className="flex flex-wrap items-center justify-between gap-2 type-meta pt-0.5">
+                  <div className="flex flex-wrap items-center gap-3 font-num font-semibold">
+                    <span className="text-[#0e7562] dark:text-[#c8ff4d] print:text-emerald-700">
+                      Cash {printInvoice.cashAmt.toFixed(2)}
+                    </span>
+                    <span className="text-sky-600 dark:text-sky-400 print:text-sky-700">
+                      Bank {printInvoice.bankAmt.toFixed(2)}
+                    </span>
+                    <span className="text-amber-700 dark:text-amber-300 print:text-amber-700">
+                      Credit {printInvoice.creditAmt.toFixed(2)}
+                    </span>
                   </div>
-                )}
-                {printInvoice.discountIncVat > 0 && (
-                  <div className="flex justify-between">
-                    <span className="text-slate-500">Discount (Inc VAT)</span>
-                    <span>-{printInvoice.discountIncVat.toFixed(2)}</span>
-                  </div>
-                )}
-                <div className="flex justify-between">
-                  <span className="text-slate-500">VAT ({printInvoice.vatPercent}%)</span>
-                  <span>{printInvoice.vatAmount.toFixed(2)}</span>
-                </div>
-                {printInvoice.roundOff !== 0 && (
-                  <div className="flex justify-between">
-                    <span className="text-slate-500">RoundOff</span>
-                    <span>{printInvoice.roundOff.toFixed(2)}</span>
-                  </div>
-                )}
-                <div className="flex justify-between text-base font-extrabold border-t border-slate-300 pt-1.5 mt-1.5">
-                  <span>Payable (SAR)</span>
-                  <span>{printInvoice.payable.toFixed(2)}</span>
+                  {printInvoice.notes && (
+                    <div className="text-slate-500 dark:text-slate-400 italic">
+                      {printInvoice.notes}
+                    </div>
+                  )}
                 </div>
               </div>
-            </div>
 
-            <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-200 print:hidden">
-              <button
-                type="button"
-                onClick={() => void shareInvoice(printInvoice)}
-                title="Share"
-                aria-label="Share"
-                className="w-10 h-10 rounded-xl border border-slate-200 flex items-center justify-center text-slate-600 hover:bg-slate-50"
-              >
-                <Share2 className="w-4 h-4" />
-              </button>
-              <button
-                type="button"
-                onClick={() => window.print()}
-                className="min-h-[40px] px-4 rounded-xl bg-[#0e7562] text-white text-xs font-bold flex items-center gap-1.5"
-              >
-                <Printer className="w-4 h-4" />
-                <span>Print</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setPrintInvoice(null)}
-                className="min-h-[40px] px-4 rounded-xl border border-slate-200 text-xs font-bold text-slate-700"
-              >
-                Close
-              </button>
+              {/* Action Row: Signature Primary Lime/Dark Button + Round Share Button */}
+              <div className="flex items-center gap-2.5 pt-2 pb-1 print:hidden">
+                <button
+                  type="button"
+                  onClick={() => window.print()}
+                  className="flex-1 min-h-[46px] px-5 rounded-full bg-[#0a0c0a] dark:bg-[#c8ff4d] hover:opacity-90 active:scale-[0.99] text-white dark:text-[#0a0c0a] type-label inline-flex items-center justify-center gap-2 transition-all cursor-pointer"
+                >
+                  <Printer className="w-4 h-4" />
+                  <span>Print Invoice</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void shareInvoice(printInvoice)}
+                  title="Share"
+                  aria-label="Share"
+                  className="w-11 h-11 rounded-full border border-[#dce6e0] dark:border-[#24302a] hover:bg-[#eef4f1] dark:hover:bg-[#1c2420] active:scale-95 text-[#141A17] dark:text-white inline-flex items-center justify-center shrink-0 transition-all cursor-pointer"
+                >
+                  <Share2 className="w-4 h-4" />
+                </button>
+              </div>
             </div>
           </div>
         </div>

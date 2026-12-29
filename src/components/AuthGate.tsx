@@ -113,7 +113,7 @@ export const SignInScreen: React.FC<SignInScreenProps> = ({
 }) => {
   const { t } = useI18n();
 
-  const [step, setStep] = useState<AuthStep>('intro');
+  const [step, setStep] = useState<AuthStep>('method');
 
   // Phone OTP states
   const [dialCode, setDialCode] = useState('+966');
@@ -459,7 +459,7 @@ export const SignInScreen: React.FC<SignInScreenProps> = ({
     </div>
   );
 
-  const isMobileSplash = step === 'intro';
+  const isMobileSplash = false;
 
   return (
     <div
@@ -500,26 +500,30 @@ export const SignInScreen: React.FC<SignInScreenProps> = ({
               isMobileSplash ? 'hidden lg:flex' : 'flex'
             } items-center justify-between gap-3 h-11 shrink-0 mb-2 lg:mb-3`}
           >
-            {/* Mobile back button (method / phone steps) */}
+            {/* Mobile back button (only when inside Phone OTP step) */}
             <div className="lg:hidden flex items-center min-w-0">
-              <button
-                type="button"
-                onClick={() => {
-                  setPhoneError(null);
-                  if (step === 'phone' && confirmation) {
-                    setConfirmation(null);
-                    setOtpCode('');
-                  } else if (step === 'phone') {
-                    setStep('method');
-                  } else {
-                    setStep('intro');
-                  }
-                }}
-                aria-label="Go back"
-                className="w-10 h-10 -ms-2 rounded-full flex items-center justify-center text-[#0a0c0a] dark:text-white hover:bg-[#dfe9e4] dark:hover:bg-[#1c2420] transition-colors"
-              >
-                <ArrowLeft className="w-5 h-5 rtl:rotate-180" />
-              </button>
+              {step === 'phone' ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPhoneError(null);
+                    if (confirmation) {
+                      setConfirmation(null);
+                      setOtpCode('');
+                    } else {
+                      setStep('method');
+                    }
+                  }}
+                  aria-label="Go back"
+                  className="w-10 h-10 -ms-2 rounded-full flex items-center justify-center text-[#0a0c0a] dark:text-white hover:bg-[#dfe9e4] dark:hover:bg-[#1c2420] transition-colors"
+                >
+                  <ArrowLeft className="w-5 h-5 rtl:rotate-180" />
+                </button>
+              ) : (
+                <span className="text-xs font-semibold uppercase tracking-[0.14em] text-[#4f6359] dark:text-[#2de2c4]">
+                  Member Access
+                </span>
+              )}
             </div>
 
             {/* Desktop back button (only when inside Phone OTP step) */}
@@ -552,9 +556,11 @@ export const SignInScreen: React.FC<SignInScreenProps> = ({
             <LanguageSwitcher variant="compact" />
           </div>
 
+
+
           {/* MOBILE ONLY: Clean Splash Screen — bare emblem + fixed DORAR DAMMAM + static CTA (no header, no slider) */}
           {step === 'intro' && (
-            <div className="dark lg:hidden flex-1 flex flex-col justify-between pt-4 pb-1 select-none text-white">
+            <div className="dark lg:hidden flex-1 flex flex-col justify-between pt-4 pb-1 select-none text-white relative">
               <div className="flex-1 flex flex-col items-center justify-center text-center">
                 <AnimatedSplashLogo size="mobile" />
               </div>

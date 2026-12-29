@@ -3,6 +3,7 @@ import {
   collection,
   deleteDoc,
   doc,
+  getDocs,
   limit,
   onSnapshot,
   orderBy,
@@ -203,6 +204,29 @@ export const seedClientBalances = (rows: Omit<ClientBalanceItem, 'id'>[], uid: s
     rows.map(sanitizeClientBalancePayload),
     uid
   );
+
+export async function fetchClientBalanceLocations(): Promise<
+  Array<{ name: string; location: string }>
+> {
+  try {
+    const snap = await getDocs(query(collection(db, 'client_balances'), limit(200)));
+    const out: Array<{ name: string; location: string }> = [];
+    snap.forEach((docSnap) => {
+      const d = docSnap.data();
+      const name = String(d.client || '').trim();
+      const location = String(d.location || '').trim();
+      if (name && location) out.push({ name, location });
+    });
+    return out;
+  } catch (err) {
+    try {
+      handleFirestoreError(err, OperationType.LIST, 'client_balances');
+    } catch {
+      // Non-fatal fallback for location suggestions
+    }
+    return [];
+  }
+}
 
 // ------------------------------------------------------------------
 // 2. Employee Advances

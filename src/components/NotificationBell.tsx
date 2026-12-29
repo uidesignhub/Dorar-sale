@@ -125,7 +125,7 @@ export const NotificationBell: React.FC<NotificationBellProps> = ({
         onClick={() => setOpen((v) => !v)}
         aria-label={`Notifications${unreadCount > 0 ? ` (${unreadCount} unread)` : ''}`}
         title="Notifications"
-        className={`relative rounded-xl border border-[#cfddd6] dark:border-[#26322c] bg-white dark:bg-[#141A17] text-[#141A17] dark:text-white hover:border-[#141A17]/30 dark:hover:border-[#c8ff4d]/40 transition-colors flex items-center justify-center shrink-0 ${
+        className={`relative rounded-full bg-transparent hover:bg-[#e2ece7]/80 dark:hover:bg-white/10 text-[#141A17] dark:text-white transition-colors flex items-center justify-center shrink-0 cursor-pointer ${
           compact ? 'w-9 h-9' : 'w-10 h-10'
         }`}
       >

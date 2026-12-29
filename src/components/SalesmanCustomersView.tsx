@@ -165,19 +165,9 @@ export const SalesmanCustomersView: React.FC<SalesmanCustomersViewProps> = ({
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between gap-2">
-        <div className="flex items-center gap-2.5 min-w-0 flex-1">
-          <span className="w-10 h-10 rounded-2xl bg-[#133126] dark:bg-[#c8ff4d] text-white dark:text-[#0a0c0a] flex items-center justify-center shrink-0">
-            <Store className="w-5 h-5" />
-          </span>
-          <div className="min-w-0 flex-1">
-            <h1 className="text-lg sm:text-2xl font-bold tracking-tight text-[#141A17] dark:text-white truncate leading-tight">
-              Customers
-            </h1>
-            <p className="text-[11px] sm:text-xs text-slate-500 dark:text-slate-400 truncate leading-tight mt-0.5">
-              {customers.length} outlets · {fmtSAR(totalOutstanding)}
-            </p>
-          </div>
-        </div>
+        <p className="text-xs text-slate-500 dark:text-slate-400 truncate flex-1 min-w-0">
+          {customers.length} outlets · {fmtSAR(totalOutstanding)}
+        </p>
 
         <button
           type="button"

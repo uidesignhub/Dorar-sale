@@ -119,9 +119,9 @@ const HUB_CARDS: HubCard[] = [
 export const AccountsHubView: React.FC<AccountsHubViewProps> = ({ onNavigate }) => {
   const { t } = useI18n();
   return (
-    <div className="space-y-5">
+    <div className="space-y-4">
       {/* Carbon + Moss Shade + Aqua Glow Focal Hero Card */}
-      <section className="relative overflow-hidden bg-gradient-to-b from-[#133126] via-[#1c2420] to-[#0a0c0a] border border-[#2de2c4]/25 text-white rounded-3xl p-5 sm:p-7 space-y-5 shadow-lg shadow-black/25">
+      <section className="relative overflow-hidden bg-gradient-to-b from-[#133126] via-[#1c2420] to-[#0a0c0a] border border-[#2de2c4]/25 text-white rounded-3xl p-4 sm:p-6 space-y-4 shadow-lg shadow-black/25">
         <div
           className="pointer-events-none absolute -top-20 left-1/3 w-72 h-44 rounded-full bg-[#2de2c4]/18 blur-3xl"
           aria-hidden="true"

@@ -18,7 +18,7 @@ import {
   SalesmanExpenseItem,
   SheetId,
 } from '../types/warehouse';
-import { DatePickerBar } from './DatePickerBar';
+import { DateInputField, DatePickerBar } from './DatePickerBar';
 
 interface SalesmanExpensesViewProps {
   defaultSheet: SheetId;
@@ -220,23 +220,13 @@ export const SalesmanExpensesView: React.FC<SalesmanExpensesViewProps> = ({
     <div className="space-y-4">
       {/* Header */}
       <div className="flex items-center justify-between gap-2">
-        <div className="flex items-center gap-2.5 min-w-0 flex-1">
-          <span className="w-10 h-10 rounded-2xl bg-rose-100 dark:bg-rose-950/70 text-rose-700 dark:text-rose-300 flex items-center justify-center shrink-0">
-            <Receipt className="w-5 h-5" />
-          </span>
-          <div className="min-w-0 flex-1">
-            <h1 className="text-lg sm:text-2xl font-bold tracking-tight text-[#141A17] dark:text-white truncate leading-tight">
-              {t('my_expenses')}
-            </h1>
-            <p className="text-[11px] sm:text-xs text-slate-500 dark:text-slate-400 truncate leading-tight mt-0.5">
-              {sourceFilter === 'all'
-                ? t('wh_and_shop')
-                : sourceFilter === 'shop'
-                ? t('shop_only')
-                : t('wh_only')}
-            </p>
-          </div>
-        </div>
+        <p className="text-xs text-slate-500 dark:text-slate-400 truncate flex-1 min-w-0">
+          {sourceFilter === 'all'
+            ? t('wh_and_shop')
+            : sourceFilter === 'shop'
+            ? t('shop_only')
+            : t('wh_only')}
+        </p>
 
         <div className="flex items-center gap-1.5 shrink-0">
           <button
@@ -252,7 +242,7 @@ export const SalesmanExpensesView: React.FC<SalesmanExpensesViewProps> = ({
             onClick={handleShare}
             aria-label={t('share')}
             title={t('share')}
-            className="min-h-[38px] min-w-[38px] rounded-xl border border-[#cfddd6] dark:border-[#314139] bg-white dark:bg-[#141A17] text-[#0e7562] dark:text-[#2de2c4] flex items-center justify-center hover:bg-[#eef4f1] dark:hover:bg-[#1c2420] shrink-0 transition-colors"
+            className="min-h-[38px] min-w-[38px] rounded-full bg-transparent text-[#0e7562] dark:text-[#2de2c4] flex items-center justify-center hover:bg-[#e2ece7]/80 dark:hover:bg-white/10 shrink-0 transition-colors cursor-pointer"
           >
             <Share2 className="w-4 h-4" />
           </button>
@@ -492,7 +482,7 @@ export const SalesmanExpensesView: React.FC<SalesmanExpensesViewProps> = ({
                       type="button"
                       onClick={() => void onDeleteExpense(item.id!)}
                       aria-label={`${t('delete')} ${item.category}`}
-                      className="min-h-[36px] min-w-[36px] rounded-lg border border-red-200 dark:border-red-900/50 text-red-600 dark:text-red-400 flex items-center justify-center hover:bg-red-50 dark:hover:bg-red-950/30"
+                      className="min-h-[36px] min-w-[36px] rounded-full bg-transparent text-red-600 dark:text-red-400 flex items-center justify-center hover:bg-red-50 dark:hover:bg-red-950/30 transition-colors cursor-pointer"
                     >
                       <Trash2 className="w-4 h-4" />
                     </button>
@@ -549,13 +539,11 @@ export const SalesmanExpensesView: React.FC<SalesmanExpensesViewProps> = ({
               >
                 {t('entry_date')}
               </label>
-              <input
+              <DateInputField
                 id="exp-modal-date"
-                type="date"
-                required
                 value={expDate}
-                onChange={(e) => e.target.value && setExpDate(e.target.value)}
-                className="w-full min-h-[42px] px-3 rounded-xl bg-[#eef4f1] dark:bg-[#1c2420] border border-[#cfddd6] dark:border-[#314139] text-sm font-num font-semibold text-[#141A17] dark:text-white"
+                onChange={(d) => d && setExpDate(d)}
+                ariaLabel="Expense date"
               />
             </div>
 

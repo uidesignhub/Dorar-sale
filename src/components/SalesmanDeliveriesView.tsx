@@ -442,25 +442,14 @@ export const SalesmanDeliveriesView: React.FC<SalesmanDeliveriesViewProps> = ({
 
   return (
     <div className="space-y-4">
-      {/* Header */}
       <div className="flex items-center justify-between gap-2">
-        <div className="flex items-center gap-2.5 min-w-0 flex-1">
-          <div className="w-10 h-10 rounded-2xl bg-[#133126] dark:bg-[#c8ff4d] text-white dark:text-[#0a0c0a] flex items-center justify-center shrink-0">
-            {sectionView === 'beat' ? <Route className="w-5 h-5" /> : <Truck className="w-5 h-5" />}
-          </div>
-          <div className="min-w-0 flex-1">
-            <h1 className="text-lg sm:text-2xl font-bold tracking-tight text-[#141A17] dark:text-white truncate leading-tight">
-              {sectionView === 'beat' ? 'Beat Plan' : t('deliveries')}
-            </h1>
-            <p className="text-[11px] sm:text-xs text-slate-500 dark:text-slate-400 truncate leading-tight mt-0.5">
-              {sectionView === 'beat'
-                ? `${todayDayLabel} · ${todayVisits.length} logged`
-                : counts.enRoute > 0
-                ? `${counts.enRoute} on the way`
-                : 'Assigned invoices'}
-            </p>
-          </div>
-        </div>
+        <p className="text-xs text-slate-500 dark:text-slate-400 truncate flex-1 min-w-0">
+          {sectionView === 'beat'
+            ? `Beat Plan · ${todayDayLabel} · ${todayVisits.length} logged`
+            : counts.enRoute > 0
+            ? `${counts.enRoute} on the way`
+            : 'Assigned invoices'}
+        </p>
 
         <div className="flex items-center gap-1.5 shrink-0">
           {counts.enRoute > 0 && sectionView === 'deliveries' && (
@@ -680,6 +669,16 @@ export const SalesmanDeliveriesView: React.FC<SalesmanDeliveriesViewProps> = ({
                           {isDone && (
                             <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-emerald-100 text-emerald-700 dark:bg-emerald-900/60 dark:text-emerald-200 flex items-center gap-0.5">
                               <CheckCircle2 className="w-3 h-3" /> Completed
+                            </span>
+                          )}
+                          {isDone && !a.adminApproved && (
+                            <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300">
+                              Waiting Admin Approval
+                            </span>
+                          )}
+                          {isDone && a.adminApproved && (
+                            <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-[#c8ff4d]/35 text-[#0a0c0a] dark:text-[#c8ff4d]">
+                              Admin Approved
                             </span>
                           )}
                         </div>

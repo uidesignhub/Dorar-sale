@@ -94,7 +94,7 @@ export const StockMovementChart: React.FC<StockMovementChartProps> = ({
             type="button"
             onClick={() => onSelectDate(shiftDateISO(selectedDate, -1))}
             aria-label="Previous day"
-            className="min-h-[34px] min-w-[34px] flex items-center justify-center rounded-xl border border-[#dce6e0] dark:border-[#24302a] text-slate-600 dark:text-slate-300 hover:bg-[#eef4f1] dark:hover:bg-[#222c27] transition-colors"
+            className="min-h-[34px] min-w-[34px] flex items-center justify-center rounded-full bg-transparent text-slate-600 dark:text-slate-300 hover:bg-[#eef4f1] dark:hover:bg-white/10 transition-colors cursor-pointer"
           >
             <ChevronLeft className="w-4 h-4" />
           </button>
@@ -110,7 +110,7 @@ export const StockMovementChart: React.FC<StockMovementChartProps> = ({
             type="button"
             onClick={() => onSelectDate(shiftDateISO(selectedDate, 1))}
             aria-label="Next day"
-            className="min-h-[34px] min-w-[34px] flex items-center justify-center rounded-xl border border-[#dce6e0] dark:border-[#24302a] text-slate-600 dark:text-slate-300 hover:bg-[#eef4f1] dark:hover:bg-[#222c27] transition-colors"
+            className="min-h-[34px] min-w-[34px] flex items-center justify-center rounded-full bg-transparent text-slate-600 dark:text-slate-300 hover:bg-[#eef4f1] dark:hover:bg-white/10 transition-colors cursor-pointer"
           >
             <ChevronRight className="w-4 h-4" />
           </button>

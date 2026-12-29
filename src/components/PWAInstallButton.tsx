@@ -17,8 +17,8 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({ variant = 'c
         <div className="bg-white dark:bg-[#141A17] border border-[#cfddd6] dark:border-[#26322c] rounded-2xl p-4">
           <div className="flex items-center gap-3">
             <BrandLogo
-              variant="badge"
-              className="w-10 h-10 shrink-0 shadow-xs"
+              variant="mark"
+              className="w-10 h-10 shrink-0"
               alt="Dorar Warehouse app logo"
             />
             <div>
@@ -61,8 +61,8 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({ variant = 'c
         <section className="bg-white dark:bg-[#141A17] border border-[#cfddd6] dark:border-[#26322c] rounded-2xl p-4 space-y-3">
           <div className="flex items-center gap-3">
             <BrandLogo
-              variant="badge"
-              className="w-12 h-12 shrink-0 shadow-sm"
+              variant="mark"
+              className="w-11 h-11 shrink-0"
               alt="Dorar Warehouse app logo"
             />
             <div className="min-w-0 flex-1">

@@ -772,11 +772,15 @@ export async function addEntryToCloud(sheet: SheetId, entry: Entry, uid: string)
 export async function updateEntryInCloud(sheet: SheetId, entryId: string, entry: Entry): Promise<void> {
   const clean = sanitizeEntryPayload(entry);
   const colName = sheet === 'shop' ? 'shop_entries' : 'warehouse_entries';
+  const patch: Record<string, unknown> = {
+    ...clean,
+    updatedAt: serverTimestamp(),
+  };
+  if (clean.t !== 'ret' && clean.t !== 'loose') {
+    patch.retUnit = deleteField();
+  }
   try {
-    await updateDoc(doc(db, colName, entryId), {
-      ...clean,
-      updatedAt: serverTimestamp(),
-    });
+    await updateDoc(doc(db, colName, entryId), patch);
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, `${colName}/${entryId}`);
   }

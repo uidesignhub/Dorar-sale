@@ -2,13 +2,18 @@ import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   BarChart3,
+  Calendar,
   CheckCircle2,
   ChevronRight,
   Clock,
+  ExternalLink,
+  FileText,
   Landmark,
   Lock,
+  MapPin,
   Package,
   Pencil,
+  Phone,
   Plus,
   Printer,
   Receipt,
@@ -36,6 +41,11 @@ import { findDayDuplicateGroups } from '../lib/duplicateMerge';
 import { useI18n } from '../lib/i18n';
 import { shareTextSummary } from '../lib/shareSummary';
 import {
+  CardOriginRect,
+  ExpandableCardView,
+  captureOriginRect,
+} from './ExpandableCardView';
+import {
   formatEscPosReceipt,
   getConnectedPrinterName,
   loadPrinterSettings,
@@ -54,8 +64,12 @@ import {
   TabId,
   WarehouseState,
 } from '../types/warehouse';
-import { getPendingCashDeliveries } from '../lib/dispatchStore';
-import { DatePickerBar } from './DatePickerBar';
+import {
+  getPendingCashAmount,
+  getPendingCashDeliveries,
+  isDeliveryFullyPaid,
+} from '../lib/dispatchStore';
+import { DateInputField, DatePickerBar } from './DatePickerBar';
 import { ProfileAvatar } from './ProfileAvatar';
 
 interface SalesmanViewProps {
@@ -167,6 +181,10 @@ export const SalesmanView: React.FC<SalesmanViewProps> = ({
   const [retEditId, setRetEditId] = useState<string | null>(null);
   const [savingRet, setSavingRet] = useState(false);
   const [activeBill, setActiveBill] = useState<CombinedBill | null>(null);
+  const [selectedInvoiceState, setSelectedInvoiceState] = useState<{
+    id: string;
+    originRect: CardOriginRect | null;
+  } | null>(null);
 
   // Keep inline return form date in sync when top global date changes and user is not editing
   useEffect(() => {
@@ -746,7 +764,7 @@ export const SalesmanView: React.FC<SalesmanViewProps> = ({
             onClick={handleShareDayReport}
             aria-label={t('share')}
             title={t('share')}
-            className="min-h-[42px] min-w-[42px] rounded-xl border border-[#cfddd6] dark:border-[#314139] bg-white dark:bg-[#141A17] text-[#0e7562] dark:text-[#2de2c4] flex items-center justify-center hover:bg-[#eef4f1] dark:hover:bg-[#1c2420] transition-colors"
+            className="min-h-[42px] min-w-[42px] rounded-full bg-transparent text-[#0e7562] dark:text-[#2de2c4] flex items-center justify-center hover:bg-[#e2ece7]/80 dark:hover:bg-white/10 transition-colors cursor-pointer"
           >
             <Share2 className="w-4 h-4" />
           </button>
@@ -1261,6 +1279,131 @@ export const SalesmanView: React.FC<SalesmanViewProps> = ({
         )}
       </section>
 
+      {/* Section: My Invoices — Live Synced with Admin Approvals & Payment */}
+      {deliveryAssignments.length > 0 && (() => {
+        const sortedInvoices = [...deliveryAssignments].sort((a, b) => {
+          const rank = (x: DeliveryAssignment) =>
+            x.status !== 'completed' ? 0 : !x.adminApproved ? 1 : !isDeliveryFullyPaid(x) ? 2 : 3;
+          const rDiff = rank(a) - rank(b);
+          if (rDiff !== 0) return rDiff;
+          return (b.d || '').localeCompare(a.d || '');
+        });
+        return (
+          <section className="space-y-3 pt-1">
+            <div className="flex items-end justify-between gap-3 px-0.5">
+              <div className="min-w-0">
+                <div className="flex items-baseline gap-2">
+                  <h2 className="type-section text-[#141A17] dark:text-white truncate">
+                    My Invoices
+                  </h2>
+                  <span className="text-xs font-num font-semibold text-[#0e7562] dark:text-[#c8ff4d]">
+                    {sortedInvoices.length}
+                  </span>
+                </div>
+                <p className="type-meta text-slate-500 dark:text-slate-400 mt-0.5">
+                  Live status synced with Admin
+                </p>
+              </div>
+              {onNavigate && (
+                <button
+                  type="button"
+                  onClick={() => onNavigate('deliveries')}
+                  className="inline-flex items-center gap-0.5 text-xs font-semibold text-[#0e7562] dark:text-[#c8ff4d] hover:underline whitespace-nowrap shrink-0 py-1 cursor-pointer"
+                >
+                  <span>View all</span>
+                  <ChevronRight className="w-3.5 h-3.5 rtl:rotate-180" />
+                </button>
+              )}
+            </div>
+
+            <div className="flex gap-3 overflow-x-auto no-scrollbar snap-x snap-mandatory touch-pan-x pb-1 -mx-4 px-4 sm:mx-0 sm:px-0">
+              {sortedInvoices.slice(0, 15).map((inv) => {
+                const isDone = inv.status === 'completed';
+                const isPaid = isDeliveryFullyPaid(inv);
+                const bal = getPendingCashAmount(inv);
+                const statusLabel = isDone
+                  ? inv.adminApproved
+                    ? isPaid
+                      ? 'Approved · Paid'
+                      : 'Approved · Bal Due'
+                    : 'Waiting Approval'
+                  : inv.status === 'en_route'
+                  ? 'On the Way'
+                  : 'Assigned';
+                const statusTone = isDone
+                  ? inv.adminApproved
+                    ? isPaid
+                      ? 'text-emerald-700 dark:text-emerald-300'
+                      : 'text-sky-600 dark:text-sky-400'
+                    : 'text-amber-700 dark:text-amber-300'
+                  : inv.status === 'en_route'
+                  ? 'text-sky-600 dark:text-sky-400'
+                  : 'text-slate-600 dark:text-slate-300';
+
+                return (
+                  <button
+                    key={inv.id || inv.invoiceId}
+                    type="button"
+                    onClick={(e) =>
+                      setSelectedInvoiceState({
+                        id: inv.id || inv.invoiceId,
+                        originRect: captureOriginRect(e.currentTarget),
+                      })
+                    }
+                    className={`group shrink-0 snap-start text-left bg-white dark:bg-[#141A17] border border-[#dce6e0] dark:border-[#24302a] hover:border-[#0e7562]/40 dark:hover:border-[#c8ff4d]/40 rounded-2xl p-3.5 flex flex-col justify-between gap-2 active:scale-[0.98] transition-all cursor-pointer ${
+                      sortedInvoices.length === 1 ? 'w-full' : 'w-[76%] sm:w-[272px]'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="inline-flex items-center gap-1.5 type-meta font-num font-semibold text-slate-600 dark:text-slate-300 min-w-0 truncate">
+                        <FileText className="w-3.5 h-3.5 shrink-0 text-[#0e7562] dark:text-[#2de2c4]" />
+                        <span className="truncate">{inv.invoiceNo}</span>
+                      </span>
+                      <span className={`inline-flex items-center gap-1 type-label shrink-0 ${statusTone}`}>
+                        {isDone && inv.adminApproved ? (
+                          <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                        ) : (
+                          <Clock className="w-3.5 h-3.5 shrink-0" />
+                        )}
+                        <span>{statusLabel}</span>
+                      </span>
+                    </div>
+
+                    <div className="flex items-baseline justify-between gap-2 min-w-0">
+                      <span className="type-card-title text-[#141A17] dark:text-white truncate">
+                        {inv.customer || inv.invoiceNo}
+                      </span>
+                      <span className="type-kpi-sm text-[#141A17] dark:text-white shrink-0">
+                        {fmtSAR(inv.payable)}
+                      </span>
+                    </div>
+
+                    <div className="flex items-center justify-between gap-2 pt-1.5 border-t border-[#eef4f1] dark:border-[#24302a] type-meta text-slate-500 dark:text-slate-400">
+                      <span className="font-num truncate">
+                        {inv.d} · {inv.sheet === 'shop' ? 'Shop' : 'WH'}
+                      </span>
+                      {isDone && bal > 0.01 ? (
+                        <span className="font-num font-semibold text-rose-600 dark:text-rose-400 shrink-0">
+                          Bal {fmtSAR(bal)}
+                        </span>
+                      ) : isDone && isPaid ? (
+                        <span className="font-semibold text-emerald-700 dark:text-emerald-300 shrink-0">
+                          {(inv.transferAmt || 0) > 0.01 && (inv.paidAmt || 0) <= 0.01
+                            ? 'Transfer Paid'
+                            : 'Cash Paid'}
+                        </span>
+                      ) : (
+                        <ChevronRight className="w-3.5 h-3.5 text-slate-400 group-hover:translate-x-0.5 transition-transform shrink-0 rtl:rotate-180" />
+                      )}
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </section>
+        );
+      })()}
+
       {/* Section: Cash Pending (Modern Button-Free White Cards, max 5 + View all) */}
       <section id="cash-pending-section" className="scroll-mt-4 space-y-3 pt-1">
         {/* Clean Editorial Section Header */}
@@ -1548,13 +1691,11 @@ export const SalesmanView: React.FC<SalesmanViewProps> = ({
                 >
                   {t('entry_date')}
                 </label>
-                <input
+                <DateInputField
                   id="ret-date"
-                  type="date"
-                  required
                   value={retDate}
-                  onChange={(e) => e.target.value && setRetDate(e.target.value)}
-                  className="w-full min-h-[44px] px-3 rounded-xl bg-[#eef4f1] dark:bg-[#1c2420] border border-[#cfddd6] dark:border-[#314139] text-sm font-num font-semibold text-[#141A17] dark:text-white"
+                  onChange={(d) => d && setRetDate(d)}
+                  ariaLabel="Return date"
                 />
               </div>
               <div className="sm:col-span-8">
@@ -1975,6 +2116,254 @@ export const SalesmanView: React.FC<SalesmanViewProps> = ({
               </div>
             </div>
           </div>
+        );
+      })()}
+
+      {/* Salesman Expandable Full-Screen Invoice View (Card-to-Detail Animation) */}
+      {selectedInvoiceState && (() => {
+        const inv = deliveryAssignments.find(
+          (a) => (a.id || a.invoiceId) === selectedInvoiceState.id
+        );
+        if (!inv) return null;
+        const isDone = inv.status === 'completed';
+        const isPaid = isDeliveryFullyPaid(inv);
+        const bal = getPendingCashAmount(inv);
+        const statusLabel = isDone
+          ? inv.adminApproved
+            ? isPaid
+              ? 'Approved · Paid'
+              : 'Approved · Balance Due'
+            : 'Waiting Approval'
+          : inv.status === 'en_route'
+          ? 'On the Way'
+          : 'Assigned';
+        const statusToneClass =
+          isDone && inv.adminApproved && isPaid
+            ? 'text-emerald-700 dark:text-emerald-300'
+            : isDone && bal > 0.01
+            ? 'text-rose-600 dark:text-rose-400'
+            : 'text-sky-600 dark:text-sky-400';
+        const heroGradient =
+          isDone && inv.adminApproved && isPaid
+            ? 'bg-gradient-to-br from-[#0e4434] via-[#132c24] to-[#0a0c0a]'
+            : isDone && bal > 0.01
+            ? 'bg-gradient-to-br from-[#3b2024] via-[#22191c] to-[#0a0c0a]'
+            : 'bg-gradient-to-br from-[#0f3443] via-[#16262e] to-[#0a0c0a]';
+        const hasGeo =
+          typeof inv.completedLat === 'number' &&
+          typeof inv.completedLng === 'number';
+        const shareLines = [
+          `Dorar ${inv.sheet === 'shop' ? 'Shop' : 'Warehouse'} — Invoice ${inv.invoiceNo}`,
+          `Date: ${inv.d}`,
+          `Customer: ${inv.customer}`,
+          ...(inv.customerPhone ? [`Tel: ${inv.customerPhone}`] : []),
+          `Status: ${statusLabel}`,
+          ...(inv.itemsSummary ? [`Items: ${inv.itemsSummary}`] : []),
+          `Qty: ${fmt(inv.totalQty)}`,
+          `Payable: ${fmtSAR(inv.payable)}`,
+          ...(isDone
+            ? [
+                `Cash: ${fmtSAR(inv.paidAmt || 0)} · Transfer: ${fmtSAR(inv.transferAmt || 0)}`,
+                ...(bal > 0.01 ? [`Balance Due: ${fmtSAR(bal)}`] : []),
+              ]
+            : []),
+          ...(inv.completionNote ? [`Note: ${inv.completionNote}`] : []),
+        ];
+
+        return (
+          <ExpandableCardView
+            originRect={selectedInvoiceState.originRect}
+            onClose={() => setSelectedInvoiceState(null)}
+            onShare={() =>
+              void shareTextSummary(
+                `Invoice ${inv.invoiceNo}`,
+                shareLines.join('\n'),
+                onToast
+              )
+            }
+            heroClassName={heroGradient}
+            ariaLabel={`Invoice ${inv.invoiceNo}`}
+            heroContent={
+              <div className="space-y-3">
+                <div className="inline-flex items-center gap-1.5 type-label text-[#c8ff4d]">
+                  {isDone && inv.adminApproved ? (
+                    <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                  ) : (
+                    <Clock className="w-3.5 h-3.5 shrink-0" />
+                  )}
+                  <span>{statusLabel}</span>
+                </div>
+
+                <div>
+                  <div className="type-meta text-slate-300/80 truncate">
+                    {inv.invoiceNo}
+                  </div>
+                  <div className="mt-1 type-hero text-white">
+                    {fmtSAR(bal > 0.01 && isDone ? bal : inv.payable)}
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-4 type-meta text-slate-200/85 font-num">
+                  <span>{fmt(inv.totalQty)} qty</span>
+                  <span aria-hidden="true" className="text-white/30">·</span>
+                  <span>{inv.d}</span>
+                  <span aria-hidden="true" className="text-white/30">·</span>
+                  <span>{inv.sheet === 'shop' ? 'Shop' : 'WH'}</span>
+                </div>
+              </div>
+            }
+            heroFloatingAction={
+              hasGeo ? (
+                <a
+                  href={`https://www.google.com/maps/search/?api=1&query=${inv.completedLat},${inv.completedLng}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  aria-label="Open GPS location"
+                  title="Open GPS location"
+                  className="w-13 h-13 rounded-full bg-[#0a0c0a] dark:bg-[#c8ff4d] text-white dark:text-[#0a0c0a] shadow-xl ring-4 ring-white dark:ring-[#141A17] hover:scale-105 active:scale-95 transition-transform inline-flex items-center justify-center"
+                >
+                  <MapPin className="w-5 h-5" />
+                </a>
+              ) : onNavigate ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelectedInvoiceState(null);
+                    onNavigate('deliveries');
+                  }}
+                  aria-label="Open deliveries"
+                  title="Open deliveries"
+                  className="w-13 h-13 rounded-full bg-[#0a0c0a] dark:bg-[#c8ff4d] text-white dark:text-[#0a0c0a] shadow-xl ring-4 ring-white dark:ring-[#141A17] hover:scale-105 active:scale-95 transition-transform inline-flex items-center justify-center cursor-pointer"
+                >
+                  <Truck className="w-5 h-5" />
+                </button>
+              ) : undefined
+            }
+          >
+            {/* Title & Amount Row */}
+            <div className="space-y-1">
+              <div className="flex items-start justify-between gap-3">
+                <h2 className="text-[22px] font-bold tracking-tight text-[#141A17] dark:text-white leading-snug min-w-0">
+                  {inv.customer || inv.invoiceNo}
+                </h2>
+                <div className="font-num text-[20px] font-bold text-[#141A17] dark:text-white shrink-0 leading-snug">
+                  {fmtSAR(inv.payable)}
+                </div>
+              </div>
+
+              <div className="flex items-center justify-between gap-2 flex-wrap type-meta">
+                <span className="text-slate-500 dark:text-slate-400">
+                  {inv.sheet === 'shop' ? 'Shop' : 'Warehouse'}
+                  {inv.rep ? ` · ${inv.rep}` : ''}
+                </span>
+                <span className={`inline-flex items-center gap-1 font-semibold ${statusToneClass}`}>
+                  {isDone && inv.adminApproved ? (
+                    <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                  ) : (
+                    <Clock className="w-3.5 h-3.5 shrink-0" />
+                  )}
+                  <span>{statusLabel}</span>
+                </span>
+              </div>
+            </div>
+
+            {/* Contact, Location & Deliveries Quick Links */}
+            {(inv.customerPhone || hasGeo || (hasGeo && onNavigate)) && (
+              <div className="flex flex-wrap items-center gap-x-5 gap-y-2 type-meta">
+                {inv.customerPhone && (
+                  <a
+                    href={`tel:${inv.customerPhone}`}
+                    className="inline-flex items-center gap-1.5 font-num font-semibold text-[#0e7562] dark:text-[#2de2c4] hover:underline"
+                  >
+                    <Phone className="w-3.5 h-3.5 shrink-0" />
+                    <span>{inv.customerPhone}</span>
+                  </a>
+                )}
+                {hasGeo && (
+                  <a
+                    href={`https://www.google.com/maps/search/?api=1&query=${inv.completedLat},${inv.completedLng}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1 font-semibold text-sky-600 dark:text-sky-400 hover:underline"
+                  >
+                    <MapPin className="w-3.5 h-3.5 shrink-0" />
+                    <span>Location</span>
+                    <ExternalLink className="w-3 h-3 shrink-0" />
+                  </a>
+                )}
+                {hasGeo && onNavigate && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedInvoiceState(null);
+                      onNavigate('deliveries');
+                    }}
+                    className="inline-flex items-center gap-1 font-semibold text-[#141A17] dark:text-[#c8ff4d] hover:underline cursor-pointer"
+                  >
+                    <Truck className="w-3.5 h-3.5 shrink-0" />
+                    <span>Deliveries</span>
+                  </button>
+                )}
+              </div>
+            )}
+
+            {/* Items Summary */}
+            {inv.itemsSummary && (
+              <div className="border-t border-b border-[#e2ece7] dark:border-[#24302a] py-3.5 space-y-1.5">
+                <div className="type-label text-slate-500 dark:text-slate-400">
+                  Items
+                </div>
+                <div className="type-meta text-[#141A17] dark:text-slate-200 leading-relaxed">
+                  {inv.itemsSummary}
+                </div>
+              </div>
+            )}
+
+            {/* Payment Split */}
+            <div className="space-y-1.5 type-meta font-num">
+              <div className="flex justify-between text-slate-500 dark:text-slate-400">
+                <span>Total Payable</span>
+                <span>{fmtSAR(inv.payable)}</span>
+              </div>
+              {isDone && (
+                <>
+                  <div className="flex justify-between text-[#0e7562] dark:text-[#c8ff4d] font-semibold">
+                    <span>Cash Paid</span>
+                    <span>{fmtSAR(inv.paidAmt || 0)}</span>
+                  </div>
+                  <div className="flex justify-between text-sky-600 dark:text-sky-400 font-semibold">
+                    <span>Transfer</span>
+                    <span>{fmtSAR(inv.transferAmt || 0)}</span>
+                  </div>
+                  {bal > 0.01 && (
+                    <div className="flex justify-between text-rose-600 dark:text-rose-400 font-bold pt-1.5 border-t border-[#dce6e0] dark:border-[#24302a]">
+                      <span>Balance Due</span>
+                      <span>{fmtSAR(bal)}</span>
+                    </div>
+                  )}
+                </>
+              )}
+            </div>
+
+            {inv.completionNote && (
+              <div className="rounded-2xl bg-[#eef4f1] dark:bg-[#1c2420] px-3.5 py-2.5 type-meta text-slate-600 dark:text-slate-300">
+                {inv.completionNote}
+              </div>
+            )}
+
+            {inv.invoiceProofData && (
+              <div className="space-y-1.5">
+                <div className="type-label text-slate-500 dark:text-slate-400">
+                  Invoice Photo
+                </div>
+                <img
+                  src={inv.invoiceProofData}
+                  alt={`${inv.invoiceNo} proof`}
+                  className="w-full max-h-56 object-cover rounded-2xl border border-[#dce6e0] dark:border-[#24302a]"
+                />
+              </div>
+            )}
+          </ExpandableCardView>
         );
       })()}
     </div>

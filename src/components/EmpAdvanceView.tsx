@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useI18n } from '../lib/i18n';
 import {
   ArrowDownLeft,
@@ -28,6 +28,7 @@ import {
   subscribeEmpAdvances,
 } from '../lib/ledgersStore';
 import { ConfirmSheet } from './ConfirmSheet';
+import { DateInputField } from './DatePickerBar';
 
 interface EmpAdvanceViewProps {
   uid: string;
@@ -69,16 +70,19 @@ export const EmpAdvanceView: React.FC<EmpAdvanceViewProps> = ({
   const [confirmDelete, setConfirmDelete] = useState<EmpAdvanceItem | null>(null);
   const [customEmpMode, setCustomEmpMode] = useState(false);
 
+  const onFatalErrorRef = useRef(onFatalError);
+  onFatalErrorRef.current = onFatalError;
+
   useEffect(() => {
     const unsub = subscribeEmpAdvances(
       (rows) => {
         setItems(rows);
         setLoaded(true);
       },
-      (err) => onFatalError(err instanceof Error ? err : new Error(String(err)))
+      (err) => onFatalErrorRef.current(err instanceof Error ? err : new Error(String(err)))
     );
     return unsub;
-  }, [onFatalError]);
+  }, []);
 
   const employees = useMemo(() => {
     const map = new Map<string, { name: string; due: number; paid: number; net: number; pendingRows: number }>();
@@ -215,31 +219,15 @@ export const EmpAdvanceView: React.FC<EmpAdvanceViewProps> = ({
 
   return (
     <div className="space-y-4">
-      {/* Header */}
       <div className="flex items-center justify-between gap-2">
-        <div className="flex items-center gap-2 min-w-0">
-          <button
-            type="button"
-            onClick={onBack}
-            aria-label="Back to Accounts Hub"
-            className="min-h-[44px] min-w-[44px] rounded-xl border border-[#cfddd6] dark:border-[#26322c] bg-white dark:bg-[#141A17] flex items-center justify-center text-slate-700 dark:text-slate-300 shrink-0"
-          >
-            <ArrowLeft className="w-4 h-4" />
-          </button>
-          <div className="min-w-0">
-            <h1 className="text-lg sm:text-xl font-bold text-[#141A17] dark:text-white truncate">
-              {t('emp_advances_title')}
-            </h1>
-            <p className="text-xs text-slate-500 dark:text-slate-400">
-              {t('emp_advances_desc')}
-            </p>
-          </div>
-        </div>
+        <p className="text-xs text-slate-500 dark:text-slate-400 truncate">
+          {t('emp_advances_desc')}
+        </p>
         <div className="flex items-center gap-2 shrink-0">
           <button
             type="button"
             onClick={handleExport}
-            className="min-h-[44px] min-w-[44px] px-3 rounded-xl border border-[#cfddd6] dark:border-[#26322c] bg-white dark:bg-[#141A17] text-slate-700 dark:text-slate-300 flex items-center justify-center gap-1.5 text-xs font-semibold"
+            className="min-h-[44px] min-w-[44px] px-3 rounded-full bg-transparent hover:bg-[#e2ece7]/80 dark:hover:bg-white/10 text-slate-700 dark:text-slate-200 flex items-center justify-center gap-1.5 text-xs font-semibold transition-colors cursor-pointer"
           >
             <Download className="w-4 h-4" />
             <span className="hidden sm:inline">CSV</span>
@@ -528,12 +516,10 @@ export const EmpAdvanceView: React.FC<EmpAdvanceViewProps> = ({
               <div className="grid grid-cols-2 gap-3">
                 <label className="block space-y-1 text-xs font-semibold text-slate-600 dark:text-slate-300">
                   <span>Date</span>
-                  <input
-                    type="date"
-                    required
+                  <DateInputField
                     value={form.d}
-                    onChange={(e) => setForm({ ...form, d: e.target.value })}
-                    className="w-full min-h-[44px] px-3 rounded-xl bg-[#eef4f1] dark:bg-[#1c2420] border border-[#cfddd6] dark:border-[#314139] text-sm"
+                    onChange={(d) => setForm({ ...form, d })}
+                    ariaLabel="Advance date"
                   />
                 </label>
                 <div className="space-y-1 text-xs font-semibold text-slate-600 dark:text-slate-300">
@@ -655,11 +641,12 @@ export const EmpAdvanceView: React.FC<EmpAdvanceViewProps> = ({
               </label>
               <label className="block space-y-1 text-xs font-semibold text-slate-600 dark:text-slate-300">
                 <span>Paid Date (Optional)</span>
-                <input
-                  type="date"
+                <DateInputField
                   value={form.paidDate}
-                  onChange={(e) => setForm({ ...form, paidDate: e.target.value })}
-                  className="w-full min-h-[44px] px-3 rounded-xl bg-[#eef4f1] dark:bg-[#1c2420] border border-[#cfddd6] dark:border-[#314139] text-sm"
+                  onChange={(paidDate) => setForm({ ...form, paidDate })}
+                  placeholder="Optional"
+                  ariaLabel="Paid date"
+                  allowClear
                 />
               </label>
               <button

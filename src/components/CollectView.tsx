@@ -366,16 +366,10 @@ export const CollectView: React.FC<CollectViewProps> = ({
 
   return (
     <div className="space-y-4">
-      {/* Header */}
-      <div className="flex flex-wrap items-end justify-between gap-2">
-        <div>
-          <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-[#141A17] dark:text-white">
-            {t('daily_collection')}
-          </h1>
-          <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400">
-            {t('wh')} &amp; {t('shop')} · {date}
-          </p>
-        </div>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400">
+          {t('wh')} &amp; {t('shop')} · {date}
+        </p>
         <div className="flex items-center gap-2">
           <div className="text-xs font-num font-semibold text-slate-500 dark:text-slate-400">
             {date}

@@ -33,7 +33,23 @@
   html {
     font-family: var(--font-sans);
     -webkit-tap-highlight-color: transparent;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    text-rendering: optimizeLegibility;
     background-color: var(--kru-canvas);
+  }
+
+  h1,
+  h2,
+  h3 {
+    letter-spacing: -0.02em;
+    text-wrap: balance;
+  }
+
+  .dark h1,
+  .dark h2,
+  .dark h3 {
+    letter-spacing: -0.015em;
   }
 
   input[type="number"]::-webkit-inner-spin-button,
@@ -59,10 +75,85 @@
 .font-num {
   font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
+  letter-spacing: -0.02em;
 }
 
 .tabular-nums {
   font-variant-numeric: tabular-nums;
+}
+
+/* Unified Dorar Typography Scale */
+@layer components {
+  .type-hero {
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+    font-size: clamp(1.875rem, 6vw, 2.375rem);
+    line-height: 1.02;
+    letter-spacing: -0.035em;
+    font-weight: 700;
+  }
+
+  .type-section {
+    font-size: 1rem;
+    line-height: 1.3;
+    letter-spacing: -0.02em;
+    font-weight: 700;
+  }
+
+  .type-card-title {
+    font-size: 0.9375rem;
+    line-height: 1.35;
+    letter-spacing: -0.01em;
+    font-weight: 600;
+  }
+
+  .type-kpi {
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+    font-size: 1.25rem;
+    line-height: 1.15;
+    letter-spacing: -0.025em;
+    font-weight: 700;
+  }
+
+  .type-kpi-sm {
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+    font-size: 0.9375rem;
+    line-height: 1.25;
+    letter-spacing: -0.02em;
+    font-weight: 700;
+  }
+
+  .type-label {
+    font-size: 0.75rem;
+    line-height: 1.25;
+    letter-spacing: 0.005em;
+    font-weight: 600;
+  }
+
+  .type-meta {
+    font-size: 0.75rem;
+    line-height: 1.35;
+    letter-spacing: 0;
+    font-weight: 500;
+  }
+}
+
+/* Global minimum legible scale across all screens (eliminates jagged 9px/10px/11px drift) */
+@layer utilities {
+  .text-\[9px\] {
+    font-size: 0.6875rem;
+    line-height: 1.25;
+  }
+  .text-\[10px\] {
+    font-size: 0.6875rem;
+    line-height: 1.3;
+  }
+  .text-\[11px\] {
+    font-size: 0.75rem;
+    line-height: 1.35;
+  }
 }
 
 /* Safe area helpers for notched phones */
@@ -408,6 +499,22 @@
 .animate-split-ring-delay-2 {
   opacity: 0;
   animation: dorar-splash-ring 4.2s cubic-bezier(0.22, 1, 0.36, 1) 5.15s infinite;
+  will-change: transform, opacity;
+}
+
+@keyframes dorar-calendar-pop {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 12px, 0) scale(0.95);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+.animate-calendar-pop {
+  animation: dorar-calendar-pop 0.24s cubic-bezier(0.22, 1, 0.36, 1) both;
   will-change: transform, opacity;
 }
 

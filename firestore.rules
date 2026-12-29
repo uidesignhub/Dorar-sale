@@ -413,7 +413,8 @@ service cloud.firestore {
           'rep', 'assignedEmail', 'totalQty', 'payable', 'itemsSummary', 'status',
           'gpsEnabled', 'assignedAtMs', 'startedAtMs', 'completedAtMs', 'completionNote',
           'completedLat', 'completedLng', 'paidAmt', 'transferAmt', 'pendingAmt',
-          'invoiceProofData', 'settlementSavedAt', 'createdBy', 'createdAt', 'updatedAt'
+          'invoiceProofData', 'settlementSavedAt', 'adminApproved', 'adminApprovedAt',
+          'adminApprovedBy', 'createdBy', 'createdAt', 'updatedAt'
         ])
         && isValidId(data.invoiceId)
         && data.invoiceId == invoiceId
@@ -445,6 +446,9 @@ service cloud.firestore {
           && data.invoiceProofData.matches('^data:image/(jpeg|webp|png);base64,[A-Za-z0-9+/=]+$')
         ))
         && (!('settlementSavedAt' in data) || data.settlementSavedAt is timestamp)
+        && (!('adminApproved' in data) || data.adminApproved is bool)
+        && (!('adminApprovedAt' in data) || data.adminApprovedAt is timestamp)
+        && (!('adminApprovedBy' in data) || isValidEmailKey(data.adminApprovedBy))
         && data.createdBy is string && data.createdBy.size() >= 1 && data.createdBy.size() <= 128
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
@@ -1358,7 +1362,8 @@ service cloud.firestore {
               'assignedEmail', 'totalQty', 'payable', 'itemsSummary', 'status', 'gpsEnabled',
               'assignedAtMs', 'startedAtMs', 'completedAtMs', 'completionNote', 'completedLat',
               'completedLng', 'paidAmt', 'transferAmt', 'pendingAmt', 'invoiceProofData',
-              'settlementSavedAt', 'updatedAt'
+              'settlementSavedAt', 'adminApproved', 'adminApprovedAt', 'adminApprovedBy',
+              'updatedAt'
             ])
           )
           || (
@@ -1535,7 +1540,7 @@ service cloud.firestore {
         && incoming().createdBy == request.auth.uid
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time
-        && (isAdmin() || (isSalesman() && incoming().email == userEmail() && isOwnSalesmanRep(incoming().rep)));
+        && (isAdmin() || (isSalesman() && incoming().email == userEmail()));
       allow update: if isVerified()
         && isValidId(itemId)
         && isValidSalesmanAttendance(incoming())

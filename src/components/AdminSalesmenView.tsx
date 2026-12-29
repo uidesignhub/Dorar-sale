@@ -2,11 +2,15 @@ import React, { useMemo, useState } from 'react';
 import {
   AlertTriangle,
   ArrowLeft,
+  Calendar,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
   Clock,
   GitMerge,
   Layers,
+  LogIn,
+  LogOut,
   MapPin,
   Package,
   Pencil,
@@ -38,6 +42,7 @@ import {
   DeliveryAssignment,
   Entry,
   PaymentStatus,
+  SalesmanAttendance,
   SalesmanExpenseCategory,
   SalesmanExpenseItem,
   SalesmanLocation,
@@ -45,7 +50,7 @@ import {
   StaffMember,
   WarehouseState,
 } from '../types/warehouse';
-import { DatePickerBar } from './DatePickerBar';
+import { DateInputField, DatePickerBar, MonthPickerBar } from './DatePickerBar';
 import { DuplicateMergeModal } from './DuplicateMergeModal';
 import { ProfileAvatar } from './ProfileAvatar';
 import { SalesmanProfileLocationCard } from './SalesmanProfileLocationCard';
@@ -57,6 +62,7 @@ interface AdminSalesmenViewProps {
   salesmanExpenses: SalesmanExpenseItem[];
   date: string;
   currentUid?: string;
+  initialSalesmanKey?: string | null;
   onDateChange: (d: string) => void;
   onBack: () => void;
   onEditEntry?: (sheet: SheetId, index: number) => void;
@@ -77,6 +83,9 @@ interface AdminSalesmenViewProps {
   onGoStaffSetup: () => void;
   locations?: SalesmanLocation[];
   assignments?: DeliveryAssignment[];
+  attendance?: SalesmanAttendance[];
+  onStartShift?: (email: string, repName: string, date: string) => Promise<void>;
+  onEndShift?: (docId: string, repName?: string) => Promise<void>;
   onToggleGps?: (assignment: DeliveryAssignment, enabled: boolean) => Promise<void>;
   onOpenLiveMap?: () => void;
   onToast: (msg: string) => void;
@@ -159,6 +168,7 @@ export const AdminSalesmenView: React.FC<AdminSalesmenViewProps> = ({
   salesmanExpenses,
   date,
   currentUid,
+  initialSalesmanKey = null,
   onDateChange,
   onBack,
   onEditEntry,
@@ -170,17 +180,24 @@ export const AdminSalesmenView: React.FC<AdminSalesmenViewProps> = ({
   onGoStaffSetup,
   locations = [],
   assignments = [],
+  attendance = [],
+  onStartShift,
+  onEndShift,
   onToggleGps,
   onOpenLiveMap,
   onToast,
 }) => {
   const { t, lang } = useI18n();
   const [periodMode, setPeriodMode] = useState<'day' | 'month'>('day');
-  const [selectedKey, setSelectedKey] = useState<string | null>(null);
+  const [selectedKey, setSelectedKey] = useState<string | null>(
+    initialSalesmanKey ? initialSalesmanKey.trim().toLowerCase() : null
+  );
   const [detailTab, setDetailTab] = useState<'sales' | 'returns' | 'expenses' | 'other'>('sales');
   const [saleStatusFilter, setSaleStatusFilter] = useState<'all' | 'pending' | 'cash' | 'transfer'>('all');
   const [saleSearch, setSaleSearch] = useState('');
   const [mergeOpen, setMergeOpen] = useState(false);
+  const [monthPickerOpen, setMonthPickerOpen] = useState(false);
+  const [busyShift, setBusyShift] = useState(false);
 
   const [expCategory, setExpCategory] = useState<SalesmanExpenseCategory>('Vehicle Work');
   const [expSheet, setExpSheet] = useState<SheetId>('warehouse');
@@ -597,29 +614,11 @@ export const AdminSalesmenView: React.FC<AdminSalesmenViewProps> = ({
           {periodMode === 'day' ? (
             <DatePickerBar date={date} onChange={onDateChange} ariaLabel="Select date" />
           ) : (
-            <div className="bg-white dark:bg-[#141A17] border border-[#cfddd6] dark:border-[#26322c] rounded-2xl p-1.5 flex items-center gap-1.5 shadow-xs">
-              <button
-                type="button"
-                onClick={() => onDateChange(shiftMonthISO(date, -1))}
-                aria-label="Previous month"
-                className="min-h-[42px] min-w-[42px] rounded-xl flex items-center justify-center text-slate-600 dark:text-slate-300 bg-[#f4f8f6] dark:bg-[#1a221e] hover:bg-[#e2ece7] dark:hover:bg-[#222c27] active:scale-95 transition-all shrink-0"
-              >
-                <ChevronLeft className="w-4 h-4 rtl:rotate-180" />
-              </button>
-              <div className="flex-1 min-w-0 text-center px-2">
-                <div className="text-sm sm:text-base font-bold text-[#141A17] dark:text-white truncate">
-                  {formatMonthLabel(monthKey, lang)}
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => onDateChange(shiftMonthISO(date, 1))}
-                aria-label="Next month"
-                className="min-h-[42px] min-w-[42px] rounded-xl flex items-center justify-center text-slate-600 dark:text-slate-300 bg-[#f4f8f6] dark:bg-[#1a221e] hover:bg-[#e2ece7] dark:hover:bg-[#222c27] active:scale-95 transition-all shrink-0"
-              >
-                <ChevronRight className="w-4 h-4 rtl:rotate-180" />
-              </button>
-            </div>
+            <MonthPickerBar
+              month={monthKey}
+              onChange={(m) => onDateChange(`${m}-01`)}
+              ariaLabel="Choose month"
+            />
           )}
         </div>
       </div>
@@ -672,7 +671,7 @@ export const AdminSalesmenView: React.FC<AdminSalesmenViewProps> = ({
               type="button"
               onClick={() => setSelectedKey(null)}
               aria-label="Back to Salesmen list"
-              className="min-h-[42px] min-w-[42px] rounded-xl bg-white dark:bg-[#141A17] border border-[#cfddd6] dark:border-[#26322c] flex items-center justify-center text-slate-600 dark:text-slate-300 shrink-0 hover:bg-[#eef4f1] dark:hover:bg-[#1c2420]"
+              className="min-h-[42px] min-w-[42px] rounded-full bg-transparent flex items-center justify-center text-slate-600 dark:text-slate-200 shrink-0 hover:bg-[#e2ece7]/80 dark:hover:bg-white/10 transition-colors cursor-pointer"
             >
               <ArrowLeft className="w-4 h-4 rtl:rotate-180" />
             </button>
@@ -773,6 +772,125 @@ export const AdminSalesmenView: React.FC<AdminSalesmenViewProps> = ({
             </span>
           </div>
         </section>
+
+        {/* Shift Attendance Control (Admin can start/end shift if salesman forgot) */}
+        {(() => {
+          const emailLower = (r.email || '').trim().toLowerCase();
+          const repLower = (r.repName || '').trim().toLowerCase();
+          const dayShifts = attendance
+            .filter((a) => {
+              if (a.d !== date) return false;
+              const aEmail = (a.email || '').trim().toLowerCase();
+              const aRep = (a.rep || '').trim().toLowerCase();
+              if (emailLower && aEmail === emailLower) return true;
+              return Boolean(repLower) && aRep === repLower;
+            })
+            .sort((a, b) => (b.checkInAtMs || 0) - (a.checkInAtMs || 0));
+          const activeShift = dayShifts.find((a) => !a.checkOutAtMs) || null;
+          const latestShift = activeShift || dayShifts[0] || null;
+          const fmtShiftTime = (ms?: number) =>
+            ms
+              ? new Date(ms).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+              : '';
+          const shiftDur =
+            latestShift?.checkInAtMs && latestShift?.checkOutAtMs
+              ? (() => {
+                  const mins = Math.max(
+                    1,
+                    Math.round((latestShift.checkOutAtMs - latestShift.checkInAtMs) / 60000)
+                  );
+                  const h = Math.floor(mins / 60);
+                  const m = mins % 60;
+                  return h > 0 ? `${h}h ${m}m` : `${m}m`;
+                })()
+              : '';
+
+          return (
+            <section className="rounded-2xl bg-white dark:bg-[#141A17] border border-[#cfddd6] dark:border-[#26322c] px-4 py-3.5 flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-3 min-w-0">
+                <span
+                  className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
+                    activeShift
+                      ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300'
+                      : 'bg-[#eef4f1] text-slate-500 dark:bg-[#1c2420] dark:text-slate-400'
+                  }`}
+                >
+                  <Clock className="w-4 h-4" />
+                </span>
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span className="text-sm font-bold text-[#141A17] dark:text-white">
+                      Shift ({date})
+                    </span>
+                    {activeShift ? (
+                      <span className="px-2 py-0.5 rounded-lg bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 text-[10px] font-bold">
+                        On Duty
+                      </span>
+                    ) : latestShift?.checkOutAtMs ? (
+                      <span className="px-2 py-0.5 rounded-lg bg-slate-100 dark:bg-[#1c2420] text-slate-600 dark:text-slate-300 text-[10px] font-bold">
+                        Done{shiftDur ? ` · ${shiftDur}` : ''}
+                      </span>
+                    ) : null}
+                  </div>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400 font-num truncate">
+                    {!r.email
+                      ? 'Link salesman email in Staff Setup to start shifts'
+                      : activeShift
+                      ? `In ${fmtShiftTime(activeShift.checkInAtMs)}${activeShift.note ? ` · ${activeShift.note}` : ''}`
+                      : latestShift?.checkOutAtMs
+                      ? `In ${fmtShiftTime(latestShift.checkInAtMs)} · Out ${fmtShiftTime(latestShift.checkOutAtMs)}`
+                      : 'Shift not started yet'}
+                  </p>
+                </div>
+              </div>
+
+              {!r.email ? (
+                <button
+                  type="button"
+                  onClick={onGoStaffSetup}
+                  className="min-h-[38px] px-3.5 rounded-xl border border-[#cfddd6] dark:border-[#314139] text-xs font-bold text-[#0e7562] dark:text-[#c8ff4d] hover:bg-[#eef4f1] dark:hover:bg-[#1c2420] shrink-0"
+                >
+                  Staff Setup
+                </button>
+              ) : activeShift && activeShift.id && onEndShift ? (
+                <button
+                  type="button"
+                  disabled={busyShift}
+                  onClick={async () => {
+                    if (!activeShift.id) return;
+                    setBusyShift(true);
+                    try {
+                      await onEndShift(activeShift.id, r.repName || r.displayName);
+                    } finally {
+                      setBusyShift(false);
+                    }
+                  }}
+                  className="min-h-[38px] px-3.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold inline-flex items-center gap-1.5 disabled:opacity-60 shrink-0 cursor-pointer"
+                >
+                  <LogOut className="w-3.5 h-3.5" />
+                  <span>{busyShift ? 'Ending…' : 'End Shift'}</span>
+                </button>
+              ) : onStartShift ? (
+                <button
+                  type="button"
+                  disabled={busyShift}
+                  onClick={async () => {
+                    setBusyShift(true);
+                    try {
+                      await onStartShift(r.email, r.repName || r.displayName, date);
+                    } finally {
+                      setBusyShift(false);
+                    }
+                  }}
+                  className="min-h-[38px] px-3.5 rounded-xl bg-[#c8ff4d] hover:bg-[#b6f035] text-[#0a0c0a] text-xs font-bold inline-flex items-center gap-1.5 disabled:opacity-60 shrink-0 cursor-pointer"
+                >
+                  <LogIn className="w-3.5 h-3.5" />
+                  <span>{busyShift ? 'Starting…' : 'Start Shift'}</span>
+                </button>
+              ) : null}
+            </section>
+          );
+        })()}
 
         {/* Live Location & Active Assigned Invoices for this Salesman */}
         <SalesmanProfileLocationCard
@@ -1084,7 +1202,7 @@ export const AdminSalesmenView: React.FC<AdminSalesmenViewProps> = ({
                           type="button"
                           onClick={() => onEditEntry(b.sheet, b.idx)}
                           aria-label={t('edit')}
-                          className="min-h-[34px] min-w-[34px] rounded-lg bg-[#eef4f1] dark:bg-[#1c2420] border border-[#cfddd6] dark:border-[#314139] text-[#141A17] dark:text-white flex items-center justify-center"
+                          className="min-h-[34px] min-w-[34px] rounded-full bg-transparent hover:bg-[#eef4f1] dark:hover:bg-white/10 text-[#141A17] dark:text-white flex items-center justify-center transition-colors cursor-pointer"
                         >
                           <Pencil className="w-3.5 h-3.5" />
                         </button>
@@ -1159,7 +1277,7 @@ export const AdminSalesmenView: React.FC<AdminSalesmenViewProps> = ({
                           type="button"
                           onClick={() => void onDeleteExpense(x.id!)}
                           aria-label="Delete expense"
-                          className="min-h-[34px] min-w-[34px] rounded-lg border border-red-200 dark:border-red-900/50 text-red-600 dark:text-red-400 flex items-center justify-center hover:bg-red-50 dark:hover:bg-red-950/30"
+                          className="min-h-[34px] min-w-[34px] rounded-full bg-transparent text-red-600 dark:text-red-400 flex items-center justify-center hover:bg-red-50 dark:hover:bg-red-950/30 transition-colors cursor-pointer"
                         >
                           <Trash2 className="w-3.5 h-3.5" />
                         </button>
@@ -1218,12 +1336,10 @@ export const AdminSalesmenView: React.FC<AdminSalesmenViewProps> = ({
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                <input
-                  type="date"
+                <DateInputField
                   value={expDate}
-                  onChange={(e) => e.target.value && setExpDate(e.target.value)}
-                  aria-label="Expense date"
-                  className="min-h-[44px] px-3 rounded-xl bg-[#eef4f1] dark:bg-[#1c2420] border border-[#cfddd6] dark:border-[#314139] text-sm font-num font-semibold text-[#141A17] dark:text-white"
+                  onChange={(d) => d && setExpDate(d)}
+                  ariaLabel="Expense date"
                 />
                 <input
                   type="number"
@@ -1310,7 +1426,7 @@ export const AdminSalesmenView: React.FC<AdminSalesmenViewProps> = ({
                           type="button"
                           onClick={() => onEditEntry(b.sheet, b.idx)}
                           aria-label={t('edit')}
-                          className="min-h-[34px] min-w-[34px] rounded-lg bg-[#eef4f1] dark:bg-[#1c2420] border border-[#cfddd6] dark:border-[#314139] text-[#141A17] dark:text-white flex items-center justify-center"
+                          className="min-h-[34px] min-w-[34px] rounded-full bg-transparent hover:bg-[#eef4f1] dark:hover:bg-white/10 text-[#141A17] dark:text-white flex items-center justify-center transition-colors cursor-pointer"
                         >
                           <Pencil className="w-3.5 h-3.5" />
                         </button>
@@ -1341,26 +1457,10 @@ export const AdminSalesmenView: React.FC<AdminSalesmenViewProps> = ({
   // =========================================================
   return (
     <div className="space-y-4">
-      {/* Compact Header with Balanced Actions */}
       <div className="flex items-center justify-between gap-2.5">
-        <div className="flex items-center gap-2.5 min-w-0">
-          <button
-            type="button"
-            onClick={onBack}
-            aria-label="Back to Accounts Hub"
-            className="min-h-[42px] min-w-[42px] rounded-xl bg-white dark:bg-[#141A17] border border-[#cfddd6] dark:border-[#26322c] flex items-center justify-center text-slate-600 dark:text-slate-300 shrink-0 hover:bg-[#eef4f1] dark:hover:bg-[#1c2420]"
-          >
-            <ArrowLeft className="w-4 h-4 rtl:rotate-180" />
-          </button>
-          <div className="min-w-0">
-            <h1 className="text-lg sm:text-2xl font-bold tracking-tight text-[#141A17] dark:text-white truncate">
-              {t('salesmen_daily')}
-            </h1>
-            <p className="text-[11px] sm:text-xs text-slate-500 dark:text-slate-400 truncate">
-              {assignedCount} linked · {periodLabel}
-            </p>
-          </div>
-        </div>
+        <p className="text-xs text-slate-500 dark:text-slate-400 truncate">
+          {assignedCount} linked · {periodLabel}
+        </p>
 
         <div className="flex items-center gap-1.5 shrink-0">
           {periodMode === 'day' && (
@@ -1369,7 +1469,7 @@ export const AdminSalesmenView: React.FC<AdminSalesmenViewProps> = ({
               onClick={() => setMergeOpen(true)}
               aria-label="Check duplicates"
               title="Check duplicates"
-              className="min-h-[42px] min-w-[42px] rounded-xl bg-white dark:bg-[#141A17] border border-[#cfddd6] dark:border-[#26322c] text-[#0e7562] dark:text-[#2de2c4] flex items-center justify-center hover:bg-[#eef4f1] dark:hover:bg-[#1c2420]"
+              className="min-h-[42px] min-w-[42px] rounded-full bg-transparent text-[#0e7562] dark:text-[#2de2c4] flex items-center justify-center hover:bg-[#e2ece7]/80 dark:hover:bg-white/10 transition-colors cursor-pointer"
             >
               <GitMerge className="w-4 h-4" />
             </button>

@@ -9,6 +9,7 @@ import {
   query,
   serverTimestamp,
   setDoc,
+  updateDoc,
   writeBatch,
 } from 'firebase/firestore';
 import {
@@ -163,6 +164,59 @@ export async function addBillingCustomerInCloud(
     return { id, ...clean };
   } catch (error) {
     handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function updateBillingCustomerInCloud(
+  existing: BillingCustomer,
+  patch: Partial<Omit<BillingCustomer, 'id' | 'createdAtMs'>>
+): Promise<BillingCustomer> {
+  if (!existing.id) {
+    throw new Error('Cannot update customer without id');
+  }
+  const customerId = existing.id;
+  const merged: Omit<BillingCustomer, 'id' | 'createdAtMs'> = {
+    name: patch.name ?? existing.name,
+    phone: patch.phone ?? existing.phone,
+    vatNo: patch.vatNo ?? existing.vatNo,
+    address: patch.address ?? existing.address,
+    ...(patch.area !== undefined ? { area: patch.area } : existing.area ? { area: existing.area } : {}),
+    ...(patch.beatDay !== undefined
+      ? { beatDay: patch.beatDay }
+      : existing.beatDay
+      ? { beatDay: existing.beatDay }
+      : {}),
+    ...(patch.beatOrder !== undefined
+      ? { beatOrder: patch.beatOrder }
+      : typeof existing.beatOrder === 'number'
+      ? { beatOrder: existing.beatOrder }
+      : {}),
+    ...(patch.creditLimit !== undefined
+      ? { creditLimit: patch.creditLimit }
+      : typeof existing.creditLimit === 'number'
+      ? { creditLimit: existing.creditLimit }
+      : {}),
+    ...(typeof patch.lat === 'number' && typeof patch.lng === 'number'
+      ? { lat: patch.lat, lng: patch.lng }
+      : typeof existing.lat === 'number' && typeof existing.lng === 'number'
+      ? { lat: existing.lat, lng: existing.lng }
+      : {}),
+    ...(patch.assignedRep !== undefined
+      ? { assignedRep: patch.assignedRep }
+      : existing.assignedRep
+      ? { assignedRep: existing.assignedRep }
+      : {}),
+  };
+  const clean = sanitizeBillingCustomerPayload(merged);
+  const path = `${CUSTOMERS_COLLECTION}/${customerId}`;
+  try {
+    await updateDoc(doc(db, CUSTOMERS_COLLECTION, customerId), {
+      ...clean,
+      updatedAt: serverTimestamp(),
+    });
+    return { id: customerId, createdAtMs: existing.createdAtMs, ...clean };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
   }
 }
 

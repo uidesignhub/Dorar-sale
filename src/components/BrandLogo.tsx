@@ -12,7 +12,7 @@ interface BrandLogoProps {
  * Acid Lime (#C8FF4D), and Aqua Glow (#2DE2C4) palette.
  */
 export const BrandLogo: React.FC<BrandLogoProps> = ({
-  variant = 'badge',
+  variant = 'mark',
   className = 'w-10 h-10',
   alt = 'Dorar logo',
 }) => {

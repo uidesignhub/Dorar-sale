@@ -24,7 +24,7 @@ import {
   SalesmanReceipt,
   SheetId,
 } from '../types/warehouse';
-import { DatePickerBar } from './DatePickerBar';
+import { DateInputField, DatePickerBar } from './DatePickerBar';
 
 interface SalesmanCollectionsViewProps {
   defaultSheet: SheetId;
@@ -190,19 +190,9 @@ export const SalesmanCollectionsView: React.FC<SalesmanCollectionsViewProps> = (
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between gap-2">
-        <div className="flex items-center gap-2.5 min-w-0 flex-1">
-          <span className="w-10 h-10 rounded-2xl bg-[#133126] dark:bg-[#c8ff4d] text-white dark:text-[#0a0c0a] flex items-center justify-center shrink-0">
-            <Banknote className="w-5 h-5" />
-          </span>
-          <div className="min-w-0 flex-1">
-            <h1 className="text-lg sm:text-2xl font-bold tracking-tight text-[#141A17] dark:text-white truncate leading-tight">
-              Collections
-            </h1>
-            <p className="text-[11px] sm:text-xs text-slate-500 dark:text-slate-400 truncate leading-tight mt-0.5">
-              Cash, Bank & Cheque
-            </p>
-          </div>
-        </div>
+        <p className="text-xs text-slate-500 dark:text-slate-400 truncate flex-1 min-w-0">
+          Cash, Bank &amp; Cheque
+        </p>
         <button
           type="button"
           onClick={() => setShowAdd(true)}
@@ -307,7 +297,7 @@ export const SalesmanCollectionsView: React.FC<SalesmanCollectionsViewProps> = (
                       type="button"
                       onClick={() => void onDeleteReceipt(r.id!)}
                       title="Delete receipt"
-                      className="min-h-[34px] min-w-[34px] rounded-lg border border-red-200 dark:border-red-900/50 text-red-600 dark:text-red-400 flex items-center justify-center"
+                      className="min-h-[34px] min-w-[34px] rounded-full bg-transparent text-red-600 dark:text-red-400 flex items-center justify-center hover:bg-red-50 dark:hover:bg-red-950/30 transition-colors cursor-pointer"
                     >
                       <Trash2 className="w-3.5 h-3.5" />
                     </button>
@@ -403,11 +393,13 @@ export const SalesmanCollectionsView: React.FC<SalesmanCollectionsViewProps> = (
                   }`}
                 />
                 {mode === 'cheque' && (
-                  <input
-                    type="date"
+                  <DateInputField
+                    compact
+                    allowClear
                     value={chequeDate}
-                    onChange={(e) => setChequeDate(e.target.value)}
-                    className="min-h-[40px] px-2.5 rounded-xl bg-[#eef4f1] dark:bg-[#1c2420] border border-[#cfddd6] dark:border-[#314139] text-xs font-num text-[#141A17] dark:text-white"
+                    onChange={setChequeDate}
+                    placeholder="Cheque date"
+                    ariaLabel="Cheque date"
                   />
                 )}
               </div>

@@ -23,8 +23,8 @@ interface SalesmanUtilitiesViewProps {
   date: string;
   attendance: SalesmanAttendance[];
   initialTab?: 'attendance' | 'sync';
-  onCheckIn: (item: Omit<SalesmanAttendance, 'id' | 'createdAtMs'>) => Promise<void>;
-  onCheckOut: (docId: string, coords?: { lat: number; lng: number } | null) => Promise<void>;
+  onCheckIn: (item: Omit<SalesmanAttendance, 'id' | 'createdAtMs'>) => Promise<boolean>;
+  onCheckOut: (docId: string, coords?: { lat: number; lng: number } | null) => Promise<boolean>;
   onOpenAccount?: () => void;
   onToast: (msg: string) => void;
 }
@@ -92,7 +92,7 @@ export const SalesmanUtilitiesView: React.FC<SalesmanUtilitiesViewProps> = ({
       } catch {
         // Allow check-in even if GPS unavailable
       }
-      await onCheckIn({
+      const ok = await onCheckIn({
         d: date,
         rep: repName.trim() || 'Salesman',
         email: userEmail,
@@ -102,9 +102,10 @@ export const SalesmanUtilitiesView: React.FC<SalesmanUtilitiesViewProps> = ({
         checkInSelfie: selfieData || undefined,
         note: attNote.trim(),
       });
-      setSelfieData('');
-      setAttNote('');
-      onToast('Shift started · Checked In');
+      if (ok) {
+        setSelfieData('');
+        setAttNote('');
+      }
     } finally {
       setBusyAtt(false);
     }
@@ -120,7 +121,6 @@ export const SalesmanUtilitiesView: React.FC<SalesmanUtilitiesViewProps> = ({
         // Ignore
       }
       await onCheckOut(docId, coords);
-      onToast('Shift ended · Checked Out');
     } finally {
       setBusyAtt(false);
     }
@@ -145,20 +145,6 @@ export const SalesmanUtilitiesView: React.FC<SalesmanUtilitiesViewProps> = ({
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center gap-2.5 min-w-0">
-        <span className="w-10 h-10 rounded-2xl bg-[#133126] dark:bg-[#c8ff4d] text-white dark:text-[#0a0c0a] flex items-center justify-center shrink-0">
-          <Wrench className="w-5 h-5" />
-        </span>
-        <div className="min-w-0 flex-1">
-          <h1 className="text-lg sm:text-2xl font-bold tracking-tight text-[#141A17] dark:text-white truncate leading-tight">
-            Attendance & Sync
-          </h1>
-          <p className="text-[11px] sm:text-xs text-slate-500 dark:text-slate-400 truncate leading-tight mt-0.5">
-            Shift & cloud sync
-          </p>
-        </div>
-      </div>
-
       <div className="grid grid-cols-2 gap-1 p-1 rounded-2xl bg-[#e2ece7] dark:bg-[#1c2420]">
         {(
           [

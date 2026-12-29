@@ -28,6 +28,7 @@ interface AdminFieldReviewViewProps {
   visits: SalesmanVisit[];
   receipts: SalesmanReceipt[];
   dayCloses: SalesmanDayClose[];
+  onCheckOutAttendance?: (docId: string) => Promise<void>;
   onBack: () => void;
 }
 
@@ -70,12 +71,14 @@ export const AdminFieldReviewView: React.FC<AdminFieldReviewViewProps> = ({
   visits,
   receipts,
   dayCloses,
+  onCheckOutAttendance,
   onBack,
 }) => {
   const [subTab, setSubTab] = useState<ReviewTab>('attendance');
   const [repFilter, setRepFilter] = useState<string>('all');
   const [visitFilter, setVisitFilter] = useState<'all' | 'productive' | 'nosale'>('all');
   const [selfiePreview, setSelfiePreview] = useState<{ src: string; label: string } | null>(null);
+  const [busyAttId, setBusyAttId] = useState<string | null>(null);
 
   const repOptions = useMemo(() => {
     const s = new Set<string>();
@@ -89,7 +92,10 @@ export const AdminFieldReviewView: React.FC<AdminFieldReviewViewProps> = ({
   const matchRep = (rep: string) => repFilter === 'all' || rep === repFilter;
 
   const dayAtt = useMemo(
-    () => attendance.filter((a) => a.d === date && matchRep(a.rep)),
+    () =>
+      attendance
+        .filter((a) => a.d === date && matchRep(a.rep))
+        .sort((a, b) => (b.checkInAtMs || 0) - (a.checkInAtMs || 0)),
     [attendance, date, repFilter]
   );
   const dayVisits = useMemo(
@@ -141,26 +147,10 @@ export const AdminFieldReviewView: React.FC<AdminFieldReviewViewProps> = ({
 
   return (
     <div className="space-y-4">
-      {/* Header */}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-3 min-w-0">
-          <button
-            type="button"
-            onClick={onBack}
-            aria-label="Back to Accounts Hub"
-            className="min-h-[42px] min-w-[42px] rounded-2xl bg-white dark:bg-[#141A17] border border-[#cfddd6] dark:border-[#26322c] flex items-center justify-center text-[#141A17] dark:text-white shrink-0"
-          >
-            <ArrowLeft className="w-4 h-4" />
-          </button>
-          <div className="min-w-0">
-            <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-[#141A17] dark:text-white truncate">
-              Field Review
-            </h1>
-            <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400">
-              Attendance, visits, collections &amp; end-of-day variance
-            </p>
-          </div>
-        </div>
+        <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400">
+          Attendance, visits, collections &amp; end-of-day variance
+        </p>
 
         {repOptions.length > 0 && (
           <select
@@ -342,6 +332,24 @@ export const AdminFieldReviewView: React.FC<AdminFieldReviewViewProps> = ({
                     </div>
                   </div>
                   <div className="flex flex-col items-end gap-1.5 shrink-0">
+                    {!a.checkOutAtMs && a.id && onCheckOutAttendance && (
+                      <button
+                        type="button"
+                        disabled={busyAttId === a.id}
+                        onClick={async () => {
+                          if (!a.id) return;
+                          setBusyAttId(a.id);
+                          try {
+                            await onCheckOutAttendance(a.id);
+                          } finally {
+                            setBusyAttId(null);
+                          }
+                        }}
+                        className="min-h-[32px] px-2.5 rounded-lg bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300 text-[11px] font-bold inline-flex items-center gap-1 disabled:opacity-60 cursor-pointer"
+                      >
+                        <span>{busyAttId === a.id ? 'Ending…' : 'End Shift'}</span>
+                      </button>
+                    )}
                     {typeof a.checkInLat === 'number' && typeof a.checkInLng === 'number' && (
                       <a
                         href={`https://www.google.com/maps?q=${a.checkInLat},${a.checkInLng}`}
