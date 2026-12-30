@@ -399,21 +399,36 @@ export const SalesmanView: React.FC<SalesmanViewProps> = ({
   }, [allPendingSales, pendingDeliveryCash]);
 
   const monthKey = date.slice(0, 7);
-  const monthlyAchieved = useMemo(() => {
-    let sum = 0;
-    const addSheet = (sheetData: { P: Product[]; E: Entry[] }) => {
-      for (const e of sheetData.E) {
-        if (e.t !== 'sale' || e.d.slice(0, 7) !== monthKey) continue;
-        sum += Number(e.amt) > 0 ? Number(e.amt) : calcEntryTotal(sheetData.P, e.q);
-      }
+  const targetQtyStats = useMemo(() => {
+    let whQty = 0;
+    let shopQty = 0;
+    let dayWhQty = 0;
+    let dayShopQty = 0;
+    for (const e of state.E) {
+      if (e.t !== 'sale') continue;
+      const q = sumQty(e.q);
+      if (e.d.slice(0, 7) === monthKey) whQty += q;
+      if (e.d === date) dayWhQty += q;
+    }
+    for (const e of state.shop.E) {
+      if (e.t !== 'sale') continue;
+      const q = sumQty(e.q);
+      if (e.d.slice(0, 7) === monthKey) shopQty += q;
+      if (e.d === date) dayShopQty += q;
+    }
+    return {
+      whQty,
+      shopQty,
+      totalQty: whQty + shopQty,
+      dayWhQty,
+      dayShopQty,
+      dayQty: dayWhQty + dayShopQty,
     };
-    addSheet(state);
-    addSheet(state.shop);
-    return Math.round(sum * 100) / 100;
-  }, [state, monthKey]);
+  }, [state, monthKey, date]);
 
-  const targetAmt = Number(monthlyTarget?.targetAmt) || 0;
-  const targetPct = targetAmt > 0 ? Math.min(100, Math.round((monthlyAchieved / targetAmt) * 100)) : 0;
+  const targetQty = Number(monthlyTarget?.targetAmt) || 0;
+  const targetPct =
+    targetQty > 0 ? Math.min(100, Math.round((targetQtyStats.totalQty / targetQty) * 100)) : 0;
 
   const handleShareDayReport = () => {
     const scopeLabel =
@@ -951,17 +966,17 @@ export const SalesmanView: React.FC<SalesmanViewProps> = ({
         </div>
 
         {/* Monthly Target Progress + Shift & Pending Visits Strip */}
-        {(targetAmt > 0 || todayCollectionsTotal > 0 || pendingDeliveriesCount > 0 || todayAttendance) && (
+        {(targetQty > 0 || todayCollectionsTotal > 0 || pendingDeliveriesCount > 0 || todayAttendance) && (
           <div className="relative pt-3 border-t border-white/10 space-y-2.5">
-            {targetAmt > 0 && (
+            {targetQty > 0 && (
               <div className="space-y-1.5">
-                <div className="flex items-center justify-between text-[11px]">
+                <div className="flex items-center justify-between gap-2 text-[11px]">
                   <span className="flex items-center gap-1.5 font-semibold text-slate-200">
                     <Target className="w-3.5 h-3.5 text-[#c8ff4d]" />
-                    <span>Monthly Target ({monthKey})</span>
+                    <span>Monthly Qty Target ({monthKey})</span>
                   </span>
                   <span className="font-num font-bold text-[#c8ff4d]">
-                    {fmtSAR(monthlyAchieved)} / {fmtSAR(targetAmt)} ({targetPct}%)
+                    {fmt(targetQtyStats.totalQty)} / {fmt(targetQty)} Qty ({targetPct}%)
                   </span>
                 </div>
                 <div className="h-2 rounded-full bg-white/10 overflow-hidden">
@@ -969,6 +984,14 @@ export const SalesmanView: React.FC<SalesmanViewProps> = ({
                     className="h-full rounded-full bg-gradient-to-r from-[#2de2c4] to-[#c8ff4d] transition-all"
                     style={{ width: `${targetPct}%` }}
                   />
+                </div>
+                <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-0.5 text-[10px] font-num text-slate-300">
+                  <span>
+                    WH {fmt(targetQtyStats.whQty)} · Shop {fmt(targetQtyStats.shopQty)}
+                  </span>
+                  <span>
+                    Today: <strong className="text-white">{fmt(targetQtyStats.dayQty)} Qty</strong> (WH {fmt(targetQtyStats.dayWhQty)} · Shop {fmt(targetQtyStats.dayShopQty)})
+                  </span>
                 </div>
               </div>
             )}

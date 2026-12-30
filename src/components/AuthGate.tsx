@@ -617,11 +617,21 @@ export const AccessPendingScreen: React.FC<AccessPendingScreenProps> = ({
 }) => {
   const { t } = useI18n();
   const [checking, setChecking] = useState(false);
+  const [refreshMsg, setRefreshMsg] = useState<string | null>(null);
 
   const handleRefresh = async () => {
     setChecking(true);
+    setRefreshMsg(null);
     try {
       await onRefresh();
+      setRefreshMsg('Still no access found for this account. Confirm your email with Main Admin or tap Switch Account.');
+    } catch (err) {
+      const message = err instanceof Error ? err.message : '';
+      if (message.toLowerCase().includes('offline') || message.toLowerCase().includes('unavailable')) {
+        setRefreshMsg('Could not reach the server. Check your internet connection and try again.');
+      } else {
+        setRefreshMsg('Could not check access right now. Check your connection and try again.');
+      }
     } finally {
       setChecking(false);
     }
@@ -665,6 +675,12 @@ export const AccessPendingScreen: React.FC<AccessPendingScreenProps> = ({
               : t('access_pending_desc')}
           </p>
         </div>
+
+        {refreshMsg && (
+          <div className="rounded-2xl border border-amber-300/70 dark:border-amber-700/60 bg-amber-50 dark:bg-amber-950/30 px-3.5 py-2.5 text-xs font-medium text-amber-800 dark:text-amber-300 leading-relaxed">
+            {refreshMsg}
+          </div>
+        )}
 
         <div className="space-y-2.5">
           <button

@@ -266,87 +266,55 @@ export const SalesmanExpensesView: React.FC<SalesmanExpensesViewProps> = ({
         ariaLabel={t('entry_date')}
       />
 
-      {/* Summary Hero Card */}
-      <section className="relative overflow-hidden bg-gradient-to-b from-[#2b151a] via-[#1b1a1c] to-[#0a0c0a] border border-rose-400/25 text-white rounded-[28px] p-5 space-y-4 shadow-lg shadow-black/20">
-        <div
-          className="pointer-events-none absolute -top-20 right-1/4 w-64 h-40 rounded-full bg-rose-500/18 blur-3xl"
-          aria-hidden="true"
-        />
-        <div className="relative grid grid-cols-2 gap-3">
-          <button
-            type="button"
-            onClick={() => {
-              setViewMode('day');
-              setCategoryFilter('all');
-            }}
-            className={`text-left rounded-2xl p-3.5 border transition-all ${
-              viewMode === 'day'
-                ? 'bg-rose-500/20 border-rose-300/70'
-                : 'bg-white/5 border-white/10 hover:bg-white/10'
-            }`}
-          >
-            <div className="text-[11px] text-rose-200 flex items-center gap-1.5 font-semibold">
-              <Calendar className="w-3.5 h-3.5 text-rose-300" />
-              <span>{t('day_total')}</span>
-            </div>
-            <div className="mt-1.5 text-2xl sm:text-3xl font-num font-bold text-white leading-tight">
-              {fmtSAR(dayTotal)}
-            </div>
-            <div className="mt-1 text-[11px] font-num text-rose-200/80">
-              {dayExpenses.length} {dayExpenses.length === 1 ? t('item') : t('items')} · {date}
-            </div>
-          </button>
+      {/* Summary Cards (Normal flat cards — no dark background or Month/Day tab bar) */}
+      <section className="grid grid-cols-2 gap-2.5">
+        <button
+          type="button"
+          onClick={() => {
+            setViewMode('day');
+            setCategoryFilter('all');
+          }}
+          className={`text-left rounded-2xl p-3.5 bg-white dark:bg-[#141A17] border transition-colors cursor-pointer ${
+            viewMode === 'day'
+              ? 'border-[#0e7562] dark:border-[#c8ff4d]'
+              : 'border-[#dce6e0] dark:border-[#24302a] hover:border-[#b4c9bf] dark:hover:border-[#3a4f45]'
+          }`}
+        >
+          <div className="text-[11px] text-slate-500 dark:text-slate-400 flex items-center gap-1.5 font-semibold">
+            <Calendar className="w-3.5 h-3.5 text-rose-500 dark:text-rose-400 shrink-0" />
+            <span>{t('day_total')}</span>
+          </div>
+          <div className="mt-1 text-xl sm:text-2xl font-num font-bold text-[#141A17] dark:text-white leading-tight">
+            {fmtSAR(dayTotal)}
+          </div>
+          <div className="mt-0.5 text-[11px] font-num text-slate-500 dark:text-slate-400">
+            {dayExpenses.length} {dayExpenses.length === 1 ? t('item') : t('items')} · {date}
+          </div>
+        </button>
 
-          <button
-            type="button"
-            onClick={() => {
-              setViewMode('month');
-              setCategoryFilter('all');
-            }}
-            className={`text-left rounded-2xl p-3.5 border transition-all ${
-              viewMode === 'month'
-                ? 'bg-[#c8ff4d]/15 border-[#c8ff4d]/70'
-                : 'bg-white/5 border-white/10 hover:bg-white/10'
-            }`}
-          >
-            <div className="text-[11px] text-slate-300 flex items-center gap-1.5 font-semibold">
-              <Receipt className="w-3.5 h-3.5 text-[#c8ff4d]" />
-              <span>{t('month_total')}</span>
-            </div>
-            <div className="mt-1.5 text-2xl sm:text-3xl font-num font-bold text-[#c8ff4d] leading-tight">
-              {fmtSAR(monthTotal)}
-            </div>
-            <div className="mt-1 text-[11px] font-num text-slate-300/85">
-              {monthExpenses.length} {monthExpenses.length === 1 ? t('item') : t('items')} · {monthKey}
-            </div>
-          </button>
-        </div>
-
-        {/* Period Switcher */}
-        <div className="relative grid grid-cols-2 gap-1 p-1 rounded-2xl bg-black/35 border border-white/10">
-          <button
-            type="button"
-            onClick={() => setViewMode('day')}
-            className={`min-h-[38px] rounded-xl text-xs font-bold transition-colors ${
-              viewMode === 'day'
-                ? 'bg-white text-[#0a0c0a]'
-                : 'text-slate-300 hover:bg-white/10'
-            }`}
-          >
-            {t('selected_day')} ({dayExpenses.length})
-          </button>
-          <button
-            type="button"
-            onClick={() => setViewMode('month')}
-            className={`min-h-[38px] rounded-xl text-xs font-bold transition-colors ${
-              viewMode === 'month'
-                ? 'bg-[#c8ff4d] text-[#0a0c0a]'
-                : 'text-slate-300 hover:bg-white/10'
-            }`}
-          >
-            {t('this_month')} ({monthExpenses.length})
-          </button>
-        </div>
+        <button
+          type="button"
+          onClick={() => {
+            setViewMode('month');
+            setCategoryFilter('all');
+          }}
+          className={`text-left rounded-2xl p-3.5 bg-white dark:bg-[#141A17] border transition-colors cursor-pointer ${
+            viewMode === 'month'
+              ? 'border-[#0e7562] dark:border-[#c8ff4d]'
+              : 'border-[#dce6e0] dark:border-[#24302a] hover:border-[#b4c9bf] dark:hover:border-[#3a4f45]'
+          }`}
+        >
+          <div className="text-[11px] text-slate-500 dark:text-slate-400 flex items-center gap-1.5 font-semibold">
+            <Receipt className="w-3.5 h-3.5 text-[#0e7562] dark:text-[#c8ff4d] shrink-0" />
+            <span>{t('month_total')}</span>
+          </div>
+          <div className="mt-1 text-xl sm:text-2xl font-num font-bold text-[#0e7562] dark:text-[#c8ff4d] leading-tight">
+            {fmtSAR(monthTotal)}
+          </div>
+          <div className="mt-0.5 text-[11px] font-num text-slate-500 dark:text-slate-400">
+            {monthExpenses.length} {monthExpenses.length === 1 ? t('item') : t('items')} · {monthKey}
+          </div>
+        </button>
       </section>
 
       {/* Category Filter Strip */}

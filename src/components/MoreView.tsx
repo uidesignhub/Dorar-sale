@@ -1,9 +1,10 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Bluetooth,
   CalendarClock,
   Camera,
   CheckCircle2,
+  ChevronRight,
   Download,
   Eye,
   EyeOff,
@@ -11,12 +12,12 @@ import {
   LogOut,
   Monitor,
   Moon,
+  Pencil,
   Phone,
   Plus,
   Printer,
   RotateCcw,
   Sun,
-  Target,
   Trash2,
   Upload,
   UserPlus,
@@ -26,6 +27,7 @@ import {
   ENTRY_LABEL,
   computeStock,
   downloadFile,
+  fmt,
   getAllReps,
   getSheet,
   normalizeState,
@@ -65,7 +67,8 @@ import { ConfirmSheet } from './ConfirmSheet';
 import { PWAInstallButton } from './PWAInstallButton';
 import { ProfileAvatar } from './ProfileAvatar';
 import { LanguageSwitcher, useI18n } from '../lib/i18n';
-import { DateInputField, MonthInputField } from './DatePickerBar';
+import { DateInputField } from './DatePickerBar';
+import { StaffDetailModal } from './StaffDetailModal';
 
 interface MoreViewProps {
   state: WarehouseState;
@@ -86,7 +89,7 @@ interface MoreViewProps {
     assignedSheet?: SheetId,
     pageFlags?: Partial<Record<SalesmanPageKey, boolean>>,
     phone?: string
-  ) => Promise<void>;
+  ) => Promise<boolean | void>;
   onToggleSalesmanPage?: (
     email: string,
     pageKey: SalesmanPageKey,
@@ -95,8 +98,10 @@ interface MoreViewProps {
   salesmanTargets?: SalesmanTarget[];
   onSaveSalesmanTarget?: (
     item: Omit<SalesmanTarget, 'id' | 'updatedAtMs'>
-  ) => Promise<void>;
+  ) => Promise<boolean | void>;
   onRemoveStaff: (email: string) => Promise<void>;
+  onUpdateProfile?: (name: string, phone: string) => Promise<boolean>;
+  onOpenSalesmanProfile?: (repName: string) => void;
   assignedRepName?: string;
   assignedDisplayName?: string;
   assignedSheet?: SheetId;
@@ -131,6 +136,8 @@ export const MoreView: React.FC<MoreViewProps> = ({
   salesmanTargets = [],
   onSaveSalesmanTarget,
   onRemoveStaff,
+  onUpdateProfile,
+  onOpenSalesmanProfile,
   onExportFullBackup,
   onRestore,
   onReset,
@@ -175,17 +182,15 @@ export const MoreView: React.FC<MoreViewProps> = ({
   });
   const [customStaffRep, setCustomStaffRep] = useState(false);
   const [savingStaff, setSavingStaff] = useState(false);
-  const [togglingPageKey, setTogglingPageKey] = useState<string | null>(null);
-  const [targetModal, setTargetModal] = useState<{
-    email: string;
-    rep: string;
-    month: string;
-    targetAmt: string;
-    incentivePct: string;
-  } | null>(null);
-  const [savingTarget, setSavingTarget] = useState(false);
+  const [staffError, setStaffError] = useState('');
+  const [showStaffForm, setShowStaffForm] = useState(false);
+  const [selectedStaffEmail, setSelectedStaffEmail] = useState<string | null>(null);
   const [busyAvatarEmail, setBusyAvatarEmail] = useState<string | null>(null);
   const [pendingDeleteAvatar, setPendingDeleteAvatar] = useState<string | null>(null);
+  const [editingProfile, setEditingProfile] = useState(false);
+  const [editProfileName, setEditProfileName] = useState('');
+  const [editProfilePhone, setEditProfilePhone] = useState('');
+  const [savingProfile, setSavingProfile] = useState(false);
   const [pendingRestore, setPendingRestore] = useState<WarehouseState | null>(null);
   const [confirmReset, setConfirmReset] = useState(false);
   const [rangeFrom, setRangeFrom] = useState(() => `${todayISO().slice(0, 7)}-01`);
@@ -437,30 +442,42 @@ export const MoreView: React.FC<MoreViewProps> = ({
 
   const handleAddStaffSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    setStaffError('');
     if (!isValidEmail(staffEmail)) {
-      onToast('Enter a valid Gmail/email address');
+      const msg = 'Enter a valid Gmail/email address';
+      setStaffError(msg);
+      onToast(msg);
       return;
     }
     const cleanPhone = staffPhone.trim() ? normalizePhoneE164(staffPhone) : '';
     if (staffPhone.trim() && !isValidE164Phone(cleanPhone)) {
-      onToast('Enter a valid phone with country code (e.g. +966551234567)');
+      const msg = 'Enter a valid phone with country code (e.g. +966551234567)';
+      setStaffError(msg);
+      onToast(msg);
       return;
     }
     if (staffRole === 'salesman' && !staffRepName.trim()) {
-      onToast('Select or type a Rep Name for the salesman');
+      const msg = 'Select or type a Rep Name for the salesman';
+      setStaffError(msg);
+      onToast(msg);
       return;
     }
     setSavingStaff(true);
     try {
-      await onAddStaff(
+      const ok = await onAddStaff(
         normalizeEmail(staffEmail),
         staffRole,
         staffName.trim(),
         staffRole === 'salesman' ? staffRepName.trim() : undefined,
         staffRole === 'salesman' ? staffSheet : undefined,
-        staffRole === 'salesman' ? staffPageFlags : undefined,
+        staffRole === 'admin' ? undefined : staffPageFlags,
         cleanPhone
       );
+      if (ok === false) {
+        setStaffError('Could not save staff access. Check connection or permissions and try again.');
+        return;
+      }
+      setStaffError('');
       setStaffEmail('');
       setStaffName('');
       setStaffPhone('');
@@ -478,36 +495,93 @@ export const MoreView: React.FC<MoreViewProps> = ({
         canViewUtilities: true,
       });
       setCustomStaffRep(false);
+      setShowStaffForm(false);
+    } catch (err) {
+      setStaffError(err instanceof Error ? err.message : 'Could not save staff access. Try again.');
     } finally {
       setSavingStaff(false);
     }
   };
 
-  const handleEditStaffRow = (member: StaffMember) => {
-    setStaffEmail(member.email);
-    setStaffName(member.name || '');
-    setStaffPhone(member.phone || '');
-    setStaffRole(member.role);
-    const sh: SheetId = member.assignedSheet === 'shop' ? 'shop' : 'warehouse';
-    setStaffSheet(sh);
-    const rep = member.repName || '';
-    setStaffRepName(rep);
+  const resetStaffForm = () => {
+    setStaffEmail('');
+    setStaffName('');
+    setStaffPhone('');
+    setStaffRole('salesman');
+    setStaffSheet('warehouse');
+    setStaffRepName('');
     setStaffPageFlags({
-      canViewSales: member.canViewSales !== false,
-      canViewDeliveries: member.canViewDeliveries !== false,
-      canAddSale: member.canAddSale === true,
-      canViewStock: member.canViewStock !== false,
-      canViewExpenses: member.canViewExpenses !== false,
-      canViewCustomers: member.canViewCustomers !== false,
-      canViewCollections: member.canViewCollections !== false,
-      canViewReports: member.canViewReports !== false,
-      canViewUtilities: member.canViewUtilities !== false,
+      canViewSales: true,
+      canViewDeliveries: true,
+      canAddSale: false,
+      canViewStock: true,
+      canViewExpenses: true,
+      canViewCustomers: true,
+      canViewCollections: true,
+      canViewReports: true,
+      canViewUtilities: true,
     });
-    const availableReps = getAllReps(getSheet(state, sh));
-    setCustomStaffRep(Boolean(rep) && !availableReps.includes(rep));
+    setCustomStaffRep(false);
+    setStaffError('');
   };
 
+  const openAddStaffModal = () => {
+    resetStaffForm();
+    setShowStaffForm(true);
+  };
+
+  const closeStaffFormModal = () => {
+    setStaffError('');
+    setShowStaffForm(false);
+  };
+
+  useEffect(() => {
+    if (!showStaffForm) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setShowStaffForm(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [showStaffForm]);
+
   const mainAdminRecord = staffList.find((m) => normalizeEmail(m.email) === MAIN_ADMIN_EMAIL);
+  const myStaffRecord = staffList.find((m) => normalizeEmail(m.email) === normalizedUserEmail);
+  const adminDisplayName = myStaffRecord?.name?.trim() || assignedDisplayName?.trim() || t('main_admin');
+  const adminPhone = myStaffRecord?.phone?.trim() || '';
+
+  const openProfileEditor = () => {
+    setEditProfileName(myStaffRecord?.name?.trim() || assignedDisplayName?.trim() || '');
+    setEditProfilePhone(myStaffRecord?.phone?.trim() || '');
+    setEditingProfile(true);
+  };
+
+  const handleSaveOwnProfile = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!onUpdateProfile) return;
+    const cleanName = editProfileName.trim().slice(0, 80);
+    const cleanPhoneRaw = editProfilePhone.trim();
+    const cleanPhone = cleanPhoneRaw ? normalizePhoneE164(cleanPhoneRaw) : '';
+    if (cleanPhoneRaw && !isValidE164Phone(cleanPhone)) {
+      onToast('Enter a valid phone with country code (e.g. +966551234567)');
+      return;
+    }
+    setSavingProfile(true);
+    try {
+      const ok = await onUpdateProfile(cleanName, cleanPhone);
+      if (ok) {
+        setEditingProfile(false);
+      }
+    } finally {
+      setSavingProfile(false);
+    }
+  };
 
   const activeReps = getSheet(state, repSheet).R;
   const staffSheetReps = getAllReps(getSheet(state, staffSheet));
@@ -553,18 +627,33 @@ export const MoreView: React.FC<MoreViewProps> = ({
                 )}
               </div>
               <div className="min-w-0">
-                <div className="text-sm font-bold text-[#141A17] dark:text-white">
+                <div className="text-sm font-bold text-[#141A17] dark:text-white truncate">
                   {isSalesman
                     ? assignedDisplayName || assignedRepName || userEmail
                     : isShopOnly
                     ? t('shop_staff')
                     : isWarehouseOnly
                     ? t('wh_staff')
-                    : t('main_admin')}
+                    : adminDisplayName}
                 </div>
                 <div className="text-xs text-slate-500 dark:text-slate-400 truncate">
                   {userEmail}
                 </div>
+                {!isRestrictedStaff && (adminPhone || adminDisplayName !== t('main_admin')) && (
+                  <div className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400 flex items-center gap-1.5 flex-wrap font-num">
+                    {adminDisplayName !== t('main_admin') && (
+                      <span className="font-sans font-semibold text-[#0e7562] dark:text-[#c8ff4d]">
+                        {t('main_admin')}
+                      </span>
+                    )}
+                    {adminPhone && (
+                      <span className="inline-flex items-center gap-1">
+                        <Phone className="w-3 h-3 shrink-0" />
+                        {adminPhone}
+                      </span>
+                    )}
+                  </div>
+                )}
               </div>
             </div>
             <button
@@ -576,23 +665,22 @@ export const MoreView: React.FC<MoreViewProps> = ({
               <span>{t('sign_out')}</span>
             </button>
           </div>
-          {!isRestrictedStaff && (
+          {!isRestrictedStaff && (myAvatar || onUpdateProfile) && (
             <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-[#e2ece7] dark:border-[#26322c]">
-              <button
-                type="button"
-                disabled={busyAvatarEmail === normalizedUserEmail}
-                onClick={() => triggerAvatarUpload(userEmail)}
-                className="min-h-[38px] px-3 py-1.5 rounded-xl bg-[#eef4f1] dark:bg-[#1c2420] hover:bg-[#e2ece7] dark:hover:bg-[#26332d] border border-[#cfddd6] dark:border-[#314139] text-xs font-semibold text-[#141A17] dark:text-white flex items-center gap-1.5 disabled:opacity-60"
-              >
-                <Camera className="w-3.5 h-3.5 text-[#0e7562] dark:text-[#c8ff4d]" />
-                <span>
-                  {busyAvatarEmail === normalizedUserEmail
-                    ? t('fitting')
-                    : myAvatar
-                    ? t('change_photo')
-                    : t('upload_photo')}
-                </span>
-              </button>
+              {onUpdateProfile && (
+                <button
+                  type="button"
+                  onClick={() => (editingProfile ? setEditingProfile(false) : openProfileEditor())}
+                  className={`min-h-[38px] px-3 py-1.5 rounded-xl border text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-colors ${
+                    editingProfile
+                      ? 'bg-[#e6fbf5] dark:bg-[#162c22] border-[#0e7562]/40 dark:border-[#c8ff4d]/40 text-[#0e7562] dark:text-[#c8ff4d]'
+                      : 'bg-[#eef4f1] dark:bg-[#1c2420] hover:bg-[#e2ece7] dark:hover:bg-[#26332d] border-[#cfddd6] dark:border-[#314139] text-[#0e7562] dark:text-[#c8ff4d]'
+                  }`}
+                >
+                  <Pencil className="w-3.5 h-3.5" />
+                  <span>Edit Profile</span>
+                </button>
+              )}
               {myAvatar && (
                 <button
                   type="button"
@@ -604,10 +692,54 @@ export const MoreView: React.FC<MoreViewProps> = ({
                   <span>{t('delete_photo')}</span>
                 </button>
               )}
-              <span className="text-[11px] text-slate-400 dark:text-slate-500">
-                {t('auto_fits_circle')}
-              </span>
             </div>
+          )}
+          {!isRestrictedStaff && editingProfile && onUpdateProfile && (
+            <form
+              onSubmit={(e) => void handleSaveOwnProfile(e)}
+              className="pt-3 border-t border-[#e2ece7] dark:border-[#26322c] space-y-2.5"
+            >
+              <div>
+                <label
+                  htmlFor="admin-profile-name"
+                  className="block text-[11px] font-semibold text-slate-500 dark:text-slate-400 mb-1"
+                >
+                  Display Name
+                </label>
+                <input
+                  id="admin-profile-name"
+                  type="text"
+                  maxLength={80}
+                  value={editProfileName}
+                  onChange={(e) => setEditProfileName(e.target.value)}
+                  placeholder="Enter your name (e.g. Aji)"
+                  className="w-full min-h-[42px] px-3 py-2 rounded-xl bg-[#eef4f1] dark:bg-[#1c2420] border border-[#cfddd6] dark:border-[#314139] text-sm text-[#141A17] dark:text-white"
+                />
+              </div>
+              <div>
+                <label
+                  htmlFor="admin-profile-phone"
+                  className="block text-[11px] font-semibold text-slate-500 dark:text-slate-400 mb-1"
+                >
+                  Phone Number (optional)
+                </label>
+                <input
+                  id="admin-profile-phone"
+                  type="tel"
+                  value={editProfilePhone}
+                  onChange={(e) => setEditProfilePhone(e.target.value)}
+                  placeholder="+966551234567"
+                  className="w-full min-h-[42px] px-3 py-2 rounded-xl bg-[#eef4f1] dark:bg-[#1c2420] border border-[#cfddd6] dark:border-[#314139] text-sm font-num text-[#141A17] dark:text-white"
+                />
+              </div>
+              <button
+                type="submit"
+                disabled={savingProfile}
+                className="w-full min-h-[42px] px-4 rounded-xl bg-[#c8ff4d] hover:bg-[#b6f035] disabled:opacity-60 text-[#0a0c0a] text-xs font-bold cursor-pointer"
+              >
+                {savingProfile ? t('saving') : 'Save Profile'}
+              </button>
+            </form>
           )}
           <input
             ref={avatarInputRef}
@@ -624,348 +756,145 @@ export const MoreView: React.FC<MoreViewProps> = ({
 
         {/* Admin-Only: Staff Permissions Management */}
         {!isRestrictedStaff && (
-          <section className="lg:col-span-2 bg-white dark:bg-[#141A17] border border-[#cfddd6] dark:border-[#26322c] rounded-2xl p-4 space-y-3.5">
-            <div>
-              <h2 className="text-sm font-semibold text-[#141A17] dark:text-white">
-                {t('staff_permissions')}
-              </h2>
-              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                {t('staff_permissions_desc')}
-              </p>
+          <section className="lg:col-span-2 bg-white dark:bg-[#141A17] border border-[#cfddd6] dark:border-[#26322c] rounded-2xl p-4 space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <div className="min-w-0">
+                <h2 className="text-sm font-semibold text-[#141A17] dark:text-white">
+                  {t('staff_permissions')}
+                </h2>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 truncate">
+                  {t('staff_permissions_desc')}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={openAddStaffModal}
+                className="min-h-[38px] px-3 rounded-xl text-xs font-bold inline-flex items-center gap-1 shrink-0 cursor-pointer transition-colors bg-[#c8ff4d] hover:bg-[#b6f035] text-[#0a0c0a]"
+              >
+                <UserPlus className="w-3.5 h-3.5" />
+                <span>Add User</span>
+              </button>
             </div>
 
-            <form onSubmit={handleAddStaffSubmit} className="space-y-2.5">
-              <div className="grid grid-cols-1 sm:grid-cols-12 gap-2">
-                <input
-                  type="email"
-                  required
-                  value={staffEmail}
-                  onChange={(e) => setStaffEmail(e.target.value)}
-                  placeholder={t('staff_gmail_placeholder')}
-                  className="sm:col-span-4 min-h-[44px] px-3 py-2 rounded-xl bg-[#eef4f1] dark:bg-[#1c2420] border border-[#cfddd6] dark:border-[#314139] text-sm text-[#141A17] dark:text-white"
-                />
-                <input
-                  type="text"
-                  value={staffName}
-                  onChange={(e) => setStaffName(e.target.value)}
-                  placeholder={t('display_name_placeholder')}
-                  className="sm:col-span-3 min-h-[44px] px-3 py-2 rounded-xl bg-[#eef4f1] dark:bg-[#1c2420] border border-[#cfddd6] dark:border-[#314139] text-sm text-[#141A17] dark:text-white"
-                />
-                <input
-                  type="tel"
-                  inputMode="tel"
-                  dir="ltr"
-                  value={staffPhone}
-                  onChange={(e) => setStaffPhone(e.target.value)}
-                  placeholder="Phone for OTP (+9665...)"
-                  className="sm:col-span-3 min-h-[44px] px-3 py-2 rounded-xl bg-[#eef4f1] dark:bg-[#1c2420] border border-[#cfddd6] dark:border-[#314139] text-sm font-num text-[#141A17] dark:text-white"
-                />
-                <select
-                  value={staffRole}
-                  onChange={(e) => setStaffRole(e.target.value as UserRole)}
-                  aria-label="Role"
-                  className="sm:col-span-2 min-h-[44px] px-3 py-2 rounded-xl bg-[#eef4f1] dark:bg-[#1c2420] border border-[#cfddd6] dark:border-[#314139] text-sm font-medium text-[#141A17] dark:text-white"
-                >
-                  <option value="salesman">{t('role_salesman_opt')}</option>
-                  <option value="shop_staff">{t('role_shop_opt')}</option>
-                  <option value="warehouse_staff">{t('role_wh_opt')}</option>
-                  <option value="admin">{t('role_admin_opt')}</option>
-                </select>
-              </div>
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                  Add a phone number (e.g. <span className="font-num" dir="ltr">+966551234567</span>) to let that staff member sign in with Phone OTP.
-                </p>
-                <button
-                  type="submit"
-                  disabled={savingStaff}
-                  className="min-h-[42px] px-5 py-2 rounded-xl bg-[#c8ff4d] hover:bg-[#b6f035] disabled:opacity-60 text-[#0a0c0a] text-sm font-semibold flex items-center justify-center gap-1.5 whitespace-nowrap"
-                >
-                  <UserPlus className="w-4 h-4" />
-                  <span>{staffRole === 'salesman' ? t('assign') : t('grant')}</span>
-                </button>
-              </div>
-
-              {staffRole === 'salesman' && (
-                <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 p-3 rounded-xl bg-[#eef4f1]/80 dark:bg-[#1c2420]/70 border border-[#cfddd6] dark:border-[#314139]">
-                  <div className="sm:col-span-4">
-                    <label className="block text-[11px] font-bold text-slate-500 dark:text-slate-400 mb-1">
-                      {t('default_sheet_label')}
-                    </label>
-                    <select
-                      value={staffSheet}
-                      onChange={(e) => setStaffSheet(e.target.value as SheetId)}
-                      className="w-full min-h-[42px] px-3 rounded-xl bg-white dark:bg-[#0f1512] border border-[#cfddd6] dark:border-[#314139] text-sm font-semibold text-[#141A17] dark:text-white"
+            <div className="divide-y divide-[#e2ece7] dark:divide-[#26322c] border border-[#e2ece7] dark:border-[#26322c] rounded-xl overflow-hidden">
+              {/* Main Admin Row */}
+              <div
+                role="button"
+                tabIndex={0}
+                onClick={() => setSelectedStaffEmail(MAIN_ADMIN_EMAIL)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    setSelectedStaffEmail(MAIN_ADMIN_EMAIL);
+                  }
+                }}
+                className="px-3.5 py-3 flex items-center justify-between gap-2.5 text-xs hover:bg-[#f4f8f6] dark:hover:bg-[#1a221e] active:bg-[#eaf2ee] dark:active:bg-[#202a25] transition-colors cursor-pointer"
+              >
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="relative shrink-0">
+                    <ProfileAvatar
+                      src={avatarMap[MAIN_ADMIN_EMAIL]}
+                      email={MAIN_ADMIN_EMAIL}
+                      role="admin"
+                      sizeClass="w-10 h-10"
+                      textClass="text-xs font-bold"
+                    />
+                    <button
+                      type="button"
+                      disabled={busyAvatarEmail === MAIN_ADMIN_EMAIL}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        triggerAvatarUpload(MAIN_ADMIN_EMAIL);
+                      }}
+                      aria-label={`Upload photo for ${MAIN_ADMIN_EMAIL}`}
+                      title="Upload / change photo"
+                      className="absolute -bottom-1 -right-1 w-5 h-5 rounded-full bg-[#c8ff4d] hover:bg-[#b6f035] text-[#0a0c0a] border-[1.5px] border-white dark:border-[#141A17] flex items-center justify-center disabled:opacity-60 cursor-pointer"
                     >
-                      <option value="warehouse">{t('warehouse')}</option>
-                      <option value="shop">{t('shop')}</option>
-                    </select>
+                      <Camera className="w-2.5 h-2.5" />
+                    </button>
                   </div>
-                  <div className="sm:col-span-8">
-                    <label className="block text-[11px] font-bold text-slate-500 dark:text-slate-400 mb-1">
-                      {t('linked_rep_label')}
-                    </label>
-                    {customStaffRep ? (
-                      <div className="flex items-center gap-1.5">
-                        <input
-                          type="text"
-                          required
-                          value={staffRepName}
-                          onChange={(e) => setStaffRepName(e.target.value)}
-                          placeholder="Type exact Rep Name (e.g. RASHID)"
-                          className="flex-1 min-h-[42px] px-3 rounded-xl bg-white dark:bg-[#0f1512] border border-[#cfddd6] dark:border-[#314139] text-sm text-[#141A17] dark:text-white"
-                        />
-                        <button
-                          type="button"
-                          onClick={() => setCustomStaffRep(false)}
-                          className="min-h-[42px] px-3 rounded-xl bg-white dark:bg-[#0f1512] border border-[#cfddd6] dark:border-[#314139] text-xs font-semibold text-slate-600 dark:text-slate-300"
-                        >
-                          {t('list_label')}
-                        </button>
-                      </div>
-                    ) : (
-                      <select
-                        required
-                        value={
-                          staffSheetReps.includes(staffRepName)
-                            ? staffRepName
-                            : ''
-                        }
-                        onChange={(e) => {
-                          const v = e.target.value;
-                          if (v === '__new__') {
-                            setStaffRepName('');
-                            setCustomStaffRep(true);
-                            return;
-                          }
-                          setStaffRepName(v);
-                        }}
-                        className="w-full min-h-[42px] px-3 rounded-xl bg-white dark:bg-[#0f1512] border border-[#cfddd6] dark:border-[#314139] text-sm font-semibold text-[#141A17] dark:text-white"
-                      >
-                        <option value="">{t('select_sales_rep')}</option>
-                        {staffSheetReps.map((r) => (
-                          <option key={r} value={r}>
-                            {r}
-                          </option>
-                        ))}
-                        <option value="__new__">{t('type_new_rep')}</option>
-                      </select>
-                    )}
-                  </div>
-                  <div className="sm:col-span-12 pt-2 space-y-2 border-t border-[#cfddd6] dark:border-[#314139]">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="text-[11px] font-bold text-[#141A17] dark:text-white">
-                        Allowed Pages for this Salesman
-                      </span>
-                      <span className="text-[11px] text-slate-500 dark:text-slate-400">
-                        Account stays always visible
-                      </span>
-                    </div>
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <span className="text-[10.5px] font-semibold text-slate-500 dark:text-slate-400 me-0.5">
-                        Presets:
-                      </span>
-                      {SALESMAN_ROLE_PRESETS.map((preset) => (
-                        <button
-                          key={preset.label}
-                          type="button"
-                          onClick={() => setStaffPageFlags({ ...preset.flags })}
-                          className="min-h-[30px] px-2.5 rounded-lg bg-white dark:bg-[#0f1512] border border-[#cfddd6] dark:border-[#314139] hover:border-[#0e7562] dark:hover:border-[#c8ff4d] text-[11px] font-bold text-[#0e7562] dark:text-[#2de2c4] transition-colors"
-                        >
-                          {preset.label}
-                        </button>
-                      ))}
-                    </div>
-                    <div className="flex flex-wrap gap-1.5">
-                      {(
-                        [
-                          { key: 'canViewSales', label: t('my_sales') },
-                          { key: 'canViewDeliveries', label: t('deliveries') },
-                          { key: 'canAddSale', label: t('new_sale') },
-                          { key: 'canViewStock', label: t('stock') },
-                          { key: 'canViewExpenses', label: t('expenses') },
-                          { key: 'canViewCustomers', label: 'Customers' },
-                          { key: 'canViewCollections', label: 'Collections' },
-                          { key: 'canViewReports', label: 'Reports / EOD' },
-                          { key: 'canViewUtilities', label: 'Attendance / Tools' },
-                        ] as { key: SalesmanPageKey; label: string }[]
-                      ).map(({ key, label }) => {
-                        const enabled = staffPageFlags[key];
-                        return (
-                          <button
-                            key={key}
-                            type="button"
-                            role="switch"
-                            aria-checked={enabled}
-                            onClick={() =>
-                              setStaffPageFlags((prev) => ({ ...prev, [key]: !prev[key] }))
-                            }
-                            className={`min-h-[34px] px-2.5 py-1 rounded-xl border text-xs font-bold inline-flex items-center gap-1.5 transition-all ${
-                              enabled
-                                ? 'bg-[#c8ff4d] border-[#a8e328] text-[#0a0c0a]'
-                                : 'bg-white dark:bg-[#0f1512] border-[#cfddd6] dark:border-[#314139] text-slate-500 dark:text-slate-400 line-through decoration-slate-400'
-                            }`}
-                          >
-                            {enabled ? (
-                              <Eye className="w-3.5 h-3.5 shrink-0" />
-                            ) : (
-                              <EyeOff className="w-3.5 h-3.5 shrink-0" />
-                            )}
-                            <span>{label}</span>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-                </div>
-              )}
-            </form>
-
-            <div className="divide-y divide-[#e2ece7] dark:divide-[#26322c] border border-[#e2ece7] dark:border-[#26322c] rounded-xl">
-              <div className="px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs">
-                <div className="flex items-center gap-2.5 min-w-0">
-                  <ProfileAvatar
-                    src={avatarMap[MAIN_ADMIN_EMAIL]}
-                    email={MAIN_ADMIN_EMAIL}
-                    role="admin"
-                    sizeClass="w-10 h-10"
-                    textClass="text-xs font-bold"
-                  />
                   <div className="min-w-0">
                     <div className="font-semibold text-[#141A17] dark:text-white truncate">
-                      {MAIN_ADMIN_EMAIL}
+                      {mainAdminRecord?.name?.trim() || t('main_admin')}
                     </div>
-                    <div className="text-slate-500 dark:text-slate-400 flex flex-wrap items-center gap-x-2 gap-y-0.5">
-                      <span>{t('primary_owner')}</span>
-                      {mainAdminRecord?.phone && (
-                        <span
-                          dir="ltr"
-                          className="inline-flex items-center gap-1 text-[11px] font-semibold font-num text-[#0e7562] dark:text-[#2de2c4]"
-                        >
-                          <Phone className="w-3 h-3 shrink-0" />
-                          {mainAdminRecord.phone}
-                        </span>
-                      )}
+                    <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                      {MAIN_ADMIN_EMAIL}
+                      {mainAdminRecord?.phone ? ` · ${mainAdminRecord.phone}` : ''}
                     </div>
                   </div>
                 </div>
                 <div className="flex items-center gap-1.5 shrink-0">
-                  <button
-                    type="button"
-                    onClick={() =>
-                      handleEditStaffRow({
-                        email: MAIN_ADMIN_EMAIL,
-                        role: 'admin',
-                        name: mainAdminRecord?.name || 'Main Admin',
-                        phone: mainAdminRecord?.phone,
-                      })
-                    }
-                    aria-label={`Link phone for ${MAIN_ADMIN_EMAIL}`}
-                    className="min-h-[36px] px-2.5 py-1 rounded-lg bg-[#eef4f1] dark:bg-[#1c2420] border border-[#cfddd6] dark:border-[#314139] text-[#141A17] dark:text-white hover:bg-[#e2ece7] dark:hover:bg-[#26332d] font-semibold inline-flex items-center gap-1"
-                  >
-                    <Phone className="w-3.5 h-3.5 text-[#0e7562] dark:text-[#c8ff4d]" />
-                    <span className="hidden sm:inline">
-                      {mainAdminRecord?.phone ? t('edit') : 'Phone'}
-                    </span>
-                  </button>
-                  <button
-                    type="button"
-                    disabled={busyAvatarEmail === MAIN_ADMIN_EMAIL}
-                    onClick={() => triggerAvatarUpload(MAIN_ADMIN_EMAIL)}
-                    aria-label={`Upload photo for ${MAIN_ADMIN_EMAIL}`}
-                    title="Upload / change photo"
-                    className="min-h-[36px] px-2.5 py-1 rounded-lg bg-[#eef4f1] dark:bg-[#1c2420] border border-[#cfddd6] dark:border-[#314139] text-[#141A17] dark:text-white hover:bg-[#e2ece7] dark:hover:bg-[#26332d] font-semibold flex items-center gap-1 disabled:opacity-60"
-                  >
-                    <Camera className="w-3.5 h-3.5 text-[#0e7562] dark:text-[#c8ff4d]" />
-                    <span className="hidden sm:inline">
-                      {busyAvatarEmail === MAIN_ADMIN_EMAIL ? '...' : t('photo')}
-                    </span>
-                  </button>
-                  {avatarMap[MAIN_ADMIN_EMAIL] && (
-                    <button
-                      type="button"
-                      disabled={busyAvatarEmail === MAIN_ADMIN_EMAIL}
-                      onClick={() => setPendingDeleteAvatar(MAIN_ADMIN_EMAIL)}
-                      aria-label={`Delete photo for ${MAIN_ADMIN_EMAIL}`}
-                      title="Delete photo"
-                      className="min-h-[36px] min-w-[36px] flex items-center justify-center rounded-full bg-transparent text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/30 disabled:opacity-60 transition-colors cursor-pointer"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
-                  )}
-                  <span className="hidden md:inline text-xs font-semibold text-[#0e7562] dark:text-[#c8ff4d] ps-1">
+                  <span className="text-[11px] font-semibold text-[#0e7562] dark:text-[#c8ff4d]">
                     {t('full_access')}
                   </span>
+                  <ChevronRight className="w-4 h-4 text-slate-400" />
                 </div>
               </div>
+
+              {/* Staff & Salesmen Rows */}
               {staffList
                 .filter((m) => normalizeEmail(m.email) !== MAIN_ADMIN_EMAIL)
                 .map((member) => {
                   const memberKey = normalizeEmail(member.email);
                   const memberPhoto = avatarMap[memberKey];
                   const isBusy = busyAvatarEmail === memberKey;
-                  const salesmanPages: { key: SalesmanPageKey; label: string; enabled: boolean }[] =
-                    member.role === 'salesman'
-                      ? [
-                          {
-                            key: 'canViewSales',
-                            label: t('my_sales'),
-                            enabled: member.canViewSales !== false,
-                          },
-                          {
-                            key: 'canViewDeliveries',
-                            label: t('deliveries'),
-                            enabled: member.canViewDeliveries !== false,
-                          },
-                          {
-                            key: 'canAddSale',
-                            label: t('new_sale'),
-                            enabled: member.canAddSale === true,
-                          },
-                          {
-                            key: 'canViewStock',
-                            label: t('stock'),
-                            enabled: member.canViewStock !== false,
-                          },
-                          {
-                            key: 'canViewExpenses',
-                            label: t('expenses'),
-                            enabled: member.canViewExpenses !== false,
-                          },
-                          {
-                            key: 'canViewCustomers',
-                            label: 'Customers',
-                            enabled: member.canViewCustomers !== false,
-                          },
-                          {
-                            key: 'canViewCollections',
-                            label: 'Collections',
-                            enabled: member.canViewCollections !== false,
-                          },
-                          {
-                            key: 'canViewReports',
-                            label: 'Reports / EOD',
-                            enabled: member.canViewReports !== false,
-                          },
-                          {
-                            key: 'canViewUtilities',
-                            label: 'Attendance / Tools',
-                            enabled: member.canViewUtilities !== false,
-                          },
-                        ]
-                      : [];
-                  const enabledCount = salesmanPages.filter((p) => p.enabled).length;
                   const curMonth = todayISO().slice(0, 7);
                   const curTarget = salesmanTargets.find(
                     (tg) => normalizeEmail(tg.email) === memberKey && tg.month === curMonth
                   );
+                  const enabledCount =
+                    member.role === 'salesman'
+                      ? [
+                          member.canViewSales !== false,
+                          member.canViewDeliveries !== false,
+                          member.canAddSale === true,
+                          member.canViewStock !== false,
+                          member.canViewExpenses !== false,
+                          member.canViewCustomers !== false,
+                          member.canViewCollections !== false,
+                          member.canViewReports !== false,
+                          member.canViewUtilities !== false,
+                        ].filter(Boolean).length
+                      : member.role === 'shop_staff'
+                      ? [
+                          member.canViewSales !== false,
+                          member.canAddSale !== false,
+                          member.canViewStock !== false,
+                          member.canViewExpenses !== false,
+                        ].filter(Boolean).length
+                      : member.role === 'warehouse_staff'
+                      ? [
+                          member.canViewSales !== false,
+                          member.canAddSale !== false,
+                          member.canViewStock !== false,
+                        ].filter(Boolean).length
+                      : 0;
+                  const linkedRep =
+                    member.role === 'salesman' ? member.repName?.trim() || '' : '';
+                  const canOpenSalesProfile = Boolean(linkedRep && onOpenSalesmanProfile);
+                  const handleRowClick = () => {
+                    if (canOpenSalesProfile) {
+                      onOpenSalesmanProfile!(linkedRep);
+                    } else {
+                      setSelectedStaffEmail(memberKey);
+                    }
+                  };
                   return (
                     <div
                       key={member.email}
-                      className="px-3.5 py-2.5 space-y-2 text-xs"
+                      role="button"
+                      tabIndex={0}
+                      onClick={handleRowClick}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault();
+                          handleRowClick();
+                        }
+                      }}
+                      className="px-3.5 py-3 flex items-center justify-between gap-2.5 text-xs hover:bg-[#f4f8f6] dark:hover:bg-[#1a221e] active:bg-[#eaf2ee] dark:active:bg-[#202a25] transition-colors cursor-pointer"
                     >
-                      <div className="flex items-center justify-between gap-2">
-                        <div className="flex items-center gap-2.5 min-w-0">
+                      <div className="flex items-center gap-3 min-w-0">
+                        <div className="relative shrink-0">
                           <ProfileAvatar
                             src={memberPhoto}
                             name={member.name}
@@ -974,134 +903,65 @@ export const MoreView: React.FC<MoreViewProps> = ({
                             sizeClass="w-10 h-10"
                             textClass="text-xs font-bold"
                           />
-                          <div className="min-w-0">
-                            <div className="font-semibold text-[#141A17] dark:text-white truncate">
-                              {member.name ? `${member.name} · ${member.email}` : member.email}
-                            </div>
-                            <div className="text-slate-500 dark:text-slate-400 flex flex-wrap items-center gap-x-2 gap-y-0.5">
-                              <span>
-                                {member.role === 'admin'
-                                  ? 'Main Admin (Full Warehouse + Shop + Ledgers)'
-                                  : member.role === 'salesman'
-                                  ? `Salesman · ${member.assignedSheet === 'shop' ? 'Shop' : 'WH'} · Rep: ${member.repName || 'Not set'} · ${enabledCount}/9 pages ON${curTarget && curTarget.targetAmt > 0 ? ` · Target ${curTarget.targetAmt}` : ''}`
-                                  : member.role === 'warehouse_staff'
-                                  ? 'Warehouse Only (Add Warehouse Entry only · No Stock In)'
-                                  : 'Shop Only (Add Shop Entry only · No Stock In)'}
-                              </span>
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              triggerAvatarUpload(member.email);
+                            }}
+                            aria-label={`Upload photo for ${member.email}`}
+                            title="Upload / change photo"
+                            className="absolute -bottom-1 -right-1 w-5 h-5 rounded-full bg-[#c8ff4d] hover:bg-[#b6f035] text-[#0a0c0a] border-[1.5px] border-white dark:border-[#141A17] flex items-center justify-center disabled:opacity-60 cursor-pointer"
+                          >
+                            <Camera className="w-2.5 h-2.5" />
+                          </button>
+                        </div>
+                        <div className="min-w-0">
+                          <div className="font-semibold text-[#141A17] dark:text-white truncate">
+                            {member.name || member.email}
+                          </div>
+                          <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                            {member.role === 'admin'
+                              ? 'Admin'
+                              : member.role === 'salesman'
+                              ? `Salesman · ${member.assignedSheet === 'shop' ? 'Shop' : 'WH'} · ${member.repName || 'No rep'}`
+                              : member.role === 'warehouse_staff'
+                              ? 'Warehouse'
+                              : 'Shop'}
+                            {member.name ? ` · ${member.email}` : ''}
+                          </div>
+                          {(member.phone ||
+                            member.role === 'salesman' ||
+                            member.role === 'shop_staff' ||
+                            member.role === 'warehouse_staff' ||
+                            (curTarget && curTarget.targetAmt > 0)) && (
+                            <div className="mt-0.5 text-[11px] font-num text-[#0e7562] dark:text-[#2de2c4] flex flex-wrap items-center gap-x-2">
                               {member.phone && (
-                                <span
-                                  dir="ltr"
-                                  className="inline-flex items-center gap-1 text-[11px] font-semibold font-num text-[#0e7562] dark:text-[#2de2c4]"
-                                >
+                                <span dir="ltr" className="inline-flex items-center gap-0.5">
                                   <Phone className="w-3 h-3 shrink-0" />
                                   {member.phone}
                                 </span>
                               )}
+                              {member.role === 'salesman' && (
+                                <span className="font-sans text-slate-500 dark:text-slate-400">
+                                  {enabledCount}/9 pages
+                                </span>
+                              )}
+                              {(member.role === 'shop_staff' ||
+                                member.role === 'warehouse_staff') && (
+                                <span className="font-sans text-slate-500 dark:text-slate-400">
+                                  {enabledCount}/{member.role === 'shop_staff' ? 4 : 3} pages
+                                </span>
+                              )}
+                              {curTarget && curTarget.targetAmt > 0 && (
+                                <span>Target {fmt(curTarget.targetAmt)} Qty</span>
+                              )}
                             </div>
-                          </div>
-                        </div>
-                        <div className="flex items-center gap-1.5 shrink-0 flex-wrap justify-end">
-                          {member.role === 'salesman' && onSaveSalesmanTarget && (
-                            <button
-                              type="button"
-                              onClick={() =>
-                                setTargetModal({
-                                  email: member.email,
-                                  rep: member.repName || member.name || 'Salesman',
-                                  month: curMonth,
-                                  targetAmt: curTarget?.targetAmt ? String(curTarget.targetAmt) : '',
-                                  incentivePct: curTarget?.incentivePct ? String(curTarget.incentivePct) : '',
-                                })
-                              }
-                              className="min-h-[36px] px-2.5 py-1 rounded-lg bg-[#e6fbf5] dark:bg-[#162c22] border border-[#8be8d5] dark:border-[#1e5846] text-[#0e7562] dark:text-[#2de2c4] font-semibold inline-flex items-center gap-1"
-                            >
-                              <Target className="w-3.5 h-3.5" />
-                              <span>Target</span>
-                            </button>
                           )}
-                          <button
-                            type="button"
-                            onClick={() => handleEditStaffRow(member)}
-                            aria-label={`Edit role for ${member.email}`}
-                            className="min-h-[36px] px-2.5 py-1 rounded-lg bg-[#eef4f1] dark:bg-[#1c2420] border border-[#cfddd6] dark:border-[#314139] text-[#141A17] dark:text-white hover:bg-[#e2ece7] dark:hover:bg-[#26332d] font-semibold"
-                          >
-                            {t('edit')}
-                          </button>
-                          <button
-                            type="button"
-                            disabled={isBusy}
-                            onClick={() => triggerAvatarUpload(member.email)}
-                            aria-label={`Upload photo for ${member.email}`}
-                            title="Upload / change photo"
-                            className="min-h-[36px] px-2.5 py-1 rounded-lg bg-[#eef4f1] dark:bg-[#1c2420] border border-[#cfddd6] dark:border-[#314139] text-[#141A17] dark:text-white hover:bg-[#e2ece7] dark:hover:bg-[#26332d] font-semibold flex items-center gap-1 disabled:opacity-60"
-                          >
-                            <Camera className="w-3.5 h-3.5 text-[#0e7562] dark:text-[#c8ff4d]" />
-                            <span className="hidden sm:inline">{isBusy ? '...' : t('photo')}</span>
-                          </button>
-                          {memberPhoto && (
-                            <button
-                              type="button"
-                              disabled={isBusy}
-                              onClick={() => setPendingDeleteAvatar(memberKey)}
-                              aria-label={`Delete photo for ${member.email}`}
-                              title="Delete photo"
-                              className="min-h-[36px] min-w-[36px] flex items-center justify-center rounded-full bg-transparent text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/30 disabled:opacity-60 transition-colors cursor-pointer"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
-                          )}
-                          <button
-                            type="button"
-                            onClick={() => void onRemoveStaff(member.email)}
-                            aria-label={`Remove access for ${member.email}`}
-                            className="min-h-[36px] px-2.5 py-1 rounded-lg border border-red-200 dark:border-red-900/50 text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/30 font-semibold shrink-0"
-                          >
-                            {t('revoke')}
-                          </button>
                         </div>
                       </div>
-                      {member.role === 'salesman' && onToggleSalesmanPage && (
-                        <div className="ps-0 sm:ps-[50px] flex flex-wrap items-center gap-1.5">
-                          <span className="text-[10.5px] font-semibold text-slate-400 dark:text-slate-500 me-0.5">
-                            Pages:
-                          </span>
-                          {salesmanPages.map(({ key, label, enabled }) => {
-                            const busyKey = `${memberKey}:${key}`;
-                            return (
-                              <button
-                                key={key}
-                                type="button"
-                                role="switch"
-                                aria-checked={enabled}
-                                disabled={togglingPageKey === busyKey}
-                                onClick={() => {
-                                  setTogglingPageKey(busyKey);
-                                  void onToggleSalesmanPage(member.email, key, !enabled).finally(
-                                    () => setTogglingPageKey(null)
-                                  );
-                                }}
-                                title={
-                                  enabled
-                                    ? `Hide ${label} page from ${member.name || member.email}`
-                                    : `Show ${label} page to ${member.name || member.email}`
-                                }
-                                className={`min-h-[30px] px-2 py-0.5 rounded-lg border text-[11px] font-bold inline-flex items-center gap-1 transition-all disabled:opacity-60 ${
-                                  enabled
-                                    ? 'bg-[#e6fbf5] dark:bg-[#162c22] border-[#8be8d5] dark:border-[#1e5846] text-[#0e7562] dark:text-[#2de2c4]'
-                                    : 'bg-rose-50 dark:bg-rose-950/40 border-rose-200 dark:border-rose-900/60 text-rose-700 dark:text-rose-300'
-                                }`}
-                              >
-                                {enabled ? (
-                                  <Eye className="w-3 h-3 shrink-0" />
-                                ) : (
-                                  <EyeOff className="w-3 h-3 shrink-0" />
-                                )}
-                                <span>{label}</span>
-                              </button>
-                            );
-                          })}
-                        </div>
-                      )}
+                      <ChevronRight className="w-4 h-4 text-slate-400 shrink-0" />
                     </div>
                   );
                 })}
@@ -1474,6 +1334,381 @@ export const MoreView: React.FC<MoreViewProps> = ({
         </div>
       </div>
 
+      {!isRestrictedStaff && selectedStaffEmail && (
+        <StaffDetailModal
+          open={Boolean(selectedStaffEmail)}
+          isMainAdmin={selectedStaffEmail === MAIN_ADMIN_EMAIL}
+          email={selectedStaffEmail}
+          member={
+            selectedStaffEmail === MAIN_ADMIN_EMAIL
+              ? mainAdminRecord
+              : staffList.find((m) => normalizeEmail(m.email) === selectedStaffEmail)
+          }
+          avatarMap={avatarMap}
+          state={state}
+          salesmanTargets={salesmanTargets}
+          onClose={() => setSelectedStaffEmail(null)}
+          onUploadAvatar={onUploadAvatar}
+          onDeleteAvatar={onDeleteAvatar}
+          onToggleSalesmanPage={onToggleSalesmanPage}
+          onSaveSalesmanTarget={onSaveSalesmanTarget}
+          onUpdateStaff={onAddStaff}
+          onRemoveStaff={onRemoveStaff}
+          onEditOwnProfile={
+            selectedStaffEmail === MAIN_ADMIN_EMAIL &&
+            normalizedUserEmail === MAIN_ADMIN_EMAIL &&
+            onUpdateProfile
+              ? openProfileEditor
+              : undefined
+          }
+          onToast={onToast}
+        />
+      )}
+
+      {/* Full-Height Add Staff Popup */}
+      {!isRestrictedStaff && showStaffForm && (
+        <div
+          className="fixed inset-0 z-[75] bg-black/60 backdrop-blur-xs flex items-stretch sm:items-center justify-center sm:p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Add User"
+          onClick={closeStaffFormModal}
+        >
+          <form
+            onClick={(e) => e.stopPropagation()}
+            onSubmit={handleAddStaffSubmit}
+            className="w-full h-[100dvh] sm:h-[90vh] sm:max-h-[820px] sm:max-w-lg bg-white dark:bg-[#141A17] sm:border border-[#cfddd6] dark:border-[#26322c] sm:rounded-2xl flex flex-col overflow-hidden shadow-2xl"
+          >
+            {/* Sticky Header */}
+            <div className="px-4 py-3.5 border-b border-[#e2ece7] dark:border-[#26322c] flex items-center justify-between gap-3 shrink-0">
+              <div className="min-w-0">
+                <h3 className="text-base font-bold text-[#141A17] dark:text-white">
+                  Add User
+                </h3>
+                <p className="text-xs text-slate-500 dark:text-slate-400 truncate">
+                  {t('staff_permissions_desc')}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={closeStaffFormModal}
+                aria-label="Close"
+                className="w-9 h-9 rounded-xl bg-[#eef4f1] dark:bg-[#1c2420] hover:bg-[#e2ece7] dark:hover:bg-[#26332d] text-slate-600 dark:text-slate-300 flex items-center justify-center shrink-0 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {/* Scrollable Form Body */}
+            <div className="flex-1 overflow-y-auto p-4 space-y-4">
+              {staffError && (
+                <div className="rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900/60 px-3 py-2.5 text-xs font-semibold text-rose-700 dark:text-rose-300">
+                  {staffError}
+                </div>
+              )}
+              <div className="space-y-3">
+                <label className="block space-y-1">
+                  <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">
+                    Email
+                  </span>
+                  <input
+                    type="email"
+                    required
+                    value={staffEmail}
+                    onChange={(e) => setStaffEmail(e.target.value)}
+                    placeholder={t('staff_gmail_placeholder')}
+                    className="w-full min-h-[44px] px-3 py-2 rounded-xl bg-[#f4f8f6] dark:bg-[#0f1512] border border-[#cfddd6] dark:border-[#314139] text-sm text-[#141A17] dark:text-white"
+                  />
+                </label>
+
+                <label className="block space-y-1">
+                  <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">
+                    Display Name
+                  </span>
+                  <input
+                    type="text"
+                    value={staffName}
+                    onChange={(e) => setStaffName(e.target.value)}
+                    placeholder={t('display_name_placeholder')}
+                    className="w-full min-h-[44px] px-3 py-2 rounded-xl bg-[#f4f8f6] dark:bg-[#0f1512] border border-[#cfddd6] dark:border-[#314139] text-sm text-[#141A17] dark:text-white"
+                  />
+                </label>
+
+                <label className="block space-y-1">
+                  <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">
+                    Phone Number (optional)
+                  </span>
+                  <input
+                    type="tel"
+                    inputMode="tel"
+                    dir="ltr"
+                    value={staffPhone}
+                    onChange={(e) => setStaffPhone(e.target.value)}
+                    placeholder="+9665... (for OTP login)"
+                    className="w-full min-h-[44px] px-3 py-2 rounded-xl bg-[#f4f8f6] dark:bg-[#0f1512] border border-[#cfddd6] dark:border-[#314139] text-sm font-num text-[#141A17] dark:text-white"
+                  />
+                </label>
+
+                <div className="space-y-1.5">
+                  <span className="block text-xs font-semibold text-slate-500 dark:text-slate-400">
+                    Category / Role
+                  </span>
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                    {(
+                      [
+                        { id: 'salesman', label: 'Salesman' },
+                        { id: 'shop_staff', label: 'Shop' },
+                        { id: 'warehouse_staff', label: 'Warehouse' },
+                        { id: 'admin', label: 'Admin' },
+                      ] as { id: UserRole; label: string }[]
+                    ).map(({ id, label }) => {
+                      const active = staffRole === id;
+                      return (
+                        <button
+                          key={id}
+                          type="button"
+                          onClick={() => {
+                            setStaffRole(id);
+                            if (id === 'shop_staff' || id === 'warehouse_staff') {
+                              setStaffPageFlags((prev) => ({
+                                ...prev,
+                                canViewSales: true,
+                                canAddSale: true,
+                                canViewStock: true,
+                              }));
+                            } else if (id === 'salesman' && staffRole !== 'salesman') {
+                              setStaffPageFlags((prev) => ({
+                                ...prev,
+                                canAddSale: false,
+                              }));
+                            }
+                          }}
+                          className={`min-h-[42px] px-2.5 rounded-xl border text-xs font-bold transition-all cursor-pointer ${
+                            active
+                              ? 'bg-[#c8ff4d] border-[#a8e328] text-[#0a0c0a]'
+                              : 'bg-[#f4f8f6] dark:bg-[#0f1512] border-[#cfddd6] dark:border-[#314139] text-slate-600 dark:text-slate-300'
+                          }`}
+                        >
+                          {label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              </div>
+
+              {(staffRole === 'shop_staff' || staffRole === 'warehouse_staff') && (
+                <div className="space-y-2.5 pt-3 border-t border-[#e2ece7] dark:border-[#26322c]">
+                  <span className="block text-xs font-semibold text-slate-500 dark:text-slate-400">
+                    Page Access ({staffRole === 'shop_staff' ? 'Shop' : 'Warehouse'})
+                  </span>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    {(
+                      [
+                        {
+                          key: 'canViewSales',
+                          label: staffRole === 'shop_staff' ? 'Shop Register' : 'WH Register',
+                        },
+                        { key: 'canAddSale', label: t('add_entry') },
+                        {
+                          key: 'canViewStock',
+                          label: staffRole === 'shop_staff' ? t('shop_stock') : t('wh_stock'),
+                        },
+                        ...(staffRole === 'shop_staff'
+                          ? [{ key: 'canViewExpenses' as SalesmanPageKey, label: t('expenses') }]
+                          : []),
+                      ] as { key: SalesmanPageKey; label: string }[]
+                    ).map(({ key, label }) => {
+                      const enabled = staffPageFlags[key] !== false;
+                      return (
+                        <button
+                          key={key}
+                          type="button"
+                          role="switch"
+                          aria-checked={enabled}
+                          onClick={() =>
+                            setStaffPageFlags((prev) => ({ ...prev, [key]: !prev[key] }))
+                          }
+                          className={`min-h-[42px] px-3 rounded-xl border text-xs font-bold flex items-center justify-between gap-2 transition-all cursor-pointer ${
+                            enabled
+                              ? 'bg-[#c8ff4d] border-[#a8e328] text-[#0a0c0a]'
+                              : 'bg-[#f4f8f6] dark:bg-[#0f1512] border-[#cfddd6] dark:border-[#314139] text-slate-400'
+                          }`}
+                        >
+                          <span className="truncate">{label}</span>
+                          {enabled ? (
+                            <Eye className="w-4 h-4 shrink-0" />
+                          ) : (
+                            <EyeOff className="w-4 h-4 shrink-0" />
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              {staffRole === 'admin' && (
+                <div className="rounded-xl bg-[#f4f8f6] dark:bg-[#0f1512] border border-[#dce6e0] dark:border-[#2a3630] px-3.5 py-3 text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+                  Full access to Warehouse, Shop, Ledgers, Salesmen, Billing, and Staff Permissions.
+                </div>
+              )}
+
+              {staffRole === 'salesman' && (
+                <div className="space-y-4 pt-3 border-t border-[#e2ece7] dark:border-[#26322c]">
+                  <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
+                    <label className="sm:col-span-4 block space-y-1">
+                      <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">
+                        {t('default_sheet_label')}
+                      </span>
+                      <select
+                        value={staffSheet}
+                        onChange={(e) => setStaffSheet(e.target.value as SheetId)}
+                        aria-label={t('default_sheet_label')}
+                        className="w-full min-h-[44px] px-3 rounded-xl bg-[#f4f8f6] dark:bg-[#0f1512] border border-[#cfddd6] dark:border-[#314139] text-sm font-semibold text-[#141A17] dark:text-white"
+                      >
+                        <option value="warehouse">{t('warehouse')}</option>
+                        <option value="shop">{t('shop')}</option>
+                      </select>
+                    </label>
+                    <div className="sm:col-span-8 space-y-1">
+                      <span className="block text-xs font-semibold text-slate-500 dark:text-slate-400">
+                        {t('linked_rep_label')}
+                      </span>
+                      {customStaffRep ? (
+                        <div className="flex items-center gap-1.5">
+                          <input
+                            type="text"
+                            required
+                            value={staffRepName}
+                            onChange={(e) => setStaffRepName(e.target.value)}
+                            placeholder="Type exact Rep Name (e.g. RASHID)"
+                            className="flex-1 min-h-[44px] px-3 rounded-xl bg-[#f4f8f6] dark:bg-[#0f1512] border border-[#cfddd6] dark:border-[#314139] text-sm text-[#141A17] dark:text-white"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => setCustomStaffRep(false)}
+                            className="min-h-[44px] px-3 rounded-xl bg-[#f4f8f6] dark:bg-[#0f1512] border border-[#cfddd6] dark:border-[#314139] text-xs font-semibold text-slate-600 dark:text-slate-300 cursor-pointer"
+                          >
+                            {t('list_label')}
+                          </button>
+                        </div>
+                      ) : (
+                        <select
+                          required
+                          value={staffSheetReps.includes(staffRepName) ? staffRepName : ''}
+                          onChange={(e) => {
+                            const v = e.target.value;
+                            if (v === '__new__') {
+                              setStaffRepName('');
+                              setCustomStaffRep(true);
+                              return;
+                            }
+                            setStaffRepName(v);
+                          }}
+                          aria-label={t('linked_rep_label')}
+                          className="w-full min-h-[44px] px-3 rounded-xl bg-[#f4f8f6] dark:bg-[#0f1512] border border-[#cfddd6] dark:border-[#314139] text-sm font-semibold text-[#141A17] dark:text-white"
+                        >
+                          <option value="">{t('select_sales_rep')}</option>
+                          {staffSheetReps.map((r) => (
+                            <option key={r} value={r}>
+                              {r}
+                            </option>
+                          ))}
+                          <option value="__new__">{t('type_new_rep')}</option>
+                        </select>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="space-y-2">
+                    <span className="block text-xs font-semibold text-slate-500 dark:text-slate-400">
+                      Presets
+                    </span>
+                    <div className="flex flex-wrap gap-1.5">
+                      {SALESMAN_ROLE_PRESETS.map((preset) => (
+                        <button
+                          key={preset.label}
+                          type="button"
+                          onClick={() => setStaffPageFlags({ ...preset.flags })}
+                          className="min-h-[34px] px-3 rounded-lg bg-[#f4f8f6] dark:bg-[#0f1512] border border-[#cfddd6] dark:border-[#314139] hover:border-[#0e7562] dark:hover:border-[#c8ff4d] text-xs font-bold text-[#0e7562] dark:text-[#2de2c4] transition-colors cursor-pointer"
+                        >
+                          {preset.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="space-y-2">
+                    <span className="block text-xs font-semibold text-slate-500 dark:text-slate-400">
+                      Page Access
+                    </span>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      {(
+                        [
+                          { key: 'canViewSales', label: t('my_sales') },
+                          { key: 'canViewDeliveries', label: t('deliveries') },
+                          { key: 'canAddSale', label: t('new_sale') },
+                          { key: 'canViewStock', label: t('stock') },
+                          { key: 'canViewExpenses', label: t('expenses') },
+                          { key: 'canViewCustomers', label: 'Customers' },
+                          { key: 'canViewCollections', label: 'Collections' },
+                          { key: 'canViewReports', label: 'Reports / EOD' },
+                          { key: 'canViewUtilities', label: 'Attendance / Tools' },
+                        ] as { key: SalesmanPageKey; label: string }[]
+                      ).map(({ key, label }) => {
+                        const enabled = staffPageFlags[key];
+                        return (
+                          <button
+                            key={key}
+                            type="button"
+                            role="switch"
+                            aria-checked={enabled}
+                            onClick={() =>
+                              setStaffPageFlags((prev) => ({ ...prev, [key]: !prev[key] }))
+                            }
+                            className={`min-h-[42px] px-3 rounded-xl border text-xs font-bold flex items-center justify-between gap-2 transition-all cursor-pointer ${
+                              enabled
+                                ? 'bg-[#c8ff4d] border-[#a8e328] text-[#0a0c0a]'
+                                : 'bg-[#f4f8f6] dark:bg-[#0f1512] border-[#cfddd6] dark:border-[#314139] text-slate-400'
+                            }`}
+                          >
+                            <span className="truncate">{label}</span>
+                            {enabled ? (
+                              <Eye className="w-4 h-4 shrink-0" />
+                            ) : (
+                              <EyeOff className="w-4 h-4 shrink-0" />
+                            )}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {/* Sticky Submit Footer */}
+            <div className="px-4 py-3 pb-[calc(12px+env(safe-area-inset-bottom,0px))] border-t border-[#e2ece7] dark:border-[#26322c] bg-white dark:bg-[#141A17] shrink-0">
+              <button
+                type="submit"
+                disabled={savingStaff}
+                className="w-full min-h-[46px] px-5 rounded-xl bg-[#c8ff4d] hover:bg-[#b6f035] disabled:opacity-60 text-[#0a0c0a] text-sm font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+              >
+                <UserPlus className="w-4 h-4" />
+                <span>
+                  {savingStaff
+                    ? t('saving')
+                    : staffRole === 'salesman'
+                    ? t('assign')
+                    : t('grant')}
+                </span>
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
       <ConfirmSheet
         open={Boolean(pendingRestore)}
         title="Restore backup to cloud?"
@@ -1533,107 +1768,6 @@ export const MoreView: React.FC<MoreViewProps> = ({
           }
         }}
       />
-
-      {targetModal && onSaveSalesmanTarget && (
-        <div
-          className="fixed inset-0 z-[80] bg-black/60 backdrop-blur-xs flex items-center justify-center p-4 pb-[calc(84px+env(safe-area-inset-bottom,0px))] sm:pb-4"
-          onClick={() => setTargetModal(null)}
-        >
-          <form
-            onClick={(e) => e.stopPropagation()}
-            onSubmit={async (e) => {
-              e.preventDefault();
-              setSavingTarget(true);
-              try {
-                await onSaveSalesmanTarget({
-                  email: targetModal.email,
-                  rep: targetModal.rep,
-                  month: targetModal.month,
-                  targetAmt: Math.max(0, Number(targetModal.targetAmt) || 0),
-                  incentivePct: Math.max(0, Math.min(100, Number(targetModal.incentivePct) || 0)),
-                });
-                setTargetModal(null);
-              } finally {
-                setSavingTarget(false);
-              }
-            }}
-            className="w-full max-w-sm bg-white dark:bg-[#141A17] border border-[#cfddd6] dark:border-[#26322c] rounded-2xl p-5 space-y-4 shadow-2xl"
-          >
-            <div className="flex items-center justify-between gap-2">
-              <div>
-                <h3 className="text-base font-bold text-[#141A17] dark:text-white">
-                  Monthly Target
-                </h3>
-                <p className="text-xs text-slate-500 dark:text-slate-400">
-                  {targetModal.rep} · {targetModal.email}
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setTargetModal(null)}
-                className="w-8 h-8 rounded-lg text-slate-400 flex items-center justify-center"
-                aria-label="Close"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-            <div className="space-y-3">
-              <div className="block space-y-1 text-xs font-semibold text-slate-500 dark:text-slate-400">
-                <span>Month</span>
-                <MonthInputField
-                  value={targetModal.month}
-                  onChange={(m) => setTargetModal({ ...targetModal, month: m })}
-                  ariaLabel="Target month"
-                  placeholder="Select month"
-                  title="Target Month"
-                />
-              </div>
-              <label className="block space-y-1 text-xs font-semibold text-slate-500 dark:text-slate-400">
-                <span>Sales Target (SAR)</span>
-                <input
-                  type="number"
-                  min="0"
-                  step="0.01"
-                  required
-                  value={targetModal.targetAmt}
-                  onChange={(e) => setTargetModal({ ...targetModal, targetAmt: e.target.value })}
-                  placeholder="e.g. 50000"
-                  className="w-full min-h-[42px] px-3 rounded-xl bg-[#eef4f1] dark:bg-[#1c2420] border border-[#cfddd6] dark:border-[#314139] text-sm font-num font-bold text-[#141A17] dark:text-white"
-                />
-              </label>
-              <label className="block space-y-1 text-xs font-semibold text-slate-500 dark:text-slate-400">
-                <span>Incentive % (optional)</span>
-                <input
-                  type="number"
-                  min="0"
-                  max="100"
-                  step="0.1"
-                  value={targetModal.incentivePct}
-                  onChange={(e) => setTargetModal({ ...targetModal, incentivePct: e.target.value })}
-                  placeholder="e.g. 2.5"
-                  className="w-full min-h-[42px] px-3 rounded-xl bg-[#eef4f1] dark:bg-[#1c2420] border border-[#cfddd6] dark:border-[#314139] text-sm font-num text-[#141A17] dark:text-white"
-                />
-              </label>
-            </div>
-            <div className="flex gap-2">
-              <button
-                type="button"
-                onClick={() => setTargetModal(null)}
-                className="flex-1 min-h-[42px] rounded-xl border border-[#cfddd6] dark:border-[#314139] text-xs font-bold text-slate-700 dark:text-slate-200"
-              >
-                Cancel
-              </button>
-              <button
-                type="submit"
-                disabled={savingTarget}
-                className="flex-1 min-h-[42px] rounded-xl bg-[#c8ff4d] hover:bg-[#b6f035] text-[#0a0c0a] text-xs font-bold disabled:opacity-60"
-              >
-                {savingTarget ? 'Saving…' : 'Save Target'}
-              </button>
-            </div>
-          </form>
-        </div>
-      )}
     </div>
   );
 };

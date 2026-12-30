@@ -1082,15 +1082,18 @@ service cloud.firestore {
     }
 
     match /shop_expenses/{itemId} {
-      allow get: if isVerified() && isValidId(itemId) && isAdmin();
-      allow list: if isAdmin();
+      allow get: if isVerified() && isValidId(itemId) && (isAdmin() || isShopStaff());
+      allow list: if isAdmin() || isShopStaff();
       allow create: if isVerified()
         && isValidId(itemId)
         && isValidExpenseRecord(incoming())
         && incoming().createdBy == request.auth.uid
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time
-        && isAdmin();
+        && (
+          isAdmin()
+          || (isShopStaff() && getStaffData(userEmail()).get('canViewExpenses', true) == true)
+        );
       allow update: if isVerified()
         && isValidId(itemId)
         && isValidExpenseRecord(incoming())
@@ -1099,7 +1102,10 @@ service cloud.firestore {
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
         && isAdmin();
-      allow delete: if isVerified() && isValidId(itemId) && isAdmin();
+      allow delete: if isVerified() && isValidId(itemId) && (
+        isAdmin()
+        || (isShopStaff() && existing().createdBy == request.auth.uid)
+      );
     }
 
     // ------------------------------------------------------------------
@@ -1253,7 +1259,6 @@ service cloud.firestore {
           || (
             isSalesman()
             && incoming().email == userEmail()
-            && isOwnSalesmanRep(incoming().rep)
             && incoming().sheet in ['warehouse', 'shop']
           )
         );
@@ -1508,7 +1513,7 @@ service cloud.firestore {
         && incoming().createdBy == request.auth.uid
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time
-        && (isAdmin() || (isSalesman() && incoming().email == userEmail() && isOwnSalesmanRep(incoming().rep)));
+        && (isAdmin() || (isSalesman() && incoming().email == userEmail()));
       allow delete: if isVerified() && isValidId(itemId) && (
         isAdmin() || (isSalesman() && existing().email == userEmail())
       );
@@ -1525,7 +1530,7 @@ service cloud.firestore {
         && incoming().createdBy == request.auth.uid
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time
-        && (isAdmin() || (isSalesman() && incoming().email == userEmail() && isOwnSalesmanRep(incoming().rep)));
+        && (isAdmin() || (isSalesman() && incoming().email == userEmail()));
       allow delete: if isVerified() && isValidId(itemId) && isAdmin();
     }
 
@@ -1589,7 +1594,7 @@ service cloud.firestore {
         && incoming().createdBy == request.auth.uid
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time
-        && (isAdmin() || (isSalesman() && incoming().email == userEmail() && isOwnSalesmanRep(incoming().rep)));
+        && (isAdmin() || (isSalesman() && incoming().email == userEmail()));
       allow delete: if isVerified() && isValidId(itemId) && isAdmin();
     }
   }

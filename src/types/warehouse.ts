@@ -22,6 +22,7 @@ export type TabId =
   | 'sm_collections'
   | 'sm_reports'
   | 'sm_utilities'
+  | 'shop_expenses'
   | 'more';
 
 export type SheetId = 'warehouse' | 'shop';
@@ -177,6 +178,7 @@ export interface ExpenseItem {
   d: string;
   n: string;
   amt: number;
+  createdBy?: string;
 }
 
 export interface SheetData {

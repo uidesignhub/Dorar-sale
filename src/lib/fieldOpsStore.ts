@@ -3,6 +3,7 @@ import {
   collection,
   deleteDoc,
   doc,
+  getDoc,
   getDocFromServer,
   limit,
   onSnapshot,
@@ -345,17 +346,25 @@ export async function upsertSalesmanTargetInCloud(
   const clean = sanitizeSalesmanTargetPayload(item);
   if (!isValidEmail(clean.email)) throw new Error('Invalid salesman email.');
   const docId = makeTargetDocId(clean.email, clean.month);
+  const ref = doc(db, TARGETS_COL, docId);
   try {
-    await setDoc(
-      doc(db, TARGETS_COL, docId),
-      {
+    const existingSnap = await getDoc(ref);
+    if (existingSnap.exists()) {
+      await updateDoc(ref, {
+        rep: clean.rep,
+        targetAmt: clean.targetAmt,
+        incentivePct: clean.incentivePct,
+        updatedBy: adminUid,
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      await setDoc(ref, {
         ...clean,
         updatedBy: adminUid,
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
-      },
-      { merge: false }
-    );
+      });
+    }
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, `${TARGETS_COL}/${docId}`);
   }

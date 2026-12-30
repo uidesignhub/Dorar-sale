@@ -149,7 +149,7 @@ const EN = {
   open_new_tab_signin: 'Open in New Tab to Sign In',
   access_not_granted: 'Access not granted yet',
   signed_in_as: 'Signed in as',
-  access_pending_desc: 'Ask the Main Admin to add your email under Staff Permissions (Shop Only or Warehouse Only), then tap Refresh Access.',
+  access_pending_desc: 'Ask the Main Admin to add your email under Staff Permissions (Admin, Salesman, Shop Only, or Warehouse Only), then tap Refresh Access.',
   checking: 'Checking...',
   refresh_access: 'Refresh Access',
   switch_account: 'Switch Account',
@@ -227,7 +227,7 @@ const EN = {
   shop_staff_subtitle: 'Signed-in Shop Staff account, install app & theme',
   wh_staff_subtitle: 'Signed-in Warehouse Staff account, install app & theme',
   staff_permissions: 'Staff Permissions',
-  staff_permissions_desc: 'Salesman gets their own login showing daily sales, qty, cash paid, expenses & handover. Shop/WH Staff view their sheet stock & add entries.',
+  staff_permissions_desc: 'Assign any Gmail to Admin, Salesman, Shop, or Warehouse & choose which pages they see.',
   assign: 'Assign',
   grant: 'Grant',
   revoke: 'Revoke',
@@ -270,7 +270,7 @@ const EN = {
   role_salesman_opt: 'Salesman (Own Page)',
   role_shop_opt: 'Shop Only',
   role_wh_opt: 'Warehouse Only',
-  role_admin_opt: 'Main Admin',
+  role_admin_opt: 'Admin',
 
   // Admin Day & Ledger Views
   back: 'Back',

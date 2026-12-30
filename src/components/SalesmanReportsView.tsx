@@ -166,17 +166,14 @@ export const SalesmanReportsView: React.FC<SalesmanReportsViewProps> = ({
     [targets, monthKey]
   );
   const targetStats = useMemo(() => {
-    const achieved = salesSummary.monthly.salesAmt;
-    const quota = activeTarget?.targetAmt || 0;
-    const pct = quota > 0 ? Math.min(999, Math.round((achieved / quota) * 1000) / 10) : 0;
-    const remaining = Math.max(0, quota - achieved);
+    const achievedQty = salesSummary.monthly.salesQty;
+    const quotaQty = activeTarget?.targetAmt || 0;
+    const pct = quotaQty > 0 ? Math.min(999, Math.round((achievedQty / quotaQty) * 1000) / 10) : 0;
+    const remainingQty = Math.max(0, quotaQty - achievedQty);
     const incentiveRate = activeTarget?.incentivePct || 0;
-    const incentiveEarned =
-      quota > 0 && achieved >= quota
-        ? Math.round((achieved * incentiveRate) / 100 * 100) / 100
-        : 0;
-    return { achieved, quota, pct, remaining, incentiveRate, incentiveEarned };
-  }, [salesSummary.monthly.salesAmt, activeTarget]);
+    const targetReached = quotaQty > 0 && achievedQty >= quotaQty;
+    return { achievedQty, quotaQty, pct, remainingQty, incentiveRate, targetReached };
+  }, [salesSummary.monthly.salesQty, activeTarget]);
 
   // Day Summary (End-of-Day Reconciliation)
   const eod = useMemo(() => {
@@ -397,27 +394,27 @@ export const SalesmanReportsView: React.FC<SalesmanReportsViewProps> = ({
         </div>
       )}
 
-      {/* 3. Target vs Achievement */}
+      {/* 3. Target vs Achievement (Quantity) */}
       {subTab === 'target' && (
         <div className="rounded-3xl bg-gradient-to-b from-[#133126] via-[#1c2420] to-[#0a0c0a] border border-[#2de2c4]/25 text-white p-5 space-y-4">
           <div className="flex items-start justify-between gap-3">
             <div>
               <div className="text-xs font-semibold text-[#c8ff4d]">
-                Monthly Target · {monthKey}
+                Monthly Qty Target · {monthKey}
               </div>
               <div className="text-3xl font-num font-bold mt-1">
-                {targetStats.quota > 0 ? `${targetStats.pct}%` : 'No Quota Set'}
+                {targetStats.quotaQty > 0 ? `${targetStats.pct}%` : 'No Target Set'}
               </div>
               <div className="text-xs text-slate-300 mt-0.5">
-                {targetStats.quota > 0
-                  ? `Achieved ${fmtSAR(targetStats.achieved)} of ${fmtSAR(targetStats.quota)}`
-                  : 'Ask Admin to set your monthly target in More → Staff Permissions.'}
+                {targetStats.quotaQty > 0
+                  ? `Achieved ${fmt(targetStats.achievedQty)} of ${fmt(targetStats.quotaQty)} Qty (WH + Shop)`
+                  : 'Ask Admin to set your monthly qty target inside your profile.'}
               </div>
             </div>
             <Target className="w-8 h-8 text-[#c8ff4d] shrink-0" />
           </div>
 
-          {targetStats.quota > 0 && (
+          {targetStats.quotaQty > 0 && (
             <>
               <div className="h-3 rounded-full bg-white/10 overflow-hidden">
                 <div
@@ -427,21 +424,25 @@ export const SalesmanReportsView: React.FC<SalesmanReportsViewProps> = ({
               </div>
               <div className="grid grid-cols-3 gap-2 text-center pt-1">
                 <div className="rounded-xl bg-white/5 p-2.5">
+                  <div className="text-[10px] text-slate-400">Today Qty</div>
+                  <div className="text-sm font-num font-bold text-[#2de2c4] mt-0.5">
+                    {fmt(salesSummary.daily.salesQty)} Qty
+                  </div>
+                </div>
+                <div className="rounded-xl bg-white/5 p-2.5">
                   <div className="text-[10px] text-slate-400">Remaining</div>
                   <div className="text-sm font-num font-bold text-amber-300 mt-0.5">
-                    {fmtSAR(targetStats.remaining)}
+                    {fmt(targetStats.remainingQty)} Qty
                   </div>
                 </div>
                 <div className="rounded-xl bg-white/5 p-2.5">
-                  <div className="text-[10px] text-slate-400">Incentive Rate</div>
-                  <div className="text-sm font-num font-bold text-[#2de2c4] mt-0.5">
-                    {targetStats.incentiveRate}%
-                  </div>
-                </div>
-                <div className="rounded-xl bg-white/5 p-2.5">
-                  <div className="text-[10px] text-slate-400">Earned</div>
-                  <div className="text-sm font-num font-bold text-[#c8ff4d] mt-0.5">
-                    {fmtSAR(targetStats.incentiveEarned)}
+                  <div className="text-[10px] text-slate-400">Status</div>
+                  <div className="text-xs font-bold text-[#c8ff4d] mt-1">
+                    {targetStats.targetReached
+                      ? targetStats.incentiveRate > 0
+                        ? `Reached (${targetStats.incentiveRate}%)`
+                        : 'Reached'
+                      : 'In Progress'}
                   </div>
                 </div>
               </div>

@@ -106,6 +106,7 @@ import { DuplicateMergeModal } from './components/DuplicateMergeModal';
 import { ProfileAvatar } from './components/ProfileAvatar';
 import { PackingLoadingView } from './components/PackingLoadingView';
 import { ReportsView } from './components/ReportsView';
+import { ShopExpensesView } from './components/ShopExpensesView';
 import { SalesmanCollectionsView } from './components/SalesmanCollectionsView';
 import { SalesmanCustomersView } from './components/SalesmanCustomersView';
 import { SalesmanDeliveriesView } from './components/SalesmanDeliveriesView';
@@ -280,6 +281,7 @@ const SHOP_NAV_ITEMS: {
   { id: 'day', label: 'Shop', Icon: LayoutGrid },
   { id: 'add', label: 'Add Entry', Icon: Plus },
   { id: 'stock', label: 'Shop Stock', Icon: Package },
+  { id: 'shop_expenses', label: 'Expenses', Icon: Receipt },
   { id: 'more', label: 'Account', Icon: Settings },
 ];
 
@@ -418,6 +420,35 @@ function firstAllowedSalesmanTab(profile: StaffProfile | null): TabId {
   return order.find((id) => isSalesmanTabAllowed(id, profile)) || 'more';
 }
 
+function isShopOrWhTabAllowed(
+  tabId: TabId,
+  profile: StaffProfile | null,
+  role?: UserRole | null
+): boolean {
+  if (tabId === 'more') return true;
+  if (ADMIN_ONLY_TABS.includes(tabId) || SALESMAN_ONLY_TABS.includes(tabId)) return false;
+  switch (tabId) {
+    case 'day':
+      return profile?.canViewSales !== false;
+    case 'add':
+      return profile?.canAddSale !== false;
+    case 'stock':
+      return profile?.canViewStock !== false;
+    case 'shop_expenses':
+      return (role ?? profile?.role) === 'shop_staff' && profile?.canViewExpenses !== false;
+    default:
+      return false;
+  }
+}
+
+function firstAllowedShopOrWhTab(
+  profile: StaffProfile | null,
+  role?: UserRole | null
+): TabId {
+  const order: TabId[] = ['day', 'add', 'stock', 'shop_expenses', 'more'];
+  return order.find((id) => isShopOrWhTabAllowed(id, profile, role)) || 'more';
+}
+
 const emptyDraft = (sheet: SheetId = 'warehouse'): EntryDraft => ({
   sheet,
   t: 'sale',
@@ -554,6 +585,7 @@ export function App() {
   const configDebounceRef = useRef<{ warehouse?: number; shop?: number }>({});
   const autoLoadedDatesRef = useRef<Set<string>>(new Set());
   const signingOutRef = useRef(false);
+  const prevRoleRef = useRef<UserRole | null>(null);
   const whConfigRef = useRef(whConfig);
   const shopConfigRef = useRef(shopConfig);
 
@@ -644,6 +676,7 @@ export function App() {
   }
 
   const resetSessionState = useCallback(() => {
+    prevRoleRef.current = null;
     setUser(null);
     setUserRole(null);
     setUserProfile(null);
@@ -747,6 +780,80 @@ export function App() {
     }
   };
 
+  const applyResolvedProfile = useCallback((profile: StaffProfile | null) => {
+    const prevRole = prevRoleRef.current;
+    const resolved = profile?.role ?? null;
+    prevRoleRef.current = resolved;
+
+    if (prevRole !== resolved) {
+      setCloudNotice(null);
+      if (prevRole !== null) {
+        setWhConfig({ P: [], R: [], sb: 0, exists: true });
+        setWhConfigLoaded(false);
+        setWhEntries([]);
+        setWhCollections([]);
+        setWhExpenses([]);
+        setShopConfig({ P: [], R: [], sb: 0, exists: true });
+        setShopConfigLoaded(false);
+        setShopEntries([]);
+        setShopCollections([]);
+        setShopExpenses([]);
+        setStaffList([]);
+        if (prevRole === 'admin' || resolved === null) {
+          setAvatarMap({});
+        }
+        setSalesmanExpenses([]);
+        setDetailedExpenses([]);
+        setSalesmanReceipts([]);
+        setSalesmanVisits([]);
+        setSalesmanAttendance([]);
+        setSalesmanTargets([]);
+        setSalesmanDayCloses([]);
+        setBillingCustomers([]);
+        setBillingInvoices([]);
+        setDeliveryAssignments([]);
+        setSalesmanLocations([]);
+        setAppNotifications([]);
+        setArchWhEntries([]);
+        setArchShopEntries([]);
+        setArchWhCollections([]);
+        setArchShopCollections([]);
+        setArchWhExpenses([]);
+        setArchShopExpenses([]);
+        setArchSalesmanExpenses([]);
+        setLoadedRangeLabel(null);
+        seenNotifIdsRef.current = null;
+        tabHistoryRef.current = [];
+      }
+    }
+
+    setUserProfile(profile);
+    setUserRole(resolved);
+    if (resolved === 'shop_staff') {
+      setScope('shop');
+      setDraft(emptyDraft('shop'));
+      setTab((cur) =>
+        isShopOrWhTabAllowed(cur, profile, resolved)
+          ? cur
+          : firstAllowedShopOrWhTab(profile, resolved)
+      );
+    } else if (resolved === 'warehouse_staff') {
+      setScope('warehouse');
+      setDraft(emptyDraft('warehouse'));
+      setTab((cur) =>
+        isShopOrWhTabAllowed(cur, profile, resolved)
+          ? cur
+          : firstAllowedShopOrWhTab(profile, resolved)
+      );
+    } else if (resolved === 'salesman' && profile) {
+      setScope(profile.assignedSheet);
+      setDraft({ ...emptyDraft(profile.assignedSheet), rep: profile.repName });
+      setTab((cur) => (isSalesmanTabAllowed(cur, profile) ? cur : firstAllowedSalesmanTab(profile)));
+    } else if (resolved === 'admin') {
+      setTab((cur) => (SALESMAN_ONLY_TABS.includes(cur) ? 'day' : cur));
+    }
+  }, []);
+
   // Auth listener + redirect result recovery for standalone PWAs
   useEffect(() => {
     void getRedirectResult(auth).catch((err) => {
@@ -776,32 +883,7 @@ export function App() {
           nextUser.email || (await resolvePhoneIdentity(nextUser.phoneNumber)) || '';
         setLinkedPhoneEmail(!nextUser.email && resolvedEmail ? resolvedEmail : '');
         const profile = resolvedEmail ? await resolveUserProfile(resolvedEmail) : null;
-        const resolved = profile?.role ?? null;
-        setUserProfile(profile);
-        setUserRole(resolved);
-        if (resolved === 'shop_staff') {
-          setScope('shop');
-          setDraft(emptyDraft('shop'));
-          setTab((cur) =>
-            ADMIN_ONLY_TABS.includes(cur) || SALESMAN_ONLY_TABS.includes(cur)
-              ? 'day'
-              : cur
-          );
-        } else if (resolved === 'warehouse_staff') {
-          setScope('warehouse');
-          setDraft(emptyDraft('warehouse'));
-          setTab((cur) =>
-            ADMIN_ONLY_TABS.includes(cur) || SALESMAN_ONLY_TABS.includes(cur)
-              ? 'day'
-              : cur
-          );
-        } else if (resolved === 'salesman' && profile) {
-          setScope(profile.assignedSheet);
-          setDraft({ ...emptyDraft(profile.assignedSheet), rep: profile.repName });
-          setTab((cur) => (isSalesmanTabAllowed(cur, profile) ? cur : firstAllowedSalesmanTab(profile)));
-        } else if (resolved === 'admin') {
-          setTab((cur) => (SALESMAN_ONLY_TABS.includes(cur) ? 'day' : cur));
-        }
+        applyResolvedProfile(profile);
       } catch (err) {
         const info = extractFirestoreError(err);
         if (info.isPermission) {
@@ -814,7 +896,7 @@ export function App() {
       }
     });
     return unsub;
-  }, [resetSessionState, reportCloudError]);
+  }, [resetSessionState, applyResolvedProfile, reportCloudError]);
 
   const uid = user?.uid;
 
@@ -830,7 +912,8 @@ export function App() {
       (err) => {
         if (signingOutRef.current || !auth.currentUser) return;
         reportCloudError(err, 'Shop sync');
-      }
+      },
+      userRole === 'shop_staff' ? (items) => setShopExpenses(items) : undefined
     );
     return unsub;
   }, [authReady, uid, userRole, reportCloudError]);
@@ -922,7 +1005,7 @@ export function App() {
         })
       );
     }
-    if (tab === 'more') {
+    if (tab === 'more' || tab === 'salesmen') {
       unsubs.push(
         subscribeSalesmanTargets(null, setSalesmanTargets, (err) => {
           if (signingOutRef.current || !auth.currentUser) return;
@@ -1378,34 +1461,48 @@ export function App() {
     return unsub;
   }, [authReady, uid, userRole, userEmailForAvatar]);
 
-  // Own staff_access profile live listener for salesmen so Admin page permission toggles apply instantly
+  // Live staff_access listener for all authenticated non-main-admin users (including pending access screen)
+  // so adding staff, changing role/permissions, or revoking access syncs immediately without re-login.
   useEffect(() => {
-    if (!authReady || !uid || userRole !== 'salesman' || !userEmailForAvatar) return;
+    if (!authReady || !uid || !userEmailForAvatar) return;
     const unsub = subscribeOwnStaffProfile(userEmailForAvatar, (profile) => {
-      if (profile) {
-        setUserProfile(profile);
-        if (profile.role !== 'salesman') {
-          setUserRole(profile.role);
-          if (profile.role === 'shop_staff') {
-            setScope('shop');
-            setDraft(emptyDraft('shop'));
-            setTab('day');
-          } else if (profile.role === 'warehouse_staff') {
-            setScope('warehouse');
-            setDraft(emptyDraft('warehouse'));
-            setTab('day');
-          } else if (profile.role === 'admin') {
-            setTab((cur) => (SALESMAN_ONLY_TABS.includes(cur) ? 'day' : cur));
-          }
-          return;
-        }
-        setTab((cur) =>
-          isSalesmanTabAllowed(cur, profile) ? cur : firstAllowedSalesmanTab(profile)
-        );
-      }
+      applyResolvedProfile(profile);
     });
     return unsub;
-  }, [authReady, uid, userRole, userEmailForAvatar]);
+  }, [authReady, uid, userEmailForAvatar, applyResolvedProfile]);
+
+  // Auto re-check access when returning to the app or coming back online while waiting on AccessPendingScreen
+  useEffect(() => {
+    if (!authReady || !user || userRole !== null) return;
+    let active = true;
+    const recheck = () => {
+      if (!active || !auth.currentUser) return;
+      void (async () => {
+        try {
+          const resolvedEmail =
+            user.email ||
+            (await resolvePhoneIdentity(user.phoneNumber, { forceServer: true })) ||
+            '';
+          if (!active) return;
+          setLinkedPhoneEmail(!user.email && resolvedEmail ? resolvedEmail : '');
+          const profile = resolvedEmail
+            ? await resolveUserProfile(resolvedEmail, { forceServer: true })
+            : null;
+          if (!active) return;
+          if (profile) applyResolvedProfile(profile);
+        } catch {
+          // Ignore silent background recheck failures; manual Refresh Access surfaces errors.
+        }
+      })();
+    };
+    window.addEventListener('focus', recheck);
+    window.addEventListener('online', recheck);
+    return () => {
+      active = false;
+      window.removeEventListener('focus', recheck);
+      window.removeEventListener('online', recheck);
+    };
+  }, [authReady, user, userRole, applyResolvedProfile]);
 
   // Theme management
   useEffect(() => {
@@ -1448,7 +1545,9 @@ export function App() {
     const mergedWhExps =
       userRole === 'admin' ? mergeById(whExpenses, archWhExpenses) : [];
     const mergedShopExps =
-      userRole === 'admin' ? mergeById(shopExpenses, archShopExpenses) : [];
+      userRole === 'admin' || userRole === 'shop_staff'
+        ? mergeById(shopExpenses, archShopExpenses)
+        : [];
 
     const shopSheet: SheetData = {
       P: shopConfig.P,
@@ -1611,25 +1710,14 @@ export function App() {
   const handleRefreshRole = async () => {
     if (!user) return;
     const resolvedEmail =
-      user.email || (await resolvePhoneIdentity(user.phoneNumber)) || '';
+      user.email ||
+      (await resolvePhoneIdentity(user.phoneNumber, { forceServer: true })) ||
+      '';
     setLinkedPhoneEmail(!user.email && resolvedEmail ? resolvedEmail : '');
-    const profile = resolvedEmail ? await resolveUserProfile(resolvedEmail) : null;
-    const resolved = profile?.role ?? null;
-    setUserProfile(profile);
-    setUserRole(resolved);
-    if (resolved === 'shop_staff') {
-      setScope('shop');
-      setDraft(emptyDraft('shop'));
-      setTab('day');
-    } else if (resolved === 'warehouse_staff') {
-      setScope('warehouse');
-      setDraft(emptyDraft('warehouse'));
-      setTab('day');
-    } else if (resolved === 'salesman' && profile) {
-      setScope(profile.assignedSheet);
-      setDraft({ ...emptyDraft(profile.assignedSheet), rep: profile.repName });
-      setTab(firstAllowedSalesmanTab(profile));
-    }
+    const profile = resolvedEmail
+      ? await resolveUserProfile(resolvedEmail, { forceServer: true })
+      : null;
+    applyResolvedProfile(profile);
   };
 
   const handleSignOut = async () => {
@@ -1696,6 +1784,12 @@ export function App() {
       if (isRestricted && ADMIN_ONLY_TABS.includes(target)) return false;
       if (SALESMAN_ONLY_TABS.includes(target) && userRole !== 'salesman') return false;
       if (userRole === 'salesman' && !isSalesmanTabAllowed(target, userProfile)) return false;
+      if (
+        (userRole === 'shop_staff' || userRole === 'warehouse_staff') &&
+        !isShopOrWhTabAllowed(target, userProfile, userRole)
+      ) {
+        return false;
+      }
       return true;
     },
     [userRole, userProfile]
@@ -1705,6 +1799,9 @@ export function App() {
     (current: TabId): TabId => {
       if (userRole === 'admin' && ADMIN_HUB_SUBPAGES.has(current)) return 'hub';
       if (userRole === 'salesman') return firstAllowedSalesmanTab(userProfile);
+      if (userRole === 'shop_staff' || userRole === 'warehouse_staff') {
+        return firstAllowedShopOrWhTab(userProfile, userRole);
+      }
       return 'day';
     },
     [userRole, userProfile]
@@ -1802,6 +1899,11 @@ export function App() {
       (targetType === 'in' || targetType === 'xfer')
     ) {
       showToast('Stock In / Transfer is Main Admin only');
+      return;
+    }
+
+    if ((isShopStaffRole || isWhStaffRole) && userProfile?.canAddSale === false) {
+      showToast('Add Entry page is turned off by Admin');
       return;
     }
 
@@ -2819,7 +2921,9 @@ export function App() {
   };
 
   const handleAddExpense = async (sheet: SheetId, exp: ExpenseItem) => {
-    if (!user || userRole !== 'admin') return;
+    const canShopStaffAdd =
+      userRole === 'shop_staff' && sheet === 'shop' && userProfile?.canViewExpenses !== false;
+    if (!user || (userRole !== 'admin' && !canShopStaffAdd)) return;
     try {
       await addExpenseInCloud(sheet, exp, user.uid);
       showToast('Expense added');
@@ -2829,14 +2933,32 @@ export function App() {
   };
 
   const handleDeleteExpense = async (sheet: SheetId, index: number) => {
-    if (userRole !== 'admin') return;
     const sheetData = sheet === 'shop' ? state.shop : state;
-    const targetId = sheetData.X[index]?.id;
+    const target = sheetData.X[index];
+    const targetId = target?.id;
     if (!targetId) return;
+    const canShopStaffDelete =
+      userRole === 'shop_staff' && sheet === 'shop' && Boolean(user?.uid) && target.createdBy === user?.uid;
+    if (userRole !== 'admin' && !canShopStaffDelete) return;
     try {
       await deleteExpenseInCloud(sheet, targetId);
       if (sheet === 'shop') setArchShopExpenses((prev) => prev.filter((x) => x.id !== targetId));
       else setArchWhExpenses((prev) => prev.filter((x) => x.id !== targetId));
+      showToast('Expense deleted');
+    } catch (err) {
+      reportCloudError(err, 'Delete expense');
+    }
+  };
+
+  const handleDeleteShopExpenseById = async (itemId: string) => {
+    const target = state.shop.X.find((x) => x.id === itemId);
+    if (!target) return;
+    const canShopStaffDelete =
+      userRole === 'shop_staff' && Boolean(user?.uid) && target.createdBy === user?.uid;
+    if (userRole !== 'admin' && !canShopStaffDelete) return;
+    try {
+      await deleteExpenseInCloud('shop', itemId);
+      setArchShopExpenses((prev) => prev.filter((x) => x.id !== itemId));
       showToast('Expense deleted');
     } catch (err) {
       reportCloudError(err, 'Delete expense');
@@ -2878,8 +3000,8 @@ export function App() {
     assignedSheet?: SheetId,
     pageFlags?: Partial<Record<SalesmanPageKey, boolean>>,
     phone?: string
-  ) => {
-    if (!user || userRole !== 'admin') return;
+  ): Promise<boolean> => {
+    if (!user || userRole !== 'admin') return false;
     let finalRep = repName?.trim();
     if (role === 'salesman' && finalRep) {
       const allKnownReps = Array.from(
@@ -2894,19 +3016,21 @@ export function App() {
       await upsertStaffAccess(email, role, name, user.uid, finalRep, assignedSheet, pageFlags, phone);
       const roleLabel =
         role === 'admin'
-          ? 'Main Admin'
+          ? 'Admin'
           : role === 'salesman'
           ? `Salesman (${assignedSheet === 'shop' ? 'Shop' : 'WH'} · ${finalRep || ''})`
           : role === 'warehouse_staff'
-          ? 'Warehouse Only'
-          : 'Shop Only';
+          ? 'Warehouse Staff'
+          : 'Shop Staff';
       showToast(
         phone
           ? `${email} assigned ${roleLabel} · Phone ${phone}`
           : `${email} assigned ${roleLabel}`
       );
+      return true;
     } catch (err) {
       reportCloudError(err, 'Staff access');
+      return false;
     }
   };
 
@@ -2928,13 +3052,15 @@ export function App() {
 
   const handleSaveSalesmanTarget = async (
     item: Omit<SalesmanTarget, 'id' | 'updatedAtMs'>
-  ) => {
-    if (!user || userRole !== 'admin') return;
+  ): Promise<boolean> => {
+    if (!user || userRole !== 'admin') return false;
     try {
       await upsertSalesmanTargetInCloud(item, user.uid);
-      showToast(`Target saved for ${item.rep} (${item.month})`);
+      showToast(`Target saved: ${item.targetAmt} Qty (${item.month})`);
+      return true;
     } catch (err) {
       reportCloudError(err, 'Save target');
+      return false;
     }
   };
 
@@ -3061,10 +3187,14 @@ export function App() {
   const isWarehouseOnly = userRole === 'warehouse_staff';
   const isSalesman = userRole === 'salesman';
   const isRestrictedStaff = isShopOnly || isWarehouseOnly || isSalesman;
-  const salesmanCanViewSales = !isSalesman || userProfile?.canViewSales !== false;
+  const salesmanCanViewSales = userProfile?.canViewSales !== false;
   const salesmanCanViewDeliveries = !isSalesman || userProfile?.canViewDeliveries !== false;
-  const salesmanCanAddSale = !isSalesman || userProfile?.canAddSale === true;
-  const salesmanCanViewStock = !isSalesman || userProfile?.canViewStock !== false;
+  const salesmanCanAddSale = isSalesman
+    ? userProfile?.canAddSale === true
+    : isShopOnly || isWarehouseOnly
+    ? userProfile?.canAddSale !== false
+    : true;
+  const salesmanCanViewStock = userProfile?.canViewStock !== false;
   const salesmanCanViewExpenses = !isSalesman || userProfile?.canViewExpenses !== false;
   const salesmanCanViewCustomers = !isSalesman || userProfile?.canViewCustomers !== false;
   const salesmanCanViewCollections = !isSalesman || userProfile?.canViewCollections !== false;
@@ -3094,8 +3224,10 @@ export function App() {
   const staffNavItems = isSalesman
     ? SALESMAN_NAV_ITEMS.filter((item) => isSalesmanTabAllowed(item.id, userProfile))
     : isShopOnly
-    ? SHOP_NAV_ITEMS
-    : WAREHOUSE_STAFF_NAV_ITEMS;
+    ? SHOP_NAV_ITEMS.filter((item) => isShopOrWhTabAllowed(item.id, userProfile, userRole))
+    : WAREHOUSE_STAFF_NAV_ITEMS.filter((item) =>
+        isShopOrWhTabAllowed(item.id, userProfile, userRole)
+      );
   const mobileBottomStaffItems = isSalesman
     ? staffNavItems.filter((item) => SALESMAN_MOBILE_BOTTOM_IDS.has(item.id))
     : staffNavItems;
@@ -3124,6 +3256,7 @@ export function App() {
         sm_collections: 'Collections',
         sm_reports: 'Reports / EOD',
         sm_utilities: 'Attendance & Sync',
+        shop_expenses: 'Shop Expenses',
         more: t('account'),
       }
     : isShopOnly
@@ -3149,6 +3282,7 @@ export function App() {
         sm_collections: t('shop'),
         sm_reports: t('shop'),
         sm_utilities: t('shop'),
+        shop_expenses: 'Shop Expenses',
         more: t('account'),
       }
     : isWarehouseOnly
@@ -3174,6 +3308,7 @@ export function App() {
         sm_collections: t('warehouse'),
         sm_reports: t('warehouse'),
         sm_utilities: t('warehouse'),
+        shop_expenses: t('warehouse'),
         more: t('account'),
       }
     : {
@@ -3204,6 +3339,7 @@ export function App() {
         sm_collections: t('dashboard'),
         sm_reports: t('dashboard'),
         sm_utilities: t('dashboard'),
+        shop_expenses: 'Shop Expenses',
         more: t('more'),
       };
 
@@ -3322,6 +3458,8 @@ export function App() {
                         ? isShopOnly
                           ? t('shop_stock')
                           : t('wh_stock')
+                        : id === 'shop_expenses'
+                        ? t('expenses')
                         : id === 'more'
                         ? t('account')
                         : label}
@@ -4000,6 +4138,20 @@ export function App() {
             />
           )}
 
+          {tab === 'shop_expenses' &&
+            (userRole === 'admin' || (isShopOnly && userProfile?.canViewExpenses !== false)) && (
+              <ShopExpensesView
+                expenses={state.shop.X}
+                date={date}
+                onDateChange={setDate}
+                userRole={userRole}
+                currentUid={user?.uid}
+                onAddExpense={(exp) => handleAddExpense('shop', exp)}
+                onDeleteExpense={handleDeleteShopExpenseById}
+                onToast={showToast}
+              />
+            )}
+
           {tab === 'day' && !isSalesman && (
             <>
               {userRole === 'admin' && dayDuplicateGroups.length > 0 && (
@@ -4033,6 +4185,10 @@ export function App() {
                 onDateChange={handleDashboardDateChange}
                 loadingDate={loadingHistory}
                 onAddNew={(targetSheet) => {
+                  if ((isShopOnly || isWarehouseOnly) && userProfile?.canAddSale === false) {
+                    showToast('Add Entry page is turned off by Admin');
+                    return;
+                  }
                   const allowedSheet: SheetId = isShopOnly
                     ? 'shop'
                     : isWarehouseOnly
@@ -4070,6 +4226,11 @@ export function App() {
                 }
                 onOpenExpenses={
                   userRole === 'admin' ? () => switchTab('expenses') : undefined
+                }
+                onOpenShopExpenses={
+                  userRole === 'admin' || (isShopOnly && userProfile?.canViewExpenses !== false)
+                    ? () => switchTab('shop_expenses')
+                    : undefined
                 }
                 onOpenCashPendingDeliveries={
                   userRole === 'admin' ? () => navigateForActionReminder('cash') : undefined
@@ -4301,6 +4462,13 @@ export function App() {
               }}
               onToggleGps={handleToggleAssignmentGps}
               onOpenLiveMap={() => switchTab('live_locations')}
+              salesmanTargets={salesmanTargets}
+              onSaveSalesmanTarget={handleSaveSalesmanTarget}
+              onToggleSalesmanPage={handleToggleSalesmanPage}
+              onUpdateStaff={handleAddStaff}
+              onRemoveStaff={handleRemoveStaff}
+              onUploadAvatar={handleUploadAvatar}
+              onDeleteAvatar={handleDeleteAvatar}
               onToast={showToast}
             />
           )}
@@ -4375,7 +4543,13 @@ export function App() {
               userRole={userRole}
               userEmail={effectiveEmail}
               assignedRepName={isSalesman ? salesmanRepName : undefined}
-              assignedDisplayName={isSalesman ? salesmanDisplayName : undefined}
+              assignedDisplayName={
+                isSalesman
+                  ? salesmanDisplayName
+                  : userRole === 'admin'
+                  ? userProfile?.name || undefined
+                  : undefined
+              }
               assignedSheet={isSalesman ? salesmanSheet : undefined}
               staffList={staffList}
               avatarMap={avatarMap}
@@ -4385,10 +4559,55 @@ export function App() {
               onThemeChange={setTheme}
               onSignOut={() => void handleSignOut()}
               onAddStaff={handleAddStaff}
+              onUpdateProfile={
+                userRole === 'admin'
+                  ? async (name, phone) => {
+                      if (!user || !effectiveEmail) return false;
+                      try {
+                        await upsertStaffAccess(
+                          effectiveEmail,
+                          'admin',
+                          name,
+                          user.uid,
+                          undefined,
+                          undefined,
+                          undefined,
+                          phone
+                        );
+                        setUserProfile((prev) =>
+                          prev
+                            ? { ...prev, name, ...(phone ? { phone } : { phone: undefined }) }
+                            : {
+                                role: 'admin',
+                                name,
+                                repName: '',
+                                assignedSheet: 'warehouse',
+                                ...(phone ? { phone } : {}),
+                              }
+                        );
+                        showToast('Profile updated');
+                        return true;
+                      } catch (err) {
+                        reportCloudError(err, 'Update profile');
+                        return false;
+                      }
+                    }
+                  : undefined
+              }
               onToggleSalesmanPage={handleToggleSalesmanPage}
               salesmanTargets={salesmanTargets}
               onSaveSalesmanTarget={handleSaveSalesmanTarget}
               onRemoveStaff={handleRemoveStaff}
+              onOpenSalesmanProfile={
+                userRole === 'admin'
+                  ? (repName) => {
+                      const clean = repName.trim().toLowerCase();
+                      if (!clean) return;
+                      setSalesmenNavPreset((p) => ({ repKey: clean, nonce: p.nonce + 1 }));
+                      switchTab('salesmen');
+                    }
+                  : undefined
+              }
               onExportFullBackup={async () => {
                 if (!user || userRole !== 'admin') return null;
                 try {
@@ -4443,7 +4662,7 @@ export function App() {
       >
         {isRestrictedStaff ? (
           <div className={`grid ${mobileRestrictedCols} items-center h-[56px]`}>
-            {(!isSalesman || salesmanCanViewSales) && (
+            {salesmanCanViewSales && (
               <button
                 type="button"
                 onClick={() => switchTab('day')}
@@ -4501,7 +4720,7 @@ export function App() {
               </button>
             )}
 
-            {(!isSalesman || salesmanCanAddSale) && (
+            {salesmanCanAddSale && (
               <div className="flex items-center justify-center">
                 <button
                   type="button"
@@ -4524,6 +4743,23 @@ export function App() {
                 onClick={() => switchTab('my_expenses')}
                 className={`flex flex-col items-center justify-center min-h-[44px] transition-colors ${
                   tab === 'my_expenses'
+                    ? 'text-[#141A17] dark:text-[#c8ff4d] font-bold'
+                    : 'text-slate-400 dark:text-slate-500 font-medium'
+                }`}
+              >
+                <Receipt className="w-5 h-5" />
+                <span className="mt-0.5 text-[10px] leading-none tracking-tight whitespace-nowrap">
+                  {t('expenses')}
+                </span>
+              </button>
+            )}
+
+            {isShopOnly && userProfile?.canViewExpenses !== false && (
+              <button
+                type="button"
+                onClick={() => switchTab('shop_expenses')}
+                className={`flex flex-col items-center justify-center min-h-[44px] transition-colors ${
+                  tab === 'shop_expenses'
                     ? 'text-[#141A17] dark:text-[#c8ff4d] font-bold'
                     : 'text-slate-400 dark:text-slate-500 font-medium'
                 }`}
@@ -4739,7 +4975,7 @@ export function App() {
         <div
           role="status"
           aria-live="polite"
-          className="fixed left-1/2 -translate-x-1/2 bottom-[calc(80px+env(safe-area-inset-bottom,0px))] lg:bottom-6 z-[65] max-w-[calc(100vw-24px)] px-4 py-2.5 rounded-2xl bg-[#c8ff4d] text-[#0a0c0a] text-xs sm:text-sm font-semibold shadow-xl text-center"
+          className="fixed left-1/2 -translate-x-1/2 bottom-[calc(80px+env(safe-area-inset-bottom,0px))] lg:bottom-6 z-[110] max-w-[calc(100vw-24px)] px-4 py-2.5 rounded-2xl bg-[#c8ff4d] text-[#0a0c0a] text-xs sm:text-sm font-semibold shadow-xl text-center"
         >
           {toastMsg}
         </div>

@@ -301,6 +301,13 @@ export function sanitizeStaffPayload(
     base.canViewCollections = pageFlags?.canViewCollections !== false;
     base.canViewReports = pageFlags?.canViewReports !== false;
     base.canViewUtilities = pageFlags?.canViewUtilities !== false;
+  } else if (role === 'shop_staff' || role === 'warehouse_staff') {
+    base.canViewSales = pageFlags?.canViewSales !== false;
+    base.canAddSale = pageFlags?.canAddSale !== false;
+    base.canViewStock = pageFlags?.canViewStock !== false;
+    if (role === 'shop_staff') {
+      base.canViewExpenses = pageFlags?.canViewExpenses !== false;
+    }
   }
   return base;
 }

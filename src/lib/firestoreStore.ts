@@ -6,6 +6,7 @@ import {
   doc,
   documentId,
   getDoc,
+  getDocFromServer,
   getDocs,
   limit,
   onSnapshot,
@@ -146,6 +147,7 @@ function mapExpenseDocs(docs: any[]): ExpenseItem[] {
           d: d.d,
           n: d.n || '',
           amt: Number(d.amt) || 0,
+          ...(typeof d.createdBy === 'string' && d.createdBy ? { createdBy: d.createdBy } : {}),
           _ts: ts,
         };
       })
@@ -180,14 +182,26 @@ function mapSalesmanExpenseDocs(docs: any[]): SalesmanExpenseItem[] {
 }
 
 export async function resolvePhoneIdentity(
-  phoneNumber: string | null | undefined
+  phoneNumber: string | null | undefined,
+  options?: { forceServer?: boolean }
 ): Promise<string | null> {
   if (!phoneNumber) return null;
   const phoneKey = phoneToDocKey(phoneNumber);
   if (!phoneKey) return null;
   const path = `phone_directory/${phoneKey}`;
   try {
-    const snap = await getDoc(doc(db, 'phone_directory', phoneKey));
+    const ref = doc(db, 'phone_directory', phoneKey);
+    let snap = options?.forceServer ? await getDocFromServer(ref) : await getDoc(ref);
+    if (!options?.forceServer && !snap.exists() && snap.metadata.fromCache) {
+      try {
+        snap = await getDocFromServer(ref);
+      } catch (serverErr) {
+        const code = String((serverErr as { code?: string })?.code || '');
+        if (!code.includes('unavailable') && !code.includes('offline')) {
+          throw serverErr;
+        }
+      }
+    }
     if (!snap.exists()) return null;
     const email = normalizeEmail(String(snap.data()?.email || ''));
     return isValidEmail(email) ? email : null;
@@ -197,7 +211,8 @@ export async function resolvePhoneIdentity(
 }
 
 export async function resolveUserProfile(
-  email: string | null | undefined
+  email: string | null | undefined,
+  options?: { forceServer?: boolean }
 ): Promise<StaffProfile | null> {
   if (!email) return null;
   const emailKey = normalizeEmail(email);
@@ -206,7 +221,18 @@ export async function resolveUserProfile(
   }
   const path = `staff_access/${emailKey}`;
   try {
-    const snap = await getDoc(doc(db, 'staff_access', emailKey));
+    const ref = doc(db, 'staff_access', emailKey);
+    let snap = options?.forceServer ? await getDocFromServer(ref) : await getDoc(ref);
+    if (!options?.forceServer && !snap.exists() && snap.metadata.fromCache) {
+      try {
+        snap = await getDocFromServer(ref);
+      } catch (serverErr) {
+        const code = String((serverErr as { code?: string })?.code || '');
+        if (!code.includes('unavailable') && !code.includes('offline')) {
+          throw serverErr;
+        }
+      }
+    }
     if (!snap.exists()) return null;
     const data = snap.data();
     const role = data?.role;
@@ -224,7 +250,8 @@ export async function resolveUserProfile(
         ...(typeof data.phone === 'string' && data.phone ? { phone: data.phone } : {}),
         canViewSales: data.canViewSales !== false,
         canViewDeliveries: data.canViewDeliveries !== false,
-        canAddSale: data.canAddSale === true,
+        canAddSale:
+          role === 'salesman' ? data.canAddSale === true : data.canAddSale !== false,
         canViewStock: data.canViewStock !== false,
         canViewExpenses: data.canViewExpenses !== false,
         canViewCustomers: data.canViewCustomers !== false,
@@ -251,7 +278,9 @@ export function subscribeOwnStaffProfile(
     doc(db, 'staff_access', emailKey),
     (snap) => {
       if (!snap.exists()) {
-        onProfile(null);
+        if (!snap.metadata.fromCache) {
+          onProfile(null);
+        }
         return;
       }
       const data = snap.data();
@@ -270,7 +299,8 @@ export function subscribeOwnStaffProfile(
           ...(typeof data.phone === 'string' && data.phone ? { phone: data.phone } : {}),
           canViewSales: data.canViewSales !== false,
           canViewDeliveries: data.canViewDeliveries !== false,
-          canAddSale: data.canAddSale === true,
+          canAddSale:
+            role === 'salesman' ? data.canAddSale === true : data.canAddSale !== false,
           canViewStock: data.canViewStock !== false,
           canViewExpenses: data.canViewExpenses !== false,
           canViewCustomers: data.canViewCustomers !== false,
@@ -278,6 +308,8 @@ export function subscribeOwnStaffProfile(
           canViewReports: data.canViewReports !== false,
           canViewUtilities: data.canViewUtilities !== false,
         });
+      } else {
+        onProfile(null);
       }
     },
     (error) => {
@@ -299,7 +331,8 @@ export async function resolveUserRole(email: string | null | undefined): Promise
 export function subscribeShopLayer(
   onConfig: (config: SheetConfigDoc) => void,
   onEntries: (entries: Entry[]) => void,
-  onError: (err: unknown) => void
+  onError: (err: unknown) => void,
+  onExpenses?: (items: ExpenseItem[]) => void
 ): Unsubscribe {
   const unsubConfig = onSnapshot(
     doc(db, 'shop_meta', 'config'),
@@ -339,9 +372,26 @@ export function subscribeShopLayer(
     }
   );
 
+  const unsubExpenses = onExpenses
+    ? onSnapshot(
+        query(collection(db, 'shop_expenses'), orderBy('d', 'desc'), limit(200)),
+        (snap) => {
+          onExpenses(mapExpenseDocs(snap.docs));
+        },
+        (error) => {
+          try {
+            handleFirestoreError(error, OperationType.LIST, 'shop_expenses');
+          } catch (wrapped) {
+            onError(wrapped);
+          }
+        }
+      )
+    : () => {};
+
   return () => {
     unsubConfig();
     unsubEntries();
+    unsubExpenses();
   };
 }
 
@@ -573,6 +623,15 @@ export function subscribeAdminLayer(handlers: {
                   canViewCollections: d.canViewCollections !== false,
                   canViewReports: d.canViewReports !== false,
                   canViewUtilities: d.canViewUtilities !== false,
+                }
+              : d.role === 'shop_staff' || d.role === 'warehouse_staff'
+              ? {
+                  canViewSales: d.canViewSales !== false,
+                  canAddSale: d.canAddSale !== false,
+                  canViewStock: d.canViewStock !== false,
+                  ...(d.role === 'shop_staff'
+                    ? { canViewExpenses: d.canViewExpenses !== false }
+                    : {}),
                 }
               : {}),
           };
@@ -1144,7 +1203,18 @@ export async function upsertStaffAccess(
   if (newPhoneKey) {
     let dirSnap;
     try {
-      dirSnap = await getDoc(doc(db, 'phone_directory', newPhoneKey));
+      const dirRef = doc(db, 'phone_directory', newPhoneKey);
+      dirSnap = await getDoc(dirRef);
+      if (dirSnap.metadata.fromCache) {
+        try {
+          dirSnap = await getDocFromServer(dirRef);
+        } catch (serverErr) {
+          const code = String((serverErr as { code?: string })?.code || '');
+          if (!code.includes('unavailable') && !code.includes('offline')) {
+            throw serverErr;
+          }
+        }
+      }
     } catch (error) {
       handleFirestoreError(error, OperationType.GET, `phone_directory/${newPhoneKey}`);
     }
@@ -1157,7 +1227,17 @@ export async function upsertStaffAccess(
     }
   }
   try {
-    const existing = await getDoc(ref);
+    let existing = await getDoc(ref);
+    if (existing.metadata.fromCache) {
+      try {
+        existing = await getDocFromServer(ref);
+      } catch (serverErr) {
+        const code = String((serverErr as { code?: string })?.code || '');
+        if (!code.includes('unavailable') && !code.includes('offline')) {
+          throw serverErr;
+        }
+      }
+    }
     const oldPhoneE164 =
       existing.exists() && typeof existing.data()?.phone === 'string'
         ? String(existing.data()?.phone)
@@ -1187,6 +1267,19 @@ export async function upsertStaffAccess(
         patch.canViewCollections = clean.canViewCollections !== false;
         patch.canViewReports = clean.canViewReports !== false;
         patch.canViewUtilities = clean.canViewUtilities !== false;
+      } else if (clean.role === 'shop_staff' || clean.role === 'warehouse_staff') {
+        patch.repName = deleteField();
+        patch.assignedSheet = deleteField();
+        patch.canViewSales = clean.canViewSales !== false;
+        patch.canAddSale = clean.canAddSale !== false;
+        patch.canViewStock = clean.canViewStock !== false;
+        patch.canViewExpenses =
+          clean.role === 'shop_staff' ? clean.canViewExpenses !== false : deleteField();
+        patch.canViewDeliveries = deleteField();
+        patch.canViewCustomers = deleteField();
+        patch.canViewCollections = deleteField();
+        patch.canViewReports = deleteField();
+        patch.canViewUtilities = deleteField();
       } else {
         patch.repName = deleteField();
         patch.assignedSheet = deleteField();
@@ -1235,12 +1328,25 @@ export async function upsertStaffAccess(
         }
       }
     } else if (oldPhoneKey) {
-      batch.update(doc(db, 'phone_directory', oldPhoneKey), {
-        email: clean.email,
-        role: clean.role,
-        addedBy: adminUid,
-        updatedAt: serverTimestamp(),
-      });
+      const oldDirRef = doc(db, 'phone_directory', oldPhoneKey);
+      const oldDirSnap = await getDoc(oldDirRef);
+      if (oldDirSnap.exists()) {
+        batch.update(oldDirRef, {
+          email: clean.email,
+          role: clean.role,
+          addedBy: adminUid,
+          updatedAt: serverTimestamp(),
+        });
+      } else {
+        batch.set(oldDirRef, {
+          phone: oldPhoneE164,
+          email: clean.email,
+          role: clean.role,
+          addedBy: adminUid,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      }
     }
 
     await batch.commit();

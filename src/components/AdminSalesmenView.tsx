@@ -18,7 +18,9 @@ import {
   Receipt,
   RotateCcw,
   Search,
+  Settings2,
   Share2,
+  Target,
   Trash2,
   Truck,
   UserCheck,
@@ -46,14 +48,18 @@ import {
   SalesmanExpenseCategory,
   SalesmanExpenseItem,
   SalesmanLocation,
+  SalesmanPageKey,
+  SalesmanTarget,
   SheetId,
   StaffMember,
+  UserRole,
   WarehouseState,
 } from '../types/warehouse';
 import { DateInputField, DatePickerBar, MonthPickerBar } from './DatePickerBar';
 import { DuplicateMergeModal } from './DuplicateMergeModal';
 import { ProfileAvatar } from './ProfileAvatar';
 import { SalesmanProfileLocationCard } from './SalesmanProfileLocationCard';
+import { StaffDetailModal } from './StaffDetailModal';
 
 interface AdminSalesmenViewProps {
   state: WarehouseState;
@@ -88,6 +94,27 @@ interface AdminSalesmenViewProps {
   onEndShift?: (docId: string, repName?: string) => Promise<void>;
   onToggleGps?: (assignment: DeliveryAssignment, enabled: boolean) => Promise<void>;
   onOpenLiveMap?: () => void;
+  salesmanTargets?: SalesmanTarget[];
+  onSaveSalesmanTarget?: (
+    item: Omit<SalesmanTarget, 'id' | 'updatedAtMs'>
+  ) => Promise<boolean | void>;
+  onToggleSalesmanPage?: (
+    email: string,
+    pageKey: SalesmanPageKey,
+    enabled: boolean
+  ) => Promise<void>;
+  onUpdateStaff?: (
+    email: string,
+    role: UserRole,
+    name: string,
+    repName?: string,
+    assignedSheet?: SheetId,
+    pageFlags?: Partial<Record<SalesmanPageKey, boolean>>,
+    phone?: string
+  ) => Promise<boolean | void>;
+  onRemoveStaff?: (email: string) => Promise<void>;
+  onUploadAvatar?: (email: string, file: File) => Promise<void>;
+  onDeleteAvatar?: (email: string) => Promise<void>;
   onToast: (msg: string) => void;
 }
 
@@ -185,6 +212,13 @@ export const AdminSalesmenView: React.FC<AdminSalesmenViewProps> = ({
   onEndShift,
   onToggleGps,
   onOpenLiveMap,
+  salesmanTargets = [],
+  onSaveSalesmanTarget,
+  onToggleSalesmanPage,
+  onUpdateStaff,
+  onRemoveStaff,
+  onUploadAvatar,
+  onDeleteAvatar,
   onToast,
 }) => {
   const { t, lang } = useI18n();
@@ -198,6 +232,7 @@ export const AdminSalesmenView: React.FC<AdminSalesmenViewProps> = ({
   const [mergeOpen, setMergeOpen] = useState(false);
   const [monthPickerOpen, setMonthPickerOpen] = useState(false);
   const [busyShift, setBusyShift] = useState(false);
+  const [manageOpen, setManageOpen] = useState(false);
 
   const [expCategory, setExpCategory] = useState<SalesmanExpenseCategory>('Vehicle Work');
   const [expSheet, setExpSheet] = useState<SheetId>('warehouse');
@@ -239,6 +274,68 @@ export const AdminSalesmenView: React.FC<AdminSalesmenViewProps> = ({
       if (repLow && a.rep.trim().toLowerCase() === repLow) return true;
       return false;
     });
+  };
+
+  const qtyStatsByRep = useMemo(() => {
+    const map = new Map<
+      string,
+      { monthWh: number; monthShop: number; dayWh: number; dayShop: number }
+    >();
+    const bump = (repRaw: string, isShop: boolean, d: string, qty: number) => {
+      const k = (repRaw || 'Unassigned').trim().toLowerCase();
+      const cur = map.get(k) || { monthWh: 0, monthShop: 0, dayWh: 0, dayShop: 0 };
+      if (d.slice(0, 7) === monthKey) {
+        if (isShop) cur.monthShop += qty;
+        else cur.monthWh += qty;
+      }
+      if (d === date) {
+        if (isShop) cur.dayShop += qty;
+        else cur.dayWh += qty;
+      }
+      map.set(k, cur);
+    };
+    for (const e of state.E) {
+      if (e.t !== 'sale') continue;
+      if (e.d.slice(0, 7) !== monthKey && e.d !== date) continue;
+      bump(e.rep, false, e.d, sumQty(e.q));
+    }
+    for (const e of state.shop.E) {
+      if (e.t !== 'sale') continue;
+      if (e.d.slice(0, 7) !== monthKey && e.d !== date) continue;
+      bump(e.rep, true, e.d, sumQty(e.q));
+    }
+    return map;
+  }, [state, monthKey, date]);
+
+  const getTargetStats = (r: { email: string; repName: string }) => {
+    const emailLow = (r.email || '').trim().toLowerCase();
+    const repLow = (r.repName || '').trim().toLowerCase();
+    const rec = salesmanTargets.find((tg) => {
+      if (tg.month !== monthKey) return false;
+      if (emailLow && normalizeEmail(tg.email) === emailLow) return true;
+      if (repLow && (tg.rep || '').trim().toLowerCase() === repLow) return true;
+      return false;
+    });
+    const q = qtyStatsByRep.get(repLow) || { monthWh: 0, monthShop: 0, dayWh: 0, dayShop: 0 };
+    const monthTotal = q.monthWh + q.monthShop;
+    const dayTotal = q.dayWh + q.dayShop;
+    const targetQty = Number(rec?.targetAmt) || 0;
+    const pct = targetQty > 0 ? Math.min(100, Math.round((monthTotal / targetQty) * 100)) : 0;
+    const rawPct = targetQty > 0 ? Math.round((monthTotal / targetQty) * 100) : 0;
+    const remainingQty = Math.max(0, targetQty - monthTotal);
+    return {
+      monthWh: q.monthWh,
+      monthShop: q.monthShop,
+      monthTotal,
+      dayWh: q.dayWh,
+      dayShop: q.dayShop,
+      dayTotal,
+      targetQty,
+      pct,
+      rawPct,
+      remainingQty,
+      incentivePct: Number(rec?.incentivePct) || 0,
+    };
   };
 
   const duplicateGroups = useMemo(
@@ -656,6 +753,13 @@ export const AdminSalesmenView: React.FC<AdminSalesmenViewProps> = ({
   if (selectedRow) {
     const r = selectedRow;
     const avatarSrc = r.email ? avatarMap[r.email] : undefined;
+    const linkedMember = r.email
+      ? staffList.find((m) => normalizeEmail(m.email) === normalizeEmail(r.email))
+      : staffList.find(
+          (m) =>
+            m.role === 'salesman' &&
+            (m.repName || '').trim().toLowerCase() === r.repName.trim().toLowerCase()
+        );
     const hasDup =
       periodMode === 'day' &&
       [...r.saleBills, ...r.returnBills, ...r.otherBills].some((b) =>
@@ -669,7 +773,10 @@ export const AdminSalesmenView: React.FC<AdminSalesmenViewProps> = ({
           <div className="flex items-center gap-2.5 min-w-0">
             <button
               type="button"
-              onClick={() => setSelectedKey(null)}
+              onClick={() => {
+                setManageOpen(false);
+                setSelectedKey(null);
+              }}
               aria-label="Back to Salesmen list"
               className="min-h-[42px] min-w-[42px] rounded-full bg-transparent flex items-center justify-center text-slate-600 dark:text-slate-200 shrink-0 hover:bg-[#e2ece7]/80 dark:hover:bg-white/10 transition-colors cursor-pointer"
             >
@@ -693,15 +800,28 @@ export const AdminSalesmenView: React.FC<AdminSalesmenViewProps> = ({
             </div>
           </div>
 
-          <button
-            type="button"
-            onClick={() => shareOneSalesman(r)}
-            aria-label={`Share report for ${r.repName}`}
-            title={t('share')}
-            className="min-h-[42px] min-w-[42px] rounded-xl bg-[#c8ff4d] hover:bg-[#b6f035] text-[#0a0c0a] flex items-center justify-center transition-colors shrink-0"
-          >
-            <Share2 className="w-4 h-4" />
-          </button>
+          <div className="flex items-center gap-2 shrink-0">
+            {linkedMember && (
+              <button
+                type="button"
+                onClick={() => setManageOpen(true)}
+                aria-label={`Edit profile and permissions for ${r.repName}`}
+                title="Edit & permissions"
+                className="min-h-[42px] min-w-[42px] rounded-xl bg-white dark:bg-[#141A17] border border-[#cfddd6] dark:border-[#314139] hover:bg-[#eef4f1] dark:hover:bg-[#1c2420] text-[#141A17] dark:text-white flex items-center justify-center transition-colors shrink-0 cursor-pointer"
+              >
+                <Settings2 className="w-4 h-4" />
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => shareOneSalesman(r)}
+              aria-label={`Share report for ${r.repName}`}
+              title={t('share')}
+              className="min-h-[42px] min-w-[42px] rounded-xl bg-[#c8ff4d] hover:bg-[#b6f035] text-[#0a0c0a] flex items-center justify-center transition-colors shrink-0 cursor-pointer"
+            >
+              <Share2 className="w-4 h-4" />
+            </button>
+          </div>
         </div>
 
         {/* Date/Month Picker + Day/Month Toggle */}
@@ -759,6 +879,52 @@ export const AdminSalesmenView: React.FC<AdminSalesmenViewProps> = ({
               </div>
             </div>
           </div>
+
+          {(() => {
+            const ts = getTargetStats(r);
+            if (ts.targetQty <= 0 && !linkedMember) return null;
+            return (
+              <div className="pt-2.5 border-t border-white/10 space-y-1.5">
+                <div className="flex items-center justify-between gap-2 text-[11px]">
+                  <span className="flex items-center gap-1.5 font-semibold text-slate-200">
+                    <Target className="w-3.5 h-3.5 text-[#c8ff4d] shrink-0" />
+                    <span>Monthly Qty Target ({monthKey})</span>
+                  </span>
+                  {ts.targetQty > 0 ? (
+                    <span className="font-num font-bold text-[#c8ff4d]">
+                      {fmt(ts.monthTotal)} / {fmt(ts.targetQty)} Qty ({ts.rawPct}%)
+                    </span>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setManageOpen(true)}
+                      className="text-[11px] font-bold text-[#c8ff4d] underline cursor-pointer"
+                    >
+                      Set Target
+                    </button>
+                  )}
+                </div>
+                {ts.targetQty > 0 && (
+                  <>
+                    <div className="h-2 rounded-full bg-white/10 overflow-hidden">
+                      <div
+                        className="h-full rounded-full bg-gradient-to-r from-[#2de2c4] to-[#c8ff4d] transition-all"
+                        style={{ width: `${ts.pct}%` }}
+                      />
+                    </div>
+                    <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-0.5 text-[10px] font-num text-slate-300">
+                      <span>
+                        Month: WH {fmt(ts.monthWh)} · Shop {fmt(ts.monthShop)} · Rem {fmt(ts.remainingQty)}
+                      </span>
+                      <span>
+                        Day ({date.slice(5)}): <strong className="text-white">{fmt(ts.dayTotal)} Qty</strong> (WH {fmt(ts.dayWh)} · Shop {fmt(ts.dayShop)})
+                      </span>
+                    </div>
+                  </>
+                )}
+              </div>
+            );
+          })()}
 
           <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-white/10 text-[11px] font-num text-slate-300">
             <span>
@@ -1448,6 +1614,26 @@ export const AdminSalesmenView: React.FC<AdminSalesmenViewProps> = ({
           onMergeGroup={onMergeGroup}
           onMergeAllExact={() => onMergeAllExact(duplicateGroups.filter((g) => g.kind === 'exact'))}
         />
+
+        {linkedMember && (
+          <StaffDetailModal
+            open={manageOpen}
+            email={linkedMember.email}
+            member={linkedMember}
+            avatarMap={avatarMap}
+            state={state}
+            salesmanTargets={salesmanTargets}
+            defaultMonth={monthKey}
+            onClose={() => setManageOpen(false)}
+            onUploadAvatar={onUploadAvatar}
+            onDeleteAvatar={onDeleteAvatar}
+            onToggleSalesmanPage={onToggleSalesmanPage}
+            onSaveSalesmanTarget={onSaveSalesmanTarget}
+            onUpdateStaff={onUpdateStaff}
+            onRemoveStaff={onRemoveStaff}
+            onToast={onToast}
+          />
+        )}
       </div>
     );
   }
@@ -1753,6 +1939,30 @@ export const AdminSalesmenView: React.FC<AdminSalesmenViewProps> = ({
                     </div>
                   </div>
                 </div>
+
+                {(() => {
+                  const ts = getTargetStats(r);
+                  if (ts.targetQty <= 0) return null;
+                  return (
+                    <div className="space-y-1">
+                      <div className="flex items-center justify-between gap-2 text-[11px]">
+                        <span className="inline-flex items-center gap-1 font-semibold text-slate-600 dark:text-slate-300">
+                          <Target className="w-3 h-3 text-[#0e7562] dark:text-[#c8ff4d]" />
+                          <span>Qty Target ({monthKey})</span>
+                        </span>
+                        <span className="font-num font-bold text-[#0e7562] dark:text-[#c8ff4d]">
+                          {fmt(ts.monthTotal)} / {fmt(ts.targetQty)} Qty ({ts.rawPct}%)
+                        </span>
+                      </div>
+                      <div className="h-1.5 rounded-full bg-[#e2ece7] dark:bg-[#24302a] overflow-hidden">
+                        <div
+                          className="h-full rounded-full bg-gradient-to-r from-[#0e7562] to-[#c8ff4d] transition-all"
+                          style={{ width: `${ts.pct}%` }}
+                        />
+                      </div>
+                    </div>
+                  );
+                })()}
 
                 {/* Row 3: Compact Secondary Footer (only relevant counts) */}
                 {(r.pendingCount > 0 || r.returnBills.length > 0 || r.otherBills.length > 0) && (

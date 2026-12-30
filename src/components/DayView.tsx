@@ -112,6 +112,7 @@ interface DayViewProps {
   onOpenLiveLocations?: () => void;
   onOpenCollections?: () => void;
   onOpenExpenses?: () => void;
+  onOpenShopExpenses?: () => void;
   onOpenCashPendingDeliveries?: () => void;
   onOpenDailySalesPage?: () => void;
   onOpenPendingInvoices?: (filter: 'to_approve' | 'to_deliver' | 'cash_pending') => void;
@@ -204,6 +205,7 @@ export const DayView: React.FC<DayViewProps> = ({
   onOpenLiveLocations,
   onOpenCollections,
   onOpenExpenses,
+  onOpenShopExpenses,
   onOpenCashPendingDeliveries,
   onOpenDailySalesPage,
   onOpenPendingInvoices,
@@ -1458,6 +1460,30 @@ export const DayView: React.FC<DayViewProps> = ({
               <span>Add Entry</span>
             </button>
           </div>
+
+          {scope === 'shop' && onOpenShopExpenses && (
+            <button
+              type="button"
+              onClick={onOpenShopExpenses}
+              className="w-full min-h-[40px] px-3.5 py-2 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/10 text-xs font-semibold text-white flex items-center justify-between gap-2 transition-colors cursor-pointer"
+            >
+              <span className="inline-flex items-center gap-2 min-w-0">
+                <Receipt className="w-4 h-4 text-[#c8ff4d] shrink-0" />
+                <span className="truncate">Shop Expenses</span>
+              </span>
+              <span className="inline-flex items-center gap-1.5 shrink-0">
+                <span className="text-xs font-num font-bold text-[#c8ff4d]">
+                  {fmtSAR(
+                    state.shop.X.filter((x) => x.d === date).reduce(
+                      (sum, x) => sum + (Number(x.amt) || 0),
+                      0
+                    )
+                  )}
+                </span>
+                <ChevronRight className="w-4 h-4 text-slate-400 rtl:rotate-180" />
+              </span>
+            </button>
+          )}
         </div>
       </section>
 
