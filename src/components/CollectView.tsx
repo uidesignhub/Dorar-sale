@@ -410,7 +410,7 @@ export const CollectView: React.FC<CollectViewProps> = ({
             setForm(emptyForm());
             onScopeChange('combined');
           }}
-          className={`relative overflow-hidden w-full text-left rounded-[22px] bg-gradient-to-b from-[#133126] via-[#1c2420] to-[#0a0c0a] border p-4 sm:p-5 text-white transition-all shadow-lg shadow-black/25 ${
+          className={`relative overflow-hidden w-full text-left rounded-2xl bg-gradient-to-b from-[#133126] via-[#1c2420] to-[#0a0c0a] border p-4 sm:p-5 text-white transition-all shadow-lg shadow-black/25 ${
             scope === 'combined'
               ? 'border-[#2de2c4]/60 ring-2 ring-[#2de2c4]/20'
               : 'border-[#1f4a3b] hover:border-[#2de2c4]/45'
@@ -517,7 +517,7 @@ export const CollectView: React.FC<CollectViewProps> = ({
                   setForm(emptyForm());
                   onScopeChange(id);
                 }}
-                className={`text-left rounded-[22px] p-4 border transition-all space-y-3 ${
+                className={`text-left rounded-2xl p-4 border transition-all space-y-3 ${
                   active
                     ? 'bg-[#ecfcf7] dark:bg-[#13261e] border-[#22c9ad] dark:border-[#c8ff4d] ring-2 ring-[#c8ff4d]/20'
                     : 'bg-white dark:bg-[#141A17] border-[#cfddd6] dark:border-[#26322c] hover:border-[#a8e328]/70 dark:hover:border-[#c8ff4d]/40'

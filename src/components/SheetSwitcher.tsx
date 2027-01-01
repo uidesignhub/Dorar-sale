@@ -32,7 +32,7 @@ export const SheetSwitcher: React.FC<SheetSwitcherProps> = ({
     <div
       role="tablist"
       aria-label="Sheet selector"
-      className={`grid ${includeCombined ? 'grid-cols-3' : 'grid-cols-2'} gap-1 p-1 rounded-2xl bg-white dark:bg-[#141A17] border border-[#cfddd6] dark:border-[#26322c]`}
+      className="flex items-center gap-5 overflow-x-auto no-scrollbar shadow-[inset_0_-1px_0_0_#dce6e0] dark:shadow-[inset_0_-1px_0_0_#24302a]"
     >
       {options.map(({ id, label, Icon }) => {
         const active = scope === id;
@@ -43,13 +43,13 @@ export const SheetSwitcher: React.FC<SheetSwitcherProps> = ({
             role="tab"
             aria-selected={active}
             onClick={() => onChange(id)}
-            className={`min-h-[42px] px-3 py-1.5 rounded-xl text-xs sm:text-sm font-semibold flex items-center justify-center gap-1.5 transition-all whitespace-nowrap ${
+            className={`pb-2.5 pt-1 text-[13px] border-b-2 bg-transparent flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
               active
-                ? 'bg-[#c8ff4d] text-[#0a0c0a] shadow-xs'
-                : 'text-slate-600 dark:text-slate-400 hover:text-[#141A17] dark:hover:text-white'
+                ? 'border-[#0e7562] dark:border-[#c8ff4d] text-[#141A17] dark:text-white font-bold'
+                : 'border-transparent text-slate-500 dark:text-slate-400 hover:text-[#141A17] dark:hover:text-slate-200 font-medium'
             }`}
           >
-            <Icon className="w-4 h-4 shrink-0" />
+            <Icon className="w-3.5 h-3.5 shrink-0" />
             <span>{label}</span>
           </button>
         );

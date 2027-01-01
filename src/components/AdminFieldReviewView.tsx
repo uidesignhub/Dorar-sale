@@ -235,7 +235,11 @@ export const AdminFieldReviewView: React.FC<AdminFieldReviewViewProps> = ({
       </section>
 
       {/* Sub-tabs */}
-      <div className="grid grid-cols-4 gap-1 p-1 rounded-2xl bg-[#e2ece7] dark:bg-[#1c2420]">
+      <div
+        role="tablist"
+        aria-label="Field review sections"
+        className="flex items-center gap-5 overflow-x-auto no-scrollbar shadow-[inset_0_-1px_0_0_#dce6e0] dark:shadow-[inset_0_-1px_0_0_#24302a]"
+      >
         {(
           [
             { id: 'attendance', label: 'Attendance', Icon: CalendarCheck, count: dayAtt.length },
@@ -248,22 +252,29 @@ export const AdminFieldReviewView: React.FC<AdminFieldReviewViewProps> = ({
             Icon: React.FC<{ className?: string }>;
             count: number;
           }[]
-        ).map(({ id, label, Icon, count }) => (
-          <button
-            key={id}
-            type="button"
-            onClick={() => setSubTab(id)}
-            className={`min-h-[42px] px-1.5 rounded-xl text-[11px] sm:text-xs font-bold flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1.5 transition-all ${
-              subTab === id
-                ? 'bg-white dark:bg-[#0a0c0a] text-[#0e7562] dark:text-[#c8ff4d] shadow-xs'
-                : 'text-slate-600 dark:text-slate-400'
-            }`}
-          >
-            <Icon className="w-3.5 h-3.5 shrink-0" />
-            <span className="truncate">{label}</span>
-            <span className="hidden sm:inline font-num text-[10px] opacity-75">({count})</span>
-          </button>
-        ))}
+        ).map(({ id, label, Icon, count }) => {
+          const active = subTab === id;
+          return (
+            <button
+              key={id}
+              type="button"
+              role="tab"
+              aria-selected={active}
+              onClick={() => setSubTab(id)}
+              className={`pb-2.5 pt-1 text-[13px] border-b-2 bg-transparent flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                active
+                  ? 'border-[#0e7562] dark:border-[#c8ff4d] text-[#141A17] dark:text-white font-bold'
+                  : 'border-transparent text-slate-500 dark:text-slate-400 hover:text-[#141A17] dark:hover:text-slate-200 font-medium'
+              }`}
+            >
+              <Icon className="w-3.5 h-3.5 shrink-0" />
+              <span>{label}</span>
+              <span className={`font-num text-[12px] ${active ? 'text-[#0e7562] dark:text-[#c8ff4d]' : 'opacity-70'}`}>
+                {count}
+              </span>
+            </button>
+          );
+        })}
       </div>
 
       {/* 1. Attendance */}
@@ -629,7 +640,7 @@ export const AdminFieldReviewView: React.FC<AdminFieldReviewViewProps> = ({
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-sm rounded-3xl bg-white dark:bg-[#141A17] border border-[#cfddd6] dark:border-[#26322c] overflow-hidden shadow-2xl"
+            className="w-full max-w-sm rounded-2xl bg-white dark:bg-[#141A17] border border-[#cfddd6] dark:border-[#26322c] overflow-hidden shadow-2xl"
           >
             <div className="px-4 py-3 flex items-center justify-between gap-2 border-b border-[#e2ece7] dark:border-[#26322c]">
               <span className="text-xs font-bold text-[#141A17] dark:text-white truncate">

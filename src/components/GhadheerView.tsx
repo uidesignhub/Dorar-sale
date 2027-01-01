@@ -367,25 +367,35 @@ export const GhadheerView: React.FC<GhadheerViewProps> = ({
         </section>
       )}
 
-      {/* Statement Controls */}
-      <div className="bg-white dark:bg-[#141A17] border border-[#cfddd6]/80 dark:border-[#26322c] rounded-2xl p-3 space-y-2.5">
-        <div className="grid grid-cols-4 gap-1.5 bg-[#e2ece7] dark:bg-[#1c2420] p-1 rounded-xl">
-          {(['All', 'Invoices', 'Payments', 'Returns'] as TypeFilter[]).map((t) => (
+      {/* Statement Tabs */}
+      <div
+        role="tablist"
+        aria-label="Statement filter"
+        className="flex items-center gap-5 overflow-x-auto no-scrollbar shadow-[inset_0_-1px_0_0_#dce6e0] dark:shadow-[inset_0_-1px_0_0_#24302a]"
+      >
+        {(['All', 'Invoices', 'Payments', 'Returns'] as TypeFilter[]).map((t) => {
+          const active = typeFilter === t;
+          return (
             <button
               key={t}
               type="button"
+              role="tab"
+              aria-selected={active}
               onClick={() => setTypeFilter(t)}
-              className={`min-h-[36px] rounded-lg text-xs font-bold transition-colors ${
-                typeFilter === t
-                  ? 'bg-white dark:bg-[#141A17] text-[#175c4a] dark:text-[#c8ff4d] shadow-xs'
-                  : 'text-slate-500 dark:text-slate-400'
+              className={`pb-2.5 pt-1 text-[13px] border-b-2 bg-transparent whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                active
+                  ? 'border-[#0e7562] dark:border-[#c8ff4d] text-[#141A17] dark:text-white font-bold'
+                  : 'border-transparent text-slate-500 dark:text-slate-400 hover:text-[#141A17] dark:hover:text-slate-200 font-medium'
               }`}
             >
               {t}
             </button>
-          ))}
-        </div>
+          );
+        })}
+      </div>
 
+      {/* Statement Controls */}
+      <div className="bg-white dark:bg-[#141A17] border border-[#cfddd6]/80 dark:border-[#26322c] rounded-2xl p-3 space-y-2.5">
         <div className="flex flex-col sm:flex-row gap-2">
           <div className="relative flex-1">
             <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
@@ -533,7 +543,7 @@ export const GhadheerView: React.FC<GhadheerViewProps> = ({
       {/* Dual-Mode Modal */}
       {modalOpen && (
         <div className="fixed inset-0 z-[80] flex items-end sm:items-center justify-center bg-[#0a0c0a]/75 p-3 pb-[calc(84px+env(safe-area-inset-bottom,0px))] sm:p-4">
-          <div className="w-full sm:max-w-md bg-white dark:bg-[#141A17] rounded-3xl sm:rounded-2xl shadow-xl border border-[#cfddd6] dark:border-[#26322c] max-h-[calc(100dvh-108px)] sm:max-h-[92vh] overflow-y-auto">
+          <div className="w-full sm:max-w-md bg-white dark:bg-[#141A17] rounded-2xl shadow-xl border border-[#cfddd6] dark:border-[#26322c] max-h-[calc(100dvh-108px)] sm:max-h-[92vh] overflow-y-auto">
             <div className="px-5 py-4 border-b border-[#e2ece7] dark:border-[#26322c] flex items-center justify-between">
               <h2 className="text-base font-bold text-[#141A17] dark:text-white">
                 {editId
@@ -551,21 +561,33 @@ export const GhadheerView: React.FC<GhadheerViewProps> = ({
               </button>
             </div>
             <form onSubmit={(e) => void handleSave(e)} className="p-5 space-y-3.5">
-              <div className="grid grid-cols-2 gap-1.5 bg-[#e2ece7] dark:bg-[#1c2420] p-1 rounded-xl">
+              <div
+                role="tablist"
+                aria-label="Entry mode"
+                className="flex items-center gap-5 shadow-[inset_0_-1px_0_0_#dce6e0] dark:shadow-[inset_0_-1px_0_0_#24302a]"
+              >
                 <button
                   type="button"
+                  role="tab"
+                  aria-selected={modalMode === 'invoice'}
                   onClick={() => setModalMode('invoice')}
-                  className={`min-h-[36px] rounded-lg text-xs font-bold ${
-                    modalMode === 'invoice' ? 'bg-white dark:bg-[#141A17] text-[#0e7562] dark:text-[#c8ff4d]' : 'text-slate-500'
+                  className={`pb-2 pt-0.5 text-[13px] border-b-2 bg-transparent transition-colors cursor-pointer ${
+                    modalMode === 'invoice'
+                      ? 'border-[#0e7562] dark:border-[#c8ff4d] text-[#141A17] dark:text-white font-bold'
+                      : 'border-transparent text-slate-500 dark:text-slate-400 font-medium'
                   }`}
                 >
                   Invoice
                 </button>
                 <button
                   type="button"
+                  role="tab"
+                  aria-selected={modalMode === 'payment'}
                   onClick={() => setModalMode('payment')}
-                  className={`min-h-[36px] rounded-lg text-xs font-bold ${
-                    modalMode === 'payment' ? 'bg-white dark:bg-[#141A17] text-[#0e7562]' : 'text-slate-500'
+                  className={`pb-2 pt-0.5 text-[13px] border-b-2 bg-transparent transition-colors cursor-pointer ${
+                    modalMode === 'payment'
+                      ? 'border-[#0e7562] dark:border-[#c8ff4d] text-[#141A17] dark:text-white font-bold'
+                      : 'border-transparent text-slate-500 dark:text-slate-400 font-medium'
                   }`}
                 >
                   Payment
@@ -701,7 +723,7 @@ export const GhadheerView: React.FC<GhadheerViewProps> = ({
                                     )
                                   )
                                 }
-                                className="flex-1 min-w-0 min-h-[40px] px-2.5 rounded-lg bg-white dark:bg-[#0d110f] border border-[#cfddd6] dark:border-[#314139] text-xs font-semibold"
+                                className="flex-1 min-w-0 min-h-[40px] px-2.5 rounded-xl bg-white dark:bg-[#0d110f] border border-[#cfddd6] dark:border-[#314139] text-xs font-semibold"
                               >
                                 <option value="">Select item...</option>
                                 {groupedStockProducts.map((sec) => (
@@ -727,7 +749,7 @@ export const GhadheerView: React.FC<GhadheerViewProps> = ({
                                   )
                                 }
                                 placeholder="Qty"
-                                className="w-20 min-h-[40px] px-2 rounded-lg bg-white dark:bg-[#0d110f] border border-[#cfddd6] dark:border-[#314139] text-xs font-num font-bold text-center"
+                                className="w-20 min-h-[40px] px-2 rounded-xl bg-white dark:bg-[#0d110f] border border-[#cfddd6] dark:border-[#314139] text-xs font-num font-bold text-center"
                               />
                               {stockRows.length > 1 && (
                                 <button

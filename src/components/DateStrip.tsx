@@ -32,7 +32,7 @@ export const DateStrip: React.FC<DateStripProps> = ({ date, onChange, activeDate
   }, [activeDates]);
 
   return (
-    <div className="bg-white dark:bg-[#141A17] border border-[#dce6e0] dark:border-[#24302a] rounded-[28px] p-3 shadow-[0_12px_32px_-20px_rgba(10,12,10,0.2)]">
+    <div className="bg-white dark:bg-[#141A17] border border-[#dce6e0] dark:border-[#24302a] rounded-2xl p-3 shadow-[0_12px_32px_-20px_rgba(10,12,10,0.2)]">
       {/* Top Month / Day / Arrows bar */}
       <div className="flex items-center justify-between gap-1">
         <button

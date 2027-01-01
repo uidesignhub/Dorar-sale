@@ -113,7 +113,7 @@ export const SignInScreen: React.FC<SignInScreenProps> = ({
 }) => {
   const { t } = useI18n();
 
-  const [step, setStep] = useState<AuthStep>('method');
+  const [step, setStep] = useState<AuthStep>('intro');
 
   // Phone OTP states
   const [dialCode, setDialCode] = useState('+966');
@@ -459,47 +459,70 @@ export const SignInScreen: React.FC<SignInScreenProps> = ({
     </div>
   );
 
-  const isMobileSplash = false;
+  if (step === 'intro') {
+    return (
+      <div className="dark min-h-dvh bg-[#0a0c0a] text-white relative overflow-hidden flex flex-col justify-between px-6 pt-[calc(max(env(safe-area-inset-top,0px),16px)+12px)] pb-[calc(max(env(safe-area-inset-bottom,0px),18px)+16px)] select-none">
+        <div id="dorar-recaptcha-container" />
+        <div
+          aria-hidden="true"
+          className="pointer-events-none fixed inset-0 bg-[radial-gradient(ellipse_75%_60%_at_28%_18%,rgba(45,226,196,0.22),transparent_65%),radial-gradient(ellipse_65%_55%_at_82%_88%,rgba(200,255,77,0.18),transparent_60%)]"
+        />
+
+        <div className="relative z-10 flex-1 flex flex-col items-center justify-center text-center w-full">
+          <SplitLogoSplash mode="cinematic" size="loading" />
+        </div>
+
+        <div className="relative z-10 w-full max-w-[360px] mx-auto space-y-4 pt-5">
+          <button
+            type="button"
+            onClick={() => setStep('method')}
+            className={`${PRIMARY_BTN_CLASS} cursor-pointer`}
+          >
+            Get Started
+          </button>
+
+          <p className="text-center text-xs text-slate-400">
+            Already have an account?{' '}
+            <button
+              type="button"
+              onClick={() => setStep('method')}
+              className="font-bold text-[#c8ff4d] hover:underline cursor-pointer"
+            >
+              Log In
+            </button>
+          </p>
+        </div>
+      </div>
+    );
+  }
 
   return (
-    <div
-      className={`min-h-dvh relative overflow-x-hidden flex flex-col lg:justify-center lg:bg-[#0a0c0a] ${
-        isMobileSplash ? 'bg-[#0a0c0a]' : 'bg-[#eef4f1] dark:bg-[#0a0c0a]'
-      } text-[#0a0c0a] dark:text-white`}
-    >
+    <div className="min-h-dvh relative overflow-x-hidden flex flex-col lg:justify-center lg:bg-[#0a0c0a] bg-[#eef4f1] dark:bg-[#0a0c0a] text-[#0a0c0a] dark:text-white">
       {/* Mounted container for Firebase invisible reCAPTCHA (must NOT use display:none / hidden) */}
       <div id="dorar-recaptcha-container" />
 
-      {/* Previous web intro splash ambient radial glow (Carbon + Aqua + Lime) */}
+      {/* Desktop ambient radial glow (Carbon + Aqua + Lime) */}
       <div
-        className={`pointer-events-none fixed inset-0 ${
-          isMobileSplash ? 'block' : 'hidden lg:block'
-        } bg-[radial-gradient(ellipse_75%_60%_at_28%_18%,rgba(45,226,196,0.22),transparent_65%),radial-gradient(ellipse_65%_55%_at_82%_88%,rgba(200,255,77,0.18),transparent_60%)]`}
+        className="pointer-events-none fixed inset-0 hidden lg:block bg-[radial-gradient(ellipse_75%_60%_at_28%_18%,rgba(45,226,196,0.22),transparent_65%),radial-gradient(ellipse_65%_55%_at_82%_88%,rgba(200,255,77,0.18),transparent_60%)]"
         aria-hidden="true"
       />
-      {/* Mobile login form subtle canvas aura when past intro */}
-      {!isMobileSplash && (
-        <div
-          className="pointer-events-none fixed inset-0 lg:hidden bg-[radial-gradient(ellipse_75%_55%_at_25%_15%,rgba(45,226,196,0.20),transparent_65%),radial-gradient(ellipse_65%_55%_at_85%_85%,rgba(200,255,77,0.18),transparent_60%)] dark:bg-[radial-gradient(ellipse_75%_55%_at_25%_15%,rgba(45,226,196,0.16),transparent_65%),radial-gradient(ellipse_60%_50%_at_85%_85%,rgba(200,255,77,0.10),transparent_60%)]"
-          aria-hidden="true"
-        />
-      )}
+      {/* Mobile login form subtle canvas aura */}
+      <div
+        className="pointer-events-none fixed inset-0 lg:hidden bg-[radial-gradient(ellipse_75%_55%_at_25%_15%,rgba(45,226,196,0.20),transparent_65%),radial-gradient(ellipse_65%_55%_at_85%_85%,rgba(200,255,77,0.18),transparent_60%)] dark:bg-[radial-gradient(ellipse_75%_55%_at_25%_15%,rgba(45,226,196,0.16),transparent_65%),radial-gradient(ellipse_60%_50%_at_85%_85%,rgba(200,255,77,0.10),transparent_60%)]"
+        aria-hidden="true"
+      />
 
       {/* Centered unified layout: desktop shows dark splash canvas on left + clean form card moved right */}
       <div className="relative z-10 w-full flex-1 lg:flex-none lg:max-w-5xl lg:mx-auto lg:grid lg:grid-cols-[1fr_430px] lg:gap-12 xl:gap-16 lg:items-center lg:px-10 lg:py-10">
-        {/* DESKTOP LEFT: Clean centered Dorar Dammam emblem showcase (no top logo, no sliding text) */}
+        {/* DESKTOP LEFT: Clean centered Dorar Dammam emblem showcase */}
         <section className="dark hidden lg:flex flex-col items-center justify-center select-none pr-4 text-white">
           <AnimatedSplashLogo size="desktop" />
         </section>
 
-        {/* RIGHT SIDE (desktop card moved right, preserves user light/dark theme) / FULL MOBILE APP FLOW */}
-        <main className="w-full min-h-dvh lg:min-h-[620px] flex flex-col px-6 pt-[calc(max(env(safe-area-inset-top,0px),12px)+6px)] pb-[calc(max(env(safe-area-inset-bottom,0px),12px)+14px)] lg:p-8 lg:rounded-[36px] lg:bg-white/95 lg:dark:bg-[#141a17]/95 lg:backdrop-blur-md lg:border lg:border-[#cfddd6] lg:dark:border-[#26322c] lg:shadow-2xl lg:shadow-black/40">
-          {/* Top Bar: Hidden on mobile splash so no Dorar logo or Language switcher appears there */}
-          <div
-            className={`${
-              isMobileSplash ? 'hidden lg:flex' : 'flex'
-            } items-center justify-between gap-3 h-11 shrink-0 mb-2 lg:mb-3`}
-          >
+        {/* RIGHT SIDE (desktop card) / FULL MOBILE APP FLOW */}
+        <main className="w-full min-h-dvh lg:min-h-[620px] flex flex-col px-6 pt-[calc(max(env(safe-area-inset-top,0px),12px)+6px)] pb-[calc(max(env(safe-area-inset-bottom,0px),12px)+14px)] lg:px-6 lg:py-8">
+          {/* Top Bar */}
+          <div className="flex items-center justify-between gap-3 h-11 shrink-0 mb-2 lg:mb-3">
             {/* Mobile back button (only when inside Phone OTP step) */}
             <div className="lg:hidden flex items-center min-w-0">
               {step === 'phone' ? (
@@ -558,40 +581,6 @@ export const SignInScreen: React.FC<SignInScreenProps> = ({
 
 
 
-          {/* MOBILE ONLY: Clean Splash Screen — bare emblem + fixed DORAR DAMMAM + static CTA (no header, no slider) */}
-          {step === 'intro' && (
-            <div className="dark lg:hidden flex-1 flex flex-col justify-between pt-4 pb-1 select-none text-white relative">
-              <div className="flex-1 flex flex-col items-center justify-center text-center">
-                <AnimatedSplashLogo size="mobile" />
-              </div>
-
-              <div className="space-y-4 pt-5">
-                <button
-                  type="button"
-                  onClick={() => setStep('method')}
-                  className={PRIMARY_BTN_CLASS}
-                >
-                  Get Started
-                </button>
-
-                <p className="text-center text-xs text-slate-400">
-                  Already have an account?{' '}
-                  <button
-                    type="button"
-                    onClick={() => setStep('method')}
-                    className="font-bold text-[#c8ff4d] hover:underline"
-                  >
-                    Log In
-                  </button>
-                </p>
-              </div>
-            </div>
-          )}
-
-          {/* DESKTOP ALWAYS shows method card when step === 'intro' or 'method'; MOBILE shows method when step === 'method' */}
-          {step === 'intro' && (
-            <div className="hidden lg:flex flex-1 flex-col pt-1">{renderMethodContent()}</div>
-          )}
           {step === 'method' && (
             <div className="flex-1 flex flex-col pt-2 pb-1 lg:pt-1">{renderMethodContent()}</div>
           )}
@@ -646,7 +635,7 @@ export const AccessPendingScreen: React.FC<AccessPendingScreenProps> = ({
         className="pointer-events-none fixed inset-0 bg-[radial-gradient(ellipse_75%_55%_at_50%_-10%,rgba(45,226,196,0.20),transparent_65%),radial-gradient(ellipse_55%_45%_at_85%_95%,rgba(200,255,77,0.14),transparent_60%)]"
         aria-hidden="true"
       />
-      <div className="relative z-10 w-full max-w-md bg-white dark:bg-[#141a17] border border-[#cfddd6] dark:border-[#26322c] text-[#0a0c0a] dark:text-white rounded-[32px] p-6 sm:p-8 shadow-xl shadow-[#0a0c0a]/10 dark:shadow-black/50 space-y-5 animate-slide-in-up">
+      <div className="relative z-10 w-full max-w-md text-[#0a0c0a] dark:text-white space-y-5 animate-slide-in-up">
         <div className="flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5">
             <BrandLogo

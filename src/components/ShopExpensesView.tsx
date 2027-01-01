@@ -230,6 +230,8 @@ export const ShopExpensesView: React.FC<ShopExpensesViewProps> = ({
         </div>
       </div>
 
+      <div className="space-y-4 lg:grid lg:grid-cols-12 lg:gap-6 lg:items-start lg:space-y-0">
+        <div className="space-y-3 lg:col-span-4 lg:sticky lg:top-20">
       {/* Unified Date / Month Picker */}
       {viewMode === 'day' ? (
         <DatePickerBar
@@ -251,9 +253,9 @@ export const ShopExpensesView: React.FC<ShopExpensesViewProps> = ({
         />
       )}
 
-      {/* Interactive Summary Switcher (replaces redundant Day | Month toggle) */}
+      {/* Interactive Summary Cards (replaces redundant Day | Month toggle) */}
       <div
-        className="grid grid-cols-2 gap-2.5"
+        className="grid grid-cols-2 lg:grid-cols-1 gap-3"
         role="tablist"
         aria-label="Expense period"
       >
@@ -262,23 +264,16 @@ export const ShopExpensesView: React.FC<ShopExpensesViewProps> = ({
           role="tab"
           aria-selected={viewMode === 'day'}
           onClick={() => setViewMode('day')}
-          className={`text-left rounded-2xl p-3.5 border transition-colors cursor-pointer ${
+          className={`text-left rounded-2xl p-3.5 border transition-all cursor-pointer ${
             viewMode === 'day'
-              ? 'bg-white dark:bg-[#141A17] border-[#0e7562] dark:border-[#c8ff4d]'
-              : 'bg-white/70 dark:bg-[#141A17]/70 border-[#cfddd6] dark:border-[#26322c] hover:bg-white dark:hover:bg-[#141A17]'
+              ? 'bg-white dark:bg-[#141A17] border-[#0e7562] dark:border-[#c8ff4d] ring-1 ring-[#0e7562]/20 dark:ring-[#c8ff4d]/25'
+              : 'bg-white/70 dark:bg-[#141A17]/70 border-[#cfddd6] dark:border-[#26322c] hover:border-[#0e7562]/50 dark:hover:border-[#c8ff4d]/50'
           }`}
         >
           <div className="flex items-center justify-between gap-2">
             <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
               {dayLabel}
             </span>
-            <span
-              className={`w-2 h-2 rounded-full shrink-0 ${
-                viewMode === 'day'
-                  ? 'bg-[#0e7562] dark:bg-[#c8ff4d]'
-                  : 'bg-transparent'
-              }`}
-            />
           </div>
           <div className="mt-1 text-lg font-num font-bold text-[#141A17] dark:text-white truncate">
             {fmtSAR(dayTotal)}
@@ -293,23 +288,16 @@ export const ShopExpensesView: React.FC<ShopExpensesViewProps> = ({
           role="tab"
           aria-selected={viewMode === 'month'}
           onClick={() => setViewMode('month')}
-          className={`text-left rounded-2xl p-3.5 border transition-colors cursor-pointer ${
+          className={`text-left rounded-2xl p-3.5 border transition-all cursor-pointer ${
             viewMode === 'month'
-              ? 'bg-white dark:bg-[#141A17] border-[#0e7562] dark:border-[#c8ff4d]'
-              : 'bg-white/70 dark:bg-[#141A17]/70 border-[#cfddd6] dark:border-[#26322c] hover:bg-white dark:hover:bg-[#141A17]'
+              ? 'bg-white dark:bg-[#141A17] border-[#0e7562] dark:border-[#c8ff4d] ring-1 ring-[#0e7562]/20 dark:ring-[#c8ff4d]/25'
+              : 'bg-white/70 dark:bg-[#141A17]/70 border-[#cfddd6] dark:border-[#26322c] hover:border-[#0e7562]/50 dark:hover:border-[#c8ff4d]/50'
           }`}
         >
           <div className="flex items-center justify-between gap-2">
             <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
               {monthLabel}
             </span>
-            <span
-              className={`w-2 h-2 rounded-full shrink-0 ${
-                viewMode === 'month'
-                  ? 'bg-[#0e7562] dark:bg-[#c8ff4d]'
-                  : 'bg-transparent'
-              }`}
-            />
           </div>
           <div className="mt-1 text-lg font-num font-bold text-[#0e7562] dark:text-[#c8ff4d] truncate">
             {fmtSAR(monthTotal)}
@@ -320,9 +308,11 @@ export const ShopExpensesView: React.FC<ShopExpensesViewProps> = ({
         </button>
       </div>
 
+        </div>
+
       {/* Expense List */}
-      <section className="rounded-2xl bg-white dark:bg-[#141A17] border border-[#cfddd6] dark:border-[#26322c] overflow-hidden">
-        <div className="px-4 py-2.5 border-b border-[#e2ece7] dark:border-[#26322c] flex items-center justify-between gap-2 text-xs">
+      <section className="lg:col-span-8 rounded-2xl bg-white dark:bg-[#141A17] border border-[#cfddd6] dark:border-[#26322c] overflow-hidden">
+        <div className="px-4 py-3 border-b border-[#e2ece7] dark:border-[#26322c] flex items-center justify-between gap-2 text-xs">
           <span className="font-semibold text-slate-500 dark:text-slate-400 truncate">
             {viewMode === 'day' ? dayLabel : monthLabel} · {visibleList.length}{' '}
             {visibleList.length === 1 ? 'entry' : 'entries'}
@@ -341,7 +331,7 @@ export const ShopExpensesView: React.FC<ShopExpensesViewProps> = ({
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder="Search note or date..."
-                className="w-full min-h-[38px] pl-9 pr-3 rounded-xl bg-[#f4f8f6] dark:bg-[#0f1512] border border-[#dce6e0] dark:border-[#26322c] text-sm text-[#141A17] dark:text-white placeholder:text-slate-400"
+                className="w-full min-h-[40px] pl-9 pr-3 rounded-xl bg-[#f4f8f6] dark:bg-[#0f1512] border border-[#dce6e0] dark:border-[#26322c] text-sm text-[#141A17] dark:text-white placeholder:text-slate-400"
               />
             </label>
           </div>
@@ -349,7 +339,7 @@ export const ShopExpensesView: React.FC<ShopExpensesViewProps> = ({
 
         {visibleList.length === 0 ? (
           <div className="px-4 py-10 text-center space-y-2">
-            <div className="w-11 h-11 rounded-2xl bg-[#eef4f1] dark:bg-[#1c2420] text-slate-400 mx-auto flex items-center justify-center">
+            <div className="w-11 h-11 rounded-2xl bg-[#e2ece7]/70 dark:bg-[#1c2420] text-slate-400 mx-auto flex items-center justify-center">
               <Receipt className="w-5 h-5" />
             </div>
             <p className="text-sm font-semibold text-[#141A17] dark:text-white">
@@ -374,7 +364,7 @@ export const ShopExpensesView: React.FC<ShopExpensesViewProps> = ({
                   className="px-4 py-3 flex items-center justify-between gap-3"
                 >
                   <div className="flex items-center gap-3 min-w-0">
-                    <div className="w-10 h-10 rounded-xl bg-[#eef4f1] dark:bg-[#1c2420] text-[#0e7562] dark:text-[#c8ff4d] flex flex-col items-center justify-center shrink-0 leading-none">
+                    <div className="w-10 h-10 rounded-xl bg-[#e2ece7]/70 dark:bg-[#1c2420] text-[#0e7562] dark:text-[#c8ff4d] flex flex-col items-center justify-center shrink-0 leading-none">
                       <span className="text-xs font-num font-bold">{dt.day}</span>
                       <span className="text-[9px] font-semibold uppercase mt-0.5 text-slate-500 dark:text-slate-400">
                         {dt.month}
@@ -410,6 +400,7 @@ export const ShopExpensesView: React.FC<ShopExpensesViewProps> = ({
           </div>
         )}
       </section>
+      </div>
 
       {/* Add Shop Expense Modal */}
       {showAddModal && (
@@ -423,7 +414,7 @@ export const ShopExpensesView: React.FC<ShopExpensesViewProps> = ({
           <form
             onClick={(e) => e.stopPropagation()}
             onSubmit={handleSubmit}
-            className="w-full sm:max-w-md bg-white dark:bg-[#141A17] border-t sm:border border-[#cfddd6] dark:border-[#26322c] rounded-t-3xl sm:rounded-2xl p-5 pb-[calc(20px+env(safe-area-inset-bottom,0px))] sm:pb-5 space-y-4 shadow-2xl"
+            className="w-full sm:max-w-md bg-white dark:bg-[#141A17] border-t sm:border border-[#cfddd6] dark:border-[#26322c] rounded-t-2xl sm:rounded-2xl p-5 pb-[calc(20px+env(safe-area-inset-bottom,0px))] sm:pb-5 space-y-4 shadow-2xl"
           >
             <div className="flex items-center justify-between gap-2">
               <div>

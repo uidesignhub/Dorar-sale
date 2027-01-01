@@ -472,30 +472,40 @@ export const SalesmanDeliveriesView: React.FC<SalesmanDeliveriesViewProps> = ({
       </div>
 
       {/* Mode Switcher: Deliveries vs Route / Beat Plan */}
-      <div className="grid grid-cols-2 gap-1 p-1 rounded-2xl bg-[#e2ece7] dark:bg-[#1c2420]">
+      <div
+        role="tablist"
+        aria-label="Deliveries view"
+        className="flex items-center gap-5 overflow-x-auto no-scrollbar shadow-[inset_0_-1px_0_0_#dce6e0] dark:shadow-[inset_0_-1px_0_0_#24302a]"
+      >
         <button
           type="button"
+          role="tab"
+          aria-selected={sectionView === 'deliveries'}
           onClick={() => setSectionView('deliveries')}
-          className={`min-h-[40px] px-3 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition-all ${
+          className={`pb-2.5 pt-1 text-[13px] border-b-2 bg-transparent flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
             sectionView === 'deliveries'
-              ? 'bg-white dark:bg-[#0a0c0a] text-[#0e7562] dark:text-[#c8ff4d] shadow-xs'
-              : 'text-slate-600 dark:text-slate-400'
+              ? 'border-[#0e7562] dark:border-[#c8ff4d] text-[#141A17] dark:text-white font-bold'
+              : 'border-transparent text-slate-500 dark:text-slate-400 hover:text-[#141A17] dark:hover:text-slate-200 font-medium'
           }`}
         >
-          <Truck className="w-3.5 h-3.5" />
-          <span>Deliveries ({counts.pending})</span>
+          <Truck className="w-3.5 h-3.5 shrink-0" />
+          <span>Deliveries</span>
+          <span className="font-num text-[12px] opacity-75">{counts.pending}</span>
         </button>
         <button
           type="button"
+          role="tab"
+          aria-selected={sectionView === 'beat'}
           onClick={() => setSectionView('beat')}
-          className={`min-h-[40px] px-3 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition-all ${
+          className={`pb-2.5 pt-1 text-[13px] border-b-2 bg-transparent flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
             sectionView === 'beat'
-              ? 'bg-white dark:bg-[#0a0c0a] text-[#0e7562] dark:text-[#c8ff4d] shadow-xs'
-              : 'text-slate-600 dark:text-slate-400'
+              ? 'border-[#0e7562] dark:border-[#c8ff4d] text-[#141A17] dark:text-white font-bold'
+              : 'border-transparent text-slate-500 dark:text-slate-400 hover:text-[#141A17] dark:hover:text-slate-200 font-medium'
           }`}
         >
-          <Route className="w-3.5 h-3.5" />
-          <span>Beat Plan ({beatCustomers.length})</span>
+          <Route className="w-3.5 h-3.5 shrink-0" />
+          <span>Beat Plan</span>
+          <span className="font-num text-[12px] opacity-75">{beatCustomers.length}</span>
         </button>
       </div>
 
@@ -1256,7 +1266,7 @@ export const SalesmanDeliveriesView: React.FC<SalesmanDeliveriesViewProps> = ({
       {/* Delivery Completion Modal (with Paid / Transfer / Pending + Invoice Upload) */}
       {completeTarget && completeCalc && (
         <div className="fixed inset-0 z-[80] bg-black/60 backdrop-blur-xs flex items-end sm:items-center justify-center p-3 pb-[calc(84px+env(safe-area-inset-bottom,0px))] sm:p-4">
-          <div className="w-full max-w-sm max-h-[calc(100dvh-108px)] sm:max-h-[92vh] overflow-y-auto bg-white dark:bg-[#141A17] border border-[#cfddd6] dark:border-[#26322c] rounded-3xl p-5 space-y-4 shadow-2xl">
+          <div className="w-full max-w-sm max-h-[calc(100dvh-108px)] sm:max-h-[92vh] overflow-y-auto bg-white dark:bg-[#141A17] border border-[#cfddd6] dark:border-[#26322c] rounded-2xl p-5 space-y-4 shadow-2xl">
             <div className="flex items-start justify-between gap-2">
               <div className="min-w-0">
                 <h3 className="text-base font-bold text-[#141A17] dark:text-white">
@@ -1479,7 +1489,7 @@ export const SalesmanDeliveriesView: React.FC<SalesmanDeliveriesViewProps> = ({
           onClick={() => setPreviewPhoto(null)}
         >
           <div
-            className="w-full max-w-md bg-white dark:bg-[#141A17] rounded-3xl overflow-hidden shadow-2xl border border-[#cfddd6] dark:border-[#26322c]"
+            className="w-full max-w-md bg-white dark:bg-[#141A17] rounded-2xl overflow-hidden shadow-2xl border border-[#cfddd6] dark:border-[#26322c]"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between px-4 py-3 border-b border-[#e2ece7] dark:border-[#26322c]">
@@ -1515,7 +1525,7 @@ export const SalesmanDeliveriesView: React.FC<SalesmanDeliveriesViewProps> = ({
           <form
             onSubmit={(e) => void handleSaveVisit(e)}
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-sm max-h-[calc(100dvh-108px)] sm:max-h-[88vh] overflow-y-auto bg-white dark:bg-[#141A17] border border-[#cfddd6] dark:border-[#26322c] rounded-3xl p-5 space-y-4 shadow-2xl"
+            className="w-full max-w-sm max-h-[calc(100dvh-108px)] sm:max-h-[88vh] overflow-y-auto bg-white dark:bg-[#141A17] border border-[#cfddd6] dark:border-[#26322c] rounded-2xl p-5 space-y-4 shadow-2xl"
           >
             <div className="flex items-center justify-between gap-2">
               <h3 className="text-base font-bold text-[#141A17] dark:text-white">

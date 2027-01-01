@@ -121,7 +121,7 @@ export const AccountsHubView: React.FC<AccountsHubViewProps> = ({ onNavigate }) 
   return (
     <div className="space-y-4">
       {/* Carbon + Moss Shade + Aqua Glow Focal Hero Card */}
-      <section className="relative overflow-hidden bg-gradient-to-b from-[#133126] via-[#1c2420] to-[#0a0c0a] border border-[#2de2c4]/25 text-white rounded-3xl p-4 sm:p-6 space-y-4 shadow-lg shadow-black/25">
+      <section className="relative overflow-hidden bg-gradient-to-b from-[#133126] via-[#1c2420] to-[#0a0c0a] border border-[#2de2c4]/25 text-white rounded-2xl p-4 sm:p-6 space-y-4 shadow-lg shadow-black/25">
         <div
           className="pointer-events-none absolute -top-20 left-1/3 w-72 h-44 rounded-full bg-[#2de2c4]/18 blur-3xl"
           aria-hidden="true"
@@ -185,7 +185,7 @@ export const AccountsHubView: React.FC<AccountsHubViewProps> = ({ onNavigate }) 
               key={id}
               type="button"
               onClick={() => onNavigate(id)}
-              className="group w-full h-full text-start bg-white dark:bg-[#141A17] border border-[#dce6e0] dark:border-[#24302a] hover:border-[#0e7562]/40 dark:hover:border-[#c8ff4d]/40 rounded-2xl p-4 flex items-center gap-3.5 transition-colors"
+              className="group w-full h-full text-start rounded-2xl bg-white dark:bg-[#141A17] border border-[#dce6e0] dark:border-[#24302a] hover:border-[#0e7562]/45 dark:hover:border-[#c8ff4d]/45 p-3.5 sm:p-4 flex items-center gap-3.5 shadow-[0_1px_2px_rgba(16,24,20,0.03)] active:scale-[0.99] transition-all cursor-pointer"
             >
               <div className="w-11 h-11 rounded-xl bg-[#eef4f1] dark:bg-[#1c2420] text-[#0e7562] dark:text-[#c8ff4d] border border-[#dce6e0] dark:border-[#24302a] flex flex-col items-center justify-center shrink-0 transition-transform group-hover:scale-[1.03]">
                 <Icon className="w-[18px] h-[18px]" />

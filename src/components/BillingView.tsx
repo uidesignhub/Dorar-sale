@@ -1195,26 +1195,26 @@ export const BillingView: React.FC<BillingViewProps> = ({
   const refCount = [poRefNo, deliveryNoteNo, reference, bankDetails].filter(Boolean).length;
 
   return (
-    <div className="max-w-4xl mx-auto space-y-4 pb-24 lg:pb-8">
+    <div className="w-full space-y-4 pb-24 md:pb-8">
       {/* Compact 2-Row Header */}
       <div className="space-y-2.5">
-        {/* Row 1: WH/Shop toggle + New/Invoices toggle on one crisp line */}
-        <div className="flex items-center justify-between gap-2">
+        {/* Row 1: WH/Shop toggle + New/Invoices toggle on one crisp underline rail */}
+        <div className="flex items-end justify-between gap-4 shadow-[inset_0_-1px_0_0_#dce6e0] dark:shadow-[inset_0_-1px_0_0_#24302a]">
           {!editingId && viewMode === 'form' ? (
             <div
               role="tablist"
               aria-label="Sheet selector"
-              className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-white dark:bg-[#141A17] border border-[#cfddd6] dark:border-[#26322c] shrink-0"
+              className="flex items-center gap-4 shrink-0"
             >
               <button
                 type="button"
                 role="tab"
                 aria-selected={sheet === 'warehouse'}
                 onClick={() => handleSheetSwitch('warehouse')}
-                className={`min-h-[34px] px-2.5 sm:px-3 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition-all whitespace-nowrap cursor-pointer ${
+                className={`pb-2.5 pt-1 text-[13px] border-b-2 bg-transparent flex items-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer ${
                   sheet === 'warehouse'
-                    ? 'bg-[#c8ff4d] text-[#0a0c0a] shadow-xs'
-                    : 'text-slate-500 dark:text-slate-400 hover:text-[#141A17] dark:hover:text-white'
+                    ? 'border-[#0e7562] dark:border-[#c8ff4d] text-[#141A17] dark:text-white font-bold'
+                    : 'border-transparent text-slate-500 dark:text-slate-400 hover:text-[#141A17] dark:hover:text-slate-200 font-medium'
                 }`}
               >
                 <Warehouse className="w-3.5 h-3.5 shrink-0" />
@@ -1226,10 +1226,10 @@ export const BillingView: React.FC<BillingViewProps> = ({
                 role="tab"
                 aria-selected={sheet === 'shop'}
                 onClick={() => handleSheetSwitch('shop')}
-                className={`min-h-[34px] px-2.5 sm:px-3 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition-all whitespace-nowrap cursor-pointer ${
+                className={`pb-2.5 pt-1 text-[13px] border-b-2 bg-transparent flex items-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer ${
                   sheet === 'shop'
-                    ? 'bg-[#c8ff4d] text-[#0a0c0a] shadow-xs'
-                    : 'text-slate-500 dark:text-slate-400 hover:text-[#141A17] dark:hover:text-white'
+                    ? 'border-[#0e7562] dark:border-[#c8ff4d] text-[#141A17] dark:text-white font-bold'
+                    : 'border-transparent text-slate-500 dark:text-slate-400 hover:text-[#141A17] dark:hover:text-slate-200 font-medium'
                 }`}
               >
                 <Store className="w-3.5 h-3.5 shrink-0" />
@@ -1237,36 +1237,38 @@ export const BillingView: React.FC<BillingViewProps> = ({
               </button>
             </div>
           ) : editingId ? (
-            <div className="flex items-center gap-1.5 min-w-0">
+            <div className="pb-2 flex items-center gap-1.5 min-w-0">
               <span className="text-xs font-num font-bold text-[#141A17] dark:text-[#c8ff4d] truncate">
                 {invoiceNo}
               </span>
               <button
                 type="button"
                 onClick={resetForm}
-                className="min-h-[32px] px-2.5 rounded-full bg-transparent text-slate-500 dark:text-slate-300 hover:bg-[#eef4f1] dark:hover:bg-white/10 text-xs font-semibold whitespace-nowrap cursor-pointer"
+                className="min-h-[28px] px-2 rounded-lg bg-transparent text-slate-500 dark:text-slate-300 hover:bg-[#eef4f1] dark:hover:bg-white/10 text-xs font-semibold whitespace-nowrap cursor-pointer"
               >
                 Cancel
               </button>
             </div>
           ) : (
-            <p className="text-xs font-semibold text-slate-500 dark:text-slate-400 truncate">
+            <p className="pb-2.5 text-xs font-semibold text-slate-500 dark:text-slate-400 truncate">
               {sheet === 'shop' ? 'Shop' : 'WH'} · {activePeriodInvoiceCount} {t('invoices')}
             </p>
           )}
 
           <div
-            className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-[#e2ece7] dark:bg-[#1c2420] shrink-0"
+            className="flex items-center gap-4 shrink-0"
             role="tablist"
             aria-label="Billing view"
           >
             <button
               type="button"
+              role="tab"
+              aria-selected={viewMode === 'form'}
               onClick={() => setViewMode('form')}
-              className={`min-h-[34px] px-2.5 sm:px-3 rounded-lg text-xs font-bold transition-all whitespace-nowrap cursor-pointer ${
+              className={`pb-2.5 pt-1 text-[13px] border-b-2 bg-transparent transition-colors whitespace-nowrap cursor-pointer ${
                 viewMode === 'form'
-                  ? 'bg-white dark:bg-[#0a0c0a] text-[#0a0c0a] dark:text-[#c8ff4d] shadow-xs'
-                  : 'text-slate-500 dark:text-slate-400'
+                  ? 'border-[#0e7562] dark:border-[#c8ff4d] text-[#141A17] dark:text-white font-bold'
+                  : 'border-transparent text-slate-500 dark:text-slate-400 hover:text-[#141A17] dark:hover:text-slate-200 font-medium'
               }`}
             >
               <span className="sm:hidden">New</span>
@@ -1274,15 +1276,17 @@ export const BillingView: React.FC<BillingViewProps> = ({
             </button>
             <button
               type="button"
+              role="tab"
+              aria-selected={viewMode === 'list'}
               onClick={() => setViewMode('list')}
-              className={`min-h-[34px] px-2.5 sm:px-3 rounded-lg text-xs font-bold transition-all whitespace-nowrap flex items-center justify-center gap-1 cursor-pointer ${
+              className={`pb-2.5 pt-1 text-[13px] border-b-2 bg-transparent transition-colors whitespace-nowrap flex items-center gap-1 cursor-pointer ${
                 viewMode === 'list'
-                  ? 'bg-white dark:bg-[#0a0c0a] text-[#0a0c0a] dark:text-[#c8ff4d] shadow-xs'
-                  : 'text-slate-500 dark:text-slate-400'
+                  ? 'border-[#0e7562] dark:border-[#c8ff4d] text-[#141A17] dark:text-white font-bold'
+                  : 'border-transparent text-slate-500 dark:text-slate-400 hover:text-[#141A17] dark:hover:text-slate-200 font-medium'
               }`}
             >
               <span>{t('invoices')}</span>
-              <span className="font-num opacity-75">{activePeriodInvoiceCount}</span>
+              <span className="font-num text-[12px] opacity-75">{activePeriodInvoiceCount}</span>
             </button>
           </div>
         </div>
@@ -1828,17 +1832,19 @@ export const BillingView: React.FC<BillingViewProps> = ({
                 </button>
 
                 <div
-                  className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-[#e2ece7] dark:bg-[#1c2420]"
-                  role="group"
+                  className="flex items-center gap-4 shadow-[inset_0_-1px_0_0_#dce6e0] dark:shadow-[inset_0_-1px_0_0_#24302a]"
+                  role="tablist"
                   aria-label="Item entry mode"
                 >
                   <button
                     type="button"
+                    role="tab"
+                    aria-selected={itemViewMode === 'quick'}
                     onClick={() => setItemViewMode('quick')}
-                    className={`min-h-[34px] px-2.5 rounded-lg text-xs font-bold flex items-center gap-1 transition-all ${
+                    className={`pb-1.5 pt-0.5 text-[12px] border-b-2 bg-transparent flex items-center gap-1 transition-colors cursor-pointer ${
                       itemViewMode === 'quick'
-                        ? 'bg-white dark:bg-[#0a0c0a] text-[#0e7562] dark:text-[#c8ff4d] shadow-xs'
-                        : 'text-slate-500 dark:text-slate-400'
+                        ? 'border-[#0e7562] dark:border-[#c8ff4d] text-[#141A17] dark:text-white font-bold'
+                        : 'border-transparent text-slate-500 dark:text-slate-400 font-medium'
                     }`}
                   >
                     <LayoutGrid className="w-3.5 h-3.5" />
@@ -1846,11 +1852,13 @@ export const BillingView: React.FC<BillingViewProps> = ({
                   </button>
                   <button
                     type="button"
+                    role="tab"
+                    aria-selected={itemViewMode === 'table'}
                     onClick={() => setItemViewMode('table')}
-                    className={`min-h-[34px] px-2.5 rounded-lg text-xs font-bold flex items-center gap-1 transition-all ${
+                    className={`pb-1.5 pt-0.5 text-[12px] border-b-2 bg-transparent flex items-center gap-1 transition-colors cursor-pointer ${
                       itemViewMode === 'table'
-                        ? 'bg-white dark:bg-[#0a0c0a] text-[#0e7562] dark:text-[#c8ff4d] shadow-xs'
-                        : 'text-slate-500 dark:text-slate-400'
+                        ? 'border-[#0e7562] dark:border-[#c8ff4d] text-[#141A17] dark:text-white font-bold'
+                        : 'border-transparent text-slate-500 dark:text-slate-400 font-medium'
                     }`}
                   >
                     <Table2 className="w-3.5 h-3.5" />
@@ -2383,7 +2391,7 @@ export const BillingView: React.FC<BillingViewProps> = ({
                     value={offer}
                     onFocus={(e) => e.target.select()}
                     onChange={(e) => setOffer(sanitizeDecimalInput(e.target.value))}
-                    className="w-full min-h-[36px] px-2 rounded-lg bg-[#222c27] border border-[#1e5846] text-xs font-num font-bold text-white"
+                    className="w-full min-h-[36px] px-2 rounded-xl bg-[#222c27] border border-[#1e5846] text-xs font-num font-bold text-white"
                   />
                 </div>
                 <div>
@@ -2396,7 +2404,7 @@ export const BillingView: React.FC<BillingViewProps> = ({
                     value={discountIncVat}
                     onFocus={(e) => e.target.select()}
                     onChange={(e) => setDiscountIncVat(sanitizeDecimalInput(e.target.value))}
-                    className="w-full min-h-[36px] px-2 rounded-lg bg-[#222c27] border border-[#1e5846] text-xs font-num font-bold text-white"
+                    className="w-full min-h-[36px] px-2 rounded-xl bg-[#222c27] border border-[#1e5846] text-xs font-num font-bold text-white"
                   />
                 </div>
                 <div className="rounded-xl bg-white/6 px-2.5 py-2">
@@ -2421,7 +2429,7 @@ export const BillingView: React.FC<BillingViewProps> = ({
                     step="0.01"
                     value={roundOff}
                     onChange={(e) => setRoundOff(e.target.value)}
-                    className="w-full min-h-[36px] px-2 rounded-lg bg-[#222c27] border border-[#1e5846] text-xs font-num font-bold text-white"
+                    className="w-full min-h-[36px] px-2 rounded-xl bg-[#222c27] border border-[#1e5846] text-xs font-num font-bold text-white"
                   />
                 </div>
               </div>
@@ -2623,7 +2631,7 @@ export const BillingView: React.FC<BillingViewProps> = ({
               value={listSearch}
               onChange={(e) => setListSearch(e.target.value)}
               placeholder="Search Invoice No, Customer, Salesman, PO Ref..."
-              className="w-full min-h-[44px] ps-10 pe-3 rounded-2xl bg-white dark:bg-[#141A17] border border-[#cfddd6] dark:border-[#26322c] text-sm text-[#141A17] dark:text-white focus:outline-none focus:ring-2 focus:ring-[#c8ff4d]/40"
+              className="w-full min-h-[44px] ps-10 pe-3 rounded-xl bg-white dark:bg-[#141A17] border border-[#cfddd6] dark:border-[#26322c] text-sm text-[#141A17] dark:text-white focus:outline-none focus:ring-2 focus:ring-[#c8ff4d]/40"
             />
           </div>
 
@@ -3015,7 +3023,7 @@ export const BillingView: React.FC<BillingViewProps> = ({
                                       setReassigningId(null);
                                     }
                                   }}
-                                  className="min-h-[32px] px-2 py-1 rounded-lg bg-white dark:bg-[#141A17] border border-[#cfddd6] dark:border-[#314139] text-[11px] font-bold text-[#141A17] dark:text-white focus:outline-none focus:ring-2 focus:ring-[#c8ff4d]/40 disabled:opacity-60"
+                                  className="min-h-[32px] px-2 py-1 rounded-xl bg-white dark:bg-[#141A17] border border-[#cfddd6] dark:border-[#314139] text-[11px] font-bold text-[#141A17] dark:text-white focus:outline-none focus:ring-2 focus:ring-[#c8ff4d]/40 disabled:opacity-60"
                                 >
                                   <option value="">Assign salesman…</option>
                                   {reps.map((r) => (
@@ -3267,7 +3275,7 @@ export const BillingView: React.FC<BillingViewProps> = ({
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-md sm:max-w-lg max-h-[calc(100dvh-100px)] sm:max-h-[90vh] overflow-y-auto bg-white dark:bg-[#141A17] text-[#141A17] dark:text-white border border-[#dce6e0] dark:border-[#24302a] rounded-3xl p-2.5 sm:p-3 shadow-2xl print:max-h-none print:overflow-visible print:shadow-none print:border-0 print:bg-white print:text-[#141A17] print:rounded-none print:max-w-none print:p-6"
+            className="w-full max-w-md sm:max-w-lg max-h-[calc(100dvh-100px)] sm:max-h-[90vh] overflow-y-auto bg-white dark:bg-[#141A17] text-[#141A17] dark:text-white border border-[#dce6e0] dark:border-[#24302a] rounded-2xl p-2.5 sm:p-3 shadow-2xl print:max-h-none print:overflow-visible print:shadow-none print:border-0 print:bg-white print:text-[#141A17] print:rounded-none print:max-w-none print:p-6"
           >
             {/* Rounded Top Dorar Hero Header */}
             <div className="relative overflow-hidden rounded-2xl bg-gradient-to-b from-[#133126] via-[#1c2420] to-[#0a0c0a] border border-[#2de2c4]/20 text-white p-4 sm:p-5 space-y-4 print:bg-none print:border-0 print:text-[#141A17] print:rounded-none print:p-0 print:pb-4 print:border-b print:border-slate-300 print:space-y-2">
@@ -3539,7 +3547,7 @@ export const BillingView: React.FC<BillingViewProps> = ({
           onClick={() => setProofPreview(null)}
         >
           <div
-            className="w-full max-w-md bg-white dark:bg-[#141A17] rounded-3xl overflow-hidden shadow-2xl border border-[#cfddd6] dark:border-[#26322c]"
+            className="w-full max-w-md bg-white dark:bg-[#141A17] rounded-2xl overflow-hidden shadow-2xl border border-[#cfddd6] dark:border-[#26322c]"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between px-4 py-3 border-b border-[#e2ece7] dark:border-[#26322c]">
@@ -3571,7 +3579,7 @@ export const BillingView: React.FC<BillingViewProps> = ({
           onClick={() => !settlingPending && setSettleTarget(null)}
         >
           <div
-            className="w-full max-w-sm bg-white dark:bg-[#141A17] rounded-3xl p-5 space-y-4 shadow-2xl border border-[#cfddd6] dark:border-[#26322c]"
+            className="w-full max-w-sm bg-white dark:bg-[#141A17] rounded-2xl p-5 space-y-4 shadow-2xl border border-[#cfddd6] dark:border-[#26322c]"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-start justify-between gap-2">

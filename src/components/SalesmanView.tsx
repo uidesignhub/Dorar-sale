@@ -819,13 +819,13 @@ export const SalesmanView: React.FC<SalesmanViewProps> = ({
         ariaLabel="Report date"
       />
 
-      {/* Hero Summary Card — Qty Sold Highlighted (Collection is Admin Only) */}
-      <section className="relative overflow-hidden bg-gradient-to-b from-[#133126] via-[#1c2420] to-[#0a0c0a] border border-[#2de2c4]/25 text-white rounded-[28px] p-5 space-y-4 shadow-lg shadow-black/25">
+      {/* Hero Summary Card — Qty Sold Highlighted (stacked mobile, horizontal desktop) */}
+      <section className="relative overflow-hidden bg-gradient-to-b lg:bg-gradient-to-r from-[#133126] via-[#1c2420] to-[#0a0c0a] border border-[#2de2c4]/25 text-white rounded-2xl p-5 lg:px-6 lg:py-5 space-y-4 lg:space-y-0 lg:grid lg:grid-cols-12 lg:items-center lg:gap-6 shadow-lg shadow-black/25">
         <div
           className="pointer-events-none absolute -top-20 left-1/3 w-64 h-40 rounded-full bg-[#2de2c4]/18 blur-3xl"
           aria-hidden="true"
         />
-        <div className="relative flex flex-wrap items-end justify-between gap-3">
+        <div className="relative flex flex-wrap items-end justify-between gap-3 lg:col-span-5">
           <div>
             <p className="text-xs font-semibold text-[#2de2c4] flex items-center gap-1.5">
               <Package className="w-3.5 h-3.5" />
@@ -874,7 +874,7 @@ export const SalesmanView: React.FC<SalesmanViewProps> = ({
         </div>
 
         {/* Clickable Counts & Breakdown Cards (Sales Total is Admin Only) */}
-        <div className="relative grid grid-cols-2 sm:grid-cols-4 gap-2.5 pt-2 border-t border-white/10">
+        <div className="relative grid grid-cols-2 sm:grid-cols-4 gap-2.5 pt-2 border-t border-white/10 lg:border-t-0 lg:border-s lg:border-white/10 lg:ps-6 lg:pt-0 lg:col-span-7">
           <button
             type="button"
             onClick={() => {
@@ -967,7 +967,7 @@ export const SalesmanView: React.FC<SalesmanViewProps> = ({
 
         {/* Monthly Target Progress + Shift & Pending Visits Strip */}
         {(targetQty > 0 || todayCollectionsTotal > 0 || pendingDeliveriesCount > 0 || todayAttendance) && (
-          <div className="relative pt-3 border-t border-white/10 space-y-2.5">
+          <div className="relative pt-3 border-t border-white/10 space-y-2.5 lg:col-span-12 lg:mt-4">
             {targetQty > 0 && (
               <div className="space-y-1.5">
                 <div className="flex items-center justify-between gap-2 text-[11px]">
@@ -1027,9 +1027,9 @@ export const SalesmanView: React.FC<SalesmanViewProps> = ({
         )}
       </section>
 
-      {/* Quick Field Operations Hub (mobile/tablet only — desktop uses sidebar) */}
+      {/* Quick Field Operations Hub (mobile only — desktop uses sidebar) */}
       {onNavigate && (
-        <section className="lg:hidden grid grid-cols-3 sm:grid-cols-5 gap-2">
+        <section className="md:hidden grid grid-cols-3 sm:grid-cols-5 gap-2">
           {(allowedPages?.deliveries !== false) && (
             <button
               type="button"
@@ -1154,7 +1154,11 @@ export const SalesmanView: React.FC<SalesmanViewProps> = ({
 
         {/* Status Filter Tabs (All / Pending / Paid / Transfer) + Client Search */}
         <div className="space-y-2.5">
-          <div className="grid grid-cols-4 gap-1 p-1 rounded-2xl bg-[#e2ece7] dark:bg-[#1c2420]">
+          <div
+            role="tablist"
+            aria-label="Filter salesman bills"
+            className="flex items-center gap-5 overflow-x-auto no-scrollbar shadow-[inset_0_-1px_0_0_#dce6e0] dark:shadow-[inset_0_-1px_0_0_#24302a]"
+          >
             {(
               [
                 {
@@ -1162,30 +1166,28 @@ export const SalesmanView: React.FC<SalesmanViewProps> = ({
                   label: t('all'),
                   count: nonReturnBills.length,
                   activeClass:
-                    'bg-[#0a0c0a] text-white dark:bg-white dark:text-[#0a0c0a] shadow-xs',
-                  badgeClass:
-                    'bg-white/20 text-white dark:bg-[#0a0c0a]/15 dark:text-[#0a0c0a]',
+                    'border-[#0e7562] dark:border-[#c8ff4d] text-[#141A17] dark:text-white font-bold',
                 },
                 {
                   id: 'pending',
                   label: t('pending'),
                   count: metrics.pendingCount,
-                  activeClass: 'bg-amber-400 text-[#0a0c0a] shadow-xs',
-                  badgeClass: 'bg-[#0a0c0a]/15 text-[#0a0c0a]',
+                  activeClass:
+                    'border-amber-500 dark:border-amber-400 text-amber-700 dark:text-amber-300 font-bold',
                 },
                 {
                   id: 'cash',
                   label: t('paid'),
                   count: metrics.cashCount,
-                  activeClass: 'bg-[#c8ff4d] text-[#0a0c0a] shadow-xs',
-                  badgeClass: 'bg-[#0a0c0a]/15 text-[#0a0c0a]',
+                  activeClass:
+                    'border-emerald-600 dark:border-[#c8ff4d] text-emerald-700 dark:text-[#c8ff4d] font-bold',
                 },
                 {
                   id: 'transfer',
                   label: t('transfer'),
                   count: metrics.transferCount,
-                  activeClass: 'bg-[#2de2c4] text-[#0a0c0a] shadow-xs',
-                  badgeClass: 'bg-[#0a0c0a]/15 text-[#0a0c0a]',
+                  activeClass:
+                    'border-[#0e7562] dark:border-[#2de2c4] text-[#0e7562] dark:text-[#2de2c4] font-bold',
                 },
               ] as const
             ).map((f) => {
@@ -1194,23 +1196,17 @@ export const SalesmanView: React.FC<SalesmanViewProps> = ({
                 <button
                   key={f.id}
                   type="button"
+                  role="tab"
+                  aria-selected={active}
                   onClick={() => setBillFilter(f.id)}
-                  className={`min-h-[42px] px-1.5 rounded-xl text-[11px] font-bold transition-all flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1.5 ${
+                  className={`pb-2.5 pt-1 text-[13px] border-b-2 bg-transparent flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
                     active
                       ? f.activeClass
-                      : 'text-slate-600 dark:text-slate-300 hover:bg-white/60 dark:hover:bg-white/5'
+                      : 'border-transparent text-slate-500 dark:text-slate-400 hover:text-[#141A17] dark:hover:text-slate-200 font-medium'
                   }`}
                 >
-                  <span className="truncate">{f.label}</span>
-                  <span
-                    className={`font-num text-[10px] leading-none px-1.5 py-0.5 rounded-md ${
-                      active
-                        ? f.badgeClass
-                        : 'bg-black/5 dark:bg-white/10 text-slate-500 dark:text-slate-400'
-                    }`}
-                  >
-                    {f.count}
-                  </span>
+                  <span>{f.label}</span>
+                  <span className="font-num text-[12px] opacity-75">{f.count}</span>
                 </button>
               );
             })}
@@ -1659,7 +1655,7 @@ export const SalesmanView: React.FC<SalesmanViewProps> = ({
               id="quick-return-form"
               onSubmit={(e) => void handleQuickReturnSubmit(e)}
               onClick={(e) => e.stopPropagation()}
-              className={`w-full max-w-lg max-h-[calc(100dvh-108px)] sm:max-h-[90vh] overflow-y-auto bg-white dark:bg-[#141A17] border rounded-3xl p-4 sm:p-5 space-y-3.5 shadow-2xl ${
+              className={`w-full max-w-lg max-h-[calc(100dvh-108px)] sm:max-h-[90vh] overflow-y-auto bg-white dark:bg-[#141A17] border rounded-2xl p-4 sm:p-5 space-y-3.5 shadow-2xl ${
                 retEditId
                   ? 'border-violet-500 ring-2 ring-violet-400/30'
                   : 'border-violet-200 dark:border-violet-900/60'
@@ -1674,7 +1670,7 @@ export const SalesmanView: React.FC<SalesmanViewProps> = ({
                 </div>
                 <div className="flex items-center gap-1.5">
                   {!retEditId && sourceFilter === 'all' && (
-                    <div className="grid grid-cols-2 gap-1 p-0.5 rounded-xl bg-[#e2ece7] dark:bg-[#1c2420]">
+                    <div className="flex items-center gap-4 shadow-[inset_0_-1px_0_0_#dce6e0] dark:shadow-[inset_0_-1px_0_0_#24302a]">
                       {(['warehouse', 'shop'] as SheetId[]).map((s) => (
                         <button
                           key={s}
@@ -1683,10 +1679,10 @@ export const SalesmanView: React.FC<SalesmanViewProps> = ({
                             setRetSheet(s);
                             setRetProductIdx('');
                           }}
-                          className={`px-2.5 py-1 rounded-lg text-[11px] font-bold ${
+                          className={`pb-1.5 pt-0.5 text-[12px] border-b-2 bg-transparent transition-colors cursor-pointer ${
                             activeRetSheet === s
-                              ? 'bg-white dark:bg-[#0a0c0a] text-[#0e7562] dark:text-[#c8ff4d]'
-                              : 'text-slate-500 dark:text-slate-400'
+                              ? 'border-[#0e7562] dark:border-[#c8ff4d] text-[#141A17] dark:text-white font-bold'
+                              : 'border-transparent text-slate-500 dark:text-slate-400 font-medium'
                           }`}
                         >
                           {s === 'shop' ? t('shop') : t('wh')}
@@ -2018,7 +2014,7 @@ export const SalesmanView: React.FC<SalesmanViewProps> = ({
             onClick={() => setActiveBill(null)}
           >
             <div
-              className="w-full sm:max-w-md max-h-[calc(100dvh-108px)] sm:max-h-[88vh] overflow-y-auto bg-white dark:bg-[#141A17] rounded-3xl border border-[#dce6e0] dark:border-[#24302a] p-5 shadow-2xl space-y-4"
+              className="w-full sm:max-w-md max-h-[calc(100dvh-108px)] sm:max-h-[88vh] overflow-y-auto bg-white dark:bg-[#141A17] rounded-2xl border border-[#dce6e0] dark:border-[#24302a] p-5 shadow-2xl space-y-4"
               onClick={(e) => e.stopPropagation()}
             >
               <div className="w-10 h-1 bg-slate-200 dark:bg-slate-700 rounded-full mx-auto sm:hidden" />

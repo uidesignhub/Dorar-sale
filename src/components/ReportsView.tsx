@@ -328,7 +328,11 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
       </div>
 
       {/* Primary Section Tabs */}
-      <div className="grid grid-cols-3 gap-1.5 p-1 rounded-2xl bg-[#e2ece7] dark:bg-[#1c2420] border border-[#cfddd6] dark:border-[#26322c]">
+      <div
+        role="tablist"
+        aria-label="Report sections"
+        className="flex items-center gap-5 overflow-x-auto no-scrollbar shadow-[inset_0_-1px_0_0_#dce6e0] dark:shadow-[inset_0_-1px_0_0_#24302a]"
+      >
         {(
           [
             { id: 'pending', label: `Pending (${allPending.length})`, Icon: Users },
@@ -341,15 +345,17 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
             <button
               key={id}
               type="button"
+              role="tab"
+              aria-selected={active}
               onClick={() => setActiveTab(id)}
-              className={`min-h-[42px] px-2 py-1.5 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap ${
+              className={`pb-2.5 pt-1 text-[13px] border-b-2 bg-transparent flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
                 active
-                  ? 'bg-[#c8ff4d] text-[#0a0c0a]'
-                  : 'text-slate-600 dark:text-slate-300 hover:text-[#0a0c0a] dark:hover:text-white'
+                  ? 'border-[#0e7562] dark:border-[#c8ff4d] text-[#141A17] dark:text-white font-bold'
+                  : 'border-transparent text-slate-500 dark:text-slate-400 hover:text-[#141A17] dark:hover:text-slate-200 font-medium'
               }`}
             >
               <Icon className="w-3.5 h-3.5 shrink-0" />
-              <span className="truncate">{label}</span>
+              <span>{label}</span>
             </button>
           );
         })}
@@ -357,7 +363,11 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
 
       {/* Scope Switch for Pending & Reps */}
       {activeTab !== 'monthly' && (
-        <div className="flex items-center gap-1.5">
+        <div
+          role="tablist"
+          aria-label="Report scope"
+          className="flex items-center gap-5 overflow-x-auto no-scrollbar shadow-[inset_0_-1px_0_0_#dce6e0] dark:shadow-[inset_0_-1px_0_0_#24302a]"
+        >
           {(
             [
               { id: 'combined', label: 'All (WH + Shop)' },
@@ -370,11 +380,13 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
               <button
                 key={opt.id}
                 type="button"
+                role="tab"
+                aria-selected={active}
                 onClick={() => setScope(opt.id)}
-                className={`min-h-[36px] px-3 py-1 rounded-xl text-xs font-semibold border transition-colors whitespace-nowrap ${
+                className={`pb-2 pt-0.5 text-[12px] border-b-2 bg-transparent transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                   active
-                    ? 'bg-[#e6fbf5] dark:bg-[#162c22] border-[#8be8d5] dark:border-[#1e5846] text-[#0e7562] dark:text-[#2de2c4]'
-                    : 'bg-white dark:bg-[#141A17] border-[#cfddd6] dark:border-[#26322c] text-slate-600 dark:text-slate-400'
+                    ? 'border-[#0e7562] dark:border-[#c8ff4d] text-[#141A17] dark:text-white font-bold'
+                    : 'border-transparent text-slate-500 dark:text-slate-400 hover:text-[#141A17] dark:hover:text-slate-200 font-medium'
                 }`}
               >
                 {opt.label}
@@ -402,7 +414,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
       {/* ---------------- TAB 1: ALL PENDING BILLS ---------------- */}
       {activeTab === 'pending' && (
         <div className="space-y-4">
-          <section className="relative overflow-hidden rounded-[22px] bg-gradient-to-b from-[#133126] via-[#1c2420] to-[#0a0c0a] border border-[#2de2c4]/25 p-4 sm:p-5 text-white">
+          <section className="relative overflow-hidden rounded-2xl bg-gradient-to-b from-[#133126] via-[#1c2420] to-[#0a0c0a] border border-[#2de2c4]/25 p-4 sm:p-5 text-white">
             <div className="flex items-end justify-between gap-4">
               <div>
                 <div className="text-xs font-semibold text-[#c8ff4d]">Total Pending Due</div>
@@ -653,7 +665,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
             </button>
           </div>
 
-          <section className="relative overflow-hidden rounded-[24px] bg-gradient-to-b from-[#133126] via-[#1c2420] to-[#0a0c0a] border border-[#2de2c4]/25 p-5 text-white space-y-4">
+          <section className="relative overflow-hidden rounded-2xl bg-gradient-to-b from-[#133126] via-[#1c2420] to-[#0a0c0a] border border-[#2de2c4]/25 p-5 text-white space-y-4">
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div>
                 <div className="text-xs font-semibold text-[#c8ff4d]">

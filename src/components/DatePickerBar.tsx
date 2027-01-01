@@ -390,7 +390,7 @@ export const CalendarModal: React.FC<CalendarModalProps> = ({
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="relative w-full max-w-[296px] rounded-3xl bg-white dark:bg-[#141A17] border border-[#cfddd6] dark:border-[#26322c] px-3.5 pt-3.5 pb-4 shadow-[0_20px_56px_-18px_rgba(10,12,10,0.32)] dark:shadow-[0_24px_64px_-12px_rgba(0,0,0,0.85)] animate-calendar-pop"
+        className="relative w-full max-w-[296px] rounded-2xl bg-white dark:bg-[#141A17] border border-[#cfddd6] dark:border-[#26322c] px-3.5 pt-3.5 pb-4 shadow-[0_20px_56px_-18px_rgba(10,12,10,0.32)] dark:shadow-[0_24px_64px_-12px_rgba(0,0,0,0.85)] animate-calendar-pop"
       >
         {/* Symmetric Top Row: centered mode tabs (or title) + borderless close */}
         <div className="flex items-center justify-between gap-2">

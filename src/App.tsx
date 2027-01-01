@@ -29,8 +29,6 @@ import {
   Truck,
   UserCheck,
   Users,
-  Volume2,
-  VolumeX,
   Wallet,
   Wrench,
   X,
@@ -95,13 +93,6 @@ import { NotificationBell } from './components/NotificationBell';
 import { PWAInstallButton } from './components/PWAInstallButton';
 import { BrandLogo } from './components/BrandLogo';
 import { SplitLogoSplash } from './components/SplitLogoSplash';
-import {
-  isSplashMuted,
-  setSplashMuted,
-  startSplashMusic,
-  stopSplashMusic,
-  unlockAndPlaySplashMusic,
-} from './lib/splashAudio';
 import { DuplicateMergeModal } from './components/DuplicateMergeModal';
 import { ProfileAvatar } from './components/ProfileAvatar';
 import { PackingLoadingView } from './components/PackingLoadingView';
@@ -131,6 +122,7 @@ import {
   addExpenseInCloud,
   addProductToCloud,
   addSalesmanExpenseInCloud,
+  clearStockEntriesFresh,
   deleteCollectionInCloud,
   deleteEntryInCloud,
   deleteExpenseInCloud,
@@ -475,14 +467,7 @@ const emptySheetData = (): SheetData => ({
 export function App() {
   const { t } = useI18n();
   const [authReady, setAuthReady] = useState(false);
-  const [splashMinDone, setSplashMinDone] = useState<boolean>(() => {
-    try {
-      return typeof window !== 'undefined' && window.sessionStorage.getItem('dorar_splash_done') === '1';
-    } catch {
-      return false;
-    }
-  });
-  const [splashMutedState, setSplashMutedState] = useState<boolean>(() => isSplashMuted());
+  const [roleLoading, setRoleLoading] = useState(false);
   const [user, setUser] = useState<User | null>(null);
   const [userRole, setUserRole] = useState<UserRole | null>(null);
   const [userProfile, setUserProfile] = useState<StaffProfile | null>(null);
@@ -677,6 +662,7 @@ export function App() {
 
   const resetSessionState = useCallback(() => {
     prevRoleRef.current = null;
+    setRoleLoading(false);
     setUser(null);
     setUserRole(null);
     setUserProfile(null);
@@ -715,70 +701,6 @@ export function App() {
     setScope('combined');
     setDraft(emptyDraft('warehouse'));
   }, []);
-
-  // Single-shot splash playback once per session so DORAR | DAMMAM -> icon morph never repeats
-  useEffect(() => {
-    if (splashMinDone) return;
-    const prefersReduced =
-      typeof window !== 'undefined' &&
-      window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-    const ms = prefersReduced ? 300 : 3400;
-    const timer = window.setTimeout(() => {
-      try {
-        window.sessionStorage.setItem('dorar_splash_done', '1');
-      } catch {
-        // Ignore storage errors
-      }
-      setSplashMinDone(true);
-    }, ms);
-    return () => window.clearTimeout(timer);
-  }, [splashMinDone]);
-
-  // Play ambient background music during the splash screen (gracefully unlocks on first tap if browser blocks autoplay)
-  const showingLoadingSplash = !authReady || !splashMinDone;
-  useEffect(() => {
-    if (!showingLoadingSplash) {
-      stopSplashMusic(0.55);
-      return;
-    }
-    if (splashMutedState) {
-      stopSplashMusic(0.25);
-      return;
-    }
-    let cancelled = false;
-    const cleanupUnlockListeners = () => {
-      window.removeEventListener('pointerdown', handleUnlock);
-      window.removeEventListener('keydown', handleUnlock);
-    };
-    const handleUnlock = () => {
-      if (cancelled) return;
-      void unlockAndPlaySplashMusic().then((ok) => {
-        if (ok) cleanupUnlockListeners();
-      });
-    };
-    void startSplashMusic().then((status) => {
-      if (cancelled) return;
-      if (status === 'blocked') {
-        window.addEventListener('pointerdown', handleUnlock, { passive: true });
-        window.addEventListener('keydown', handleUnlock, { passive: true });
-      }
-    });
-    return () => {
-      cancelled = true;
-      cleanupUnlockListeners();
-    };
-  }, [showingLoadingSplash, splashMutedState]);
-
-  const toggleSplashSound = () => {
-    const nextMuted = !splashMutedState;
-    setSplashMutedState(nextMuted);
-    setSplashMuted(nextMuted);
-    if (nextMuted) {
-      stopSplashMusic(0.2);
-    } else {
-      void unlockAndPlaySplashMusic(true);
-    }
-  };
 
   const applyResolvedProfile = useCallback((profile: StaffProfile | null) => {
     const prevRole = prevRoleRef.current;
@@ -872,11 +794,14 @@ export function App() {
       setAuthError(null);
       if (!nextUser) {
         signingOutRef.current = false;
+        setSigningIn(false);
         resetSessionState();
         setAuthReady(true);
         return;
       }
       signingOutRef.current = false;
+      setSigningIn(false);
+      setRoleLoading(true);
       setUser(nextUser);
       try {
         const resolvedEmail =
@@ -892,6 +817,7 @@ export function App() {
           reportCloudError(err, 'Role check');
         }
       } finally {
+        setRoleLoading(false);
         setAuthReady(true);
       }
     });
@@ -1931,9 +1857,7 @@ export function App() {
     const activeSheetProducts = getSheet(state, targetSheet).P;
     const autoAmt = calcEntryTotal(activeSheetProducts, cleanQ);
     const finalAmt =
-      isShopStaffRole || isWhStaffRole
-        ? autoAmt
-        : draft.amtOverride.trim() !== '' && Number.isFinite(Number(draft.amtOverride))
+      draft.amtOverride.trim() !== '' && Number.isFinite(Number(draft.amtOverride))
         ? Math.max(0, Math.round(Number(draft.amtOverride) * 100) / 100)
         : autoAmt;
     const wasEdit = draft.editIndex !== null && (userRole === 'admin' || isSalesmanRole);
@@ -3132,30 +3056,17 @@ export function App() {
     }
   };
 
-  if (!authReady || !splashMinDone) {
+  if (!authReady || roleLoading) {
     return (
       <div className="dark min-h-dvh bg-[#0a0c0a] text-white relative overflow-hidden flex flex-col items-center justify-center px-6 pt-[env(safe-area-inset-top,0px)] pb-[env(safe-area-inset-bottom,0px)]">
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_75%_60%_at_30%_15%,rgba(45,226,196,0.22),transparent_65%),radial-gradient(ellipse_65%_55%_at_80%_90%,rgba(200,255,77,0.18),transparent_60%)]"
+          className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_75%_60%_at_30%_15%,rgba(45,226,196,0.20),transparent_65%),radial-gradient(ellipse_65%_55%_at_80%_90%,rgba(200,255,77,0.16),transparent_60%)]"
         />
-        <button
-          type="button"
-          onClick={toggleSplashSound}
-          aria-label={splashMutedState ? 'Unmute splash music' : 'Mute splash music'}
-          title={splashMutedState ? 'Sound On' : 'Sound Off'}
-          className="absolute top-[calc(16px+env(safe-area-inset-top,0px))] end-4 z-10 w-10 h-10 rounded-full bg-white/10 hover:bg-white/15 border border-white/15 backdrop-blur-sm flex items-center justify-center text-[#c8ff4d] transition-colors cursor-pointer"
-        >
-          {splashMutedState ? (
-            <VolumeX className="w-4 h-4 text-slate-300" />
-          ) : (
-            <Volume2 className="w-4 h-4" />
-          )}
-        </button>
         <div className="relative flex flex-col items-center gap-6 w-full">
-          <SplitLogoSplash mode="cinematic" size="loading" />
+          <SplitLogoSplash mode="emblem" size="mobile" />
 
-          <div className="w-28 h-[3px] rounded-full bg-white/10 overflow-hidden animate-split-caption">
+          <div className="w-28 h-[3px] rounded-full bg-white/10 overflow-hidden">
             <div className="w-1/3 h-full rounded-full bg-gradient-to-r from-[#2de2c4] to-[#c8ff4d] animate-splash-bar" />
           </div>
         </div>
@@ -3353,15 +3264,15 @@ export function App() {
   const isLedgerTabActive = ADMIN_ONLY_TABS.includes(tab);
 
   return (
-    <div className="min-h-screen bg-[#eef4f1] dark:bg-[#0a0c0a] text-[#141A17] dark:text-white flex flex-col lg:flex-row relative">
+    <div className="min-h-screen bg-[#eef4f1] dark:bg-[#0a0c0a] text-[#141A17] dark:text-white flex flex-col md:flex-row relative">
       {/* Subtle atmospheric Aqua Glow top aura in dark mode matching reference palette */}
       <div
         className="pointer-events-none fixed inset-x-0 top-0 h-[420px] hidden dark:block bg-[radial-gradient(ellipse_80%_60%_at_50%_-10%,rgba(45,226,196,0.16),rgba(28,36,32,0.28)_45%,transparent_78%)]"
         aria-hidden="true"
       />
       {/* Desktop Sidebar */}
-      <aside className="hidden lg:flex lg:flex-col lg:w-64 lg:fixed lg:inset-y-0 lg:start-0 bg-white dark:bg-[#0f1512]/95 dark:backdrop-blur-md border-e border-[#cfddd6] dark:border-[#26322c] z-30">
-        <div className="px-5 py-5 border-b border-[#e2ece7] dark:border-[#26322c] flex items-center gap-3">
+      <aside className="hidden md:flex md:flex-col md:w-56 lg:w-64 md:fixed md:inset-y-0 md:start-0 bg-white dark:bg-[#0f1512]/95 dark:backdrop-blur-md border-e border-[#cfddd6] dark:border-[#26322c] z-30">
+        <div className="px-4 lg:px-5 py-4 lg:py-5 border-b border-[#e2ece7] dark:border-[#26322c] flex items-center gap-3">
           <BrandLogo
             variant="mark"
             className="w-10 h-10 shrink-0"
@@ -3651,8 +3562,8 @@ export function App() {
         </div>
       </aside>
 
-      {/* Mobile Top App Bar (Apple HIG compact height + safe-area top) */}
-      <header className="lg:hidden sticky top-0 z-30 pt-safe bg-white/95 dark:bg-[#0f1512]/90 backdrop-blur-md border-b border-[#cfddd6]/80 dark:border-[#26322c]">
+      {/* Mobile Top App Bar (strictly mobile < md) */}
+      <header className="md:hidden sticky top-0 z-30 pt-safe bg-white/95 dark:bg-[#0f1512]/90 backdrop-blur-md border-b border-[#cfddd6]/80 dark:border-[#26322c]">
         <div className="h-[48px] px-3 flex items-center justify-between gap-2">
           {tab !== (isSalesman ? firstAllowedSalesmanTab(userProfile) : 'day') ? (
             <button
@@ -3729,23 +3640,75 @@ export function App() {
       </header>
 
       {/* Main Content Area */}
-      <main className="relative flex-1 lg:ps-64 pb-[calc(76px+env(safe-area-inset-bottom,0px))] lg:pb-10">
-        <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-3 sm:py-6 space-y-4">
-          {tab !== (isSalesman ? firstAllowedSalesmanTab(userProfile) : 'day') && (
-            <div className="hidden lg:flex items-center gap-2 pb-1">
+      <main className="relative flex-1 min-w-0 md:ps-56 lg:ps-64 pb-[calc(76px+env(safe-area-inset-bottom,0px))] md:pb-10">
+        {/* Dedicated Desktop Top Bar (md+ only) */}
+        <div className="hidden md:flex sticky top-0 z-20 h-16 px-6 lg:px-8 bg-[#eef4f1]/92 dark:bg-[#0a0c0a]/88 backdrop-blur-md border-b border-[#cfddd6]/80 dark:border-[#26322c] items-center justify-between gap-6">
+          <div className="flex items-center gap-2.5 min-w-0">
+            {tab !== (isSalesman ? firstAllowedSalesmanTab(userProfile) : 'day') && (
               <button
                 type="button"
                 onClick={goBack}
                 aria-label={`Back to ${tabTitle[resolveBackTarget()]}`}
-                className="w-9 h-9 rounded-full bg-transparent hover:bg-[#e2ece7]/80 dark:hover:bg-white/10 text-[#141A17] dark:text-[#c8ff4d] flex items-center justify-center shrink-0 transition-colors cursor-pointer"
+                className="w-9 h-9 rounded-full bg-transparent hover:bg-[#e2ece7] dark:hover:bg-white/10 text-[#141A17] dark:text-[#c8ff4d] flex items-center justify-center shrink-0 transition-colors cursor-pointer"
               >
                 <ArrowLeft className="w-5 h-5 rtl:rotate-180" />
               </button>
-              <h1 className="text-xl font-bold tracking-tight text-[#141A17] dark:text-white truncate">
-                {tabTitle[tab]}
-              </h1>
+            )}
+            <h1 className="text-lg lg:text-xl font-bold tracking-tight text-[#141A17] dark:text-white truncate whitespace-nowrap">
+              {tabTitle[tab]}
+            </h1>
+          </div>
+
+          <div className="flex items-center gap-5 shrink-0">
+            {!isRestrictedStaff && (
+              <div className="hidden xl:flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400 font-num whitespace-nowrap">
+                <span>
+                  {t('wh')}: <strong className="text-[#141A17] dark:text-slate-200">{fmt(stockTotals.wh)}</strong>
+                </span>
+                <span className="text-slate-300 dark:text-slate-700" aria-hidden="true">·</span>
+                <span>
+                  {t('shop')}: <strong className="text-[#141A17] dark:text-slate-200">{fmt(stockTotals.shop)}</strong>
+                </span>
+                <span className="text-slate-300 dark:text-slate-700" aria-hidden="true">·</span>
+                <span className="text-[#0e7562] dark:text-[#c8ff4d] font-bold">
+                  {t('total')} {fmt(stockTotals.total)}
+                </span>
+              </div>
+            )}
+
+            <div className="flex items-center gap-2.5 shrink-0">
+              <PWAInstallButton variant="compact" />
+              {tab !== 'add' &&
+                (!isSalesman || salesmanCanAddSale) &&
+                (!isShopOnly && !isWarehouseOnly
+                  ? true
+                  : userProfile?.canAddSale !== false) && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const targetSheet: SheetId = isShopOnly
+                        ? 'shop'
+                        : isWarehouseOnly
+                        ? 'warehouse'
+                        : scope === 'shop'
+                        ? 'shop'
+                        : 'warehouse';
+                      setDraft(emptyDraft(targetSheet));
+                      pushTabHistory(tab, 'add');
+                      setTab('add');
+                      window.scrollTo({ top: 0, behavior: 'auto' });
+                    }}
+                    className="h-9 px-4 rounded-xl bg-[#c8ff4d] hover:bg-[#b6f035] active:scale-[0.98] text-[#0a0c0a] text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-all cursor-pointer"
+                  >
+                    <Plus className="w-4 h-4 stroke-[2.5]" />
+                    <span>{isSalesman ? t('new_sale') : t('add_entry')}</span>
+                  </button>
+                )}
             </div>
-          )}
+          </div>
+        </div>
+
+        <div className="max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-8 py-3 sm:py-5 lg:py-6 space-y-4 lg:space-y-5">
 
           {gmpQuotaExceeded && (
             <div className="bg-amber-50 border border-amber-200 text-amber-900 px-4 py-2.5 text-xs md:text-sm text-center sticky top-0 z-50 shadow-sm rounded-xl">
@@ -3780,7 +3743,7 @@ export function App() {
           )}
 
           {needsInitialCloudSetup && (
-            <section className="bg-[#141A17] dark:bg-[#141A17] border border-transparent dark:border-[#26322c] text-white rounded-[24px] p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <section className="bg-[#141A17] dark:bg-[#141A17] border border-transparent dark:border-[#26322c] text-white rounded-2xl p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
               <div className="space-y-1">
                 <div className="flex items-center gap-2 text-sm font-bold text-[#c8ff4d]">
                   <CloudUpload className="w-4 h-4 shrink-0" />
@@ -4643,6 +4606,21 @@ export function App() {
                     .catch((err) => reportCloudError(err, 'Cloud reset'));
                 }
               }}
+              onClearStockEntries={async (options) => {
+                if (!user || userRole !== 'admin') return;
+                try {
+                  const res = await clearStockEntriesFresh(user.uid, options);
+                  setDraft(emptyDraft('warehouse'));
+                  const total = res.warehouseDeleted + res.shopDeleted;
+                  showToast(
+                    options.zeroOpeningStock
+                      ? `Cleared ${total} entries (WH ${res.warehouseDeleted}, Shop ${res.shopDeleted}) & reset opening stock to 0`
+                      : `Cleared ${total} stock entries (WH ${res.warehouseDeleted}, Shop ${res.shopDeleted})`
+                  );
+                } catch (err) {
+                  reportCloudError(err, 'Clear stock entries');
+                }
+              }}
               onAddRep={(sheet, rep) => void handleAddRep(sheet, rep)}
               onRemoveRep={(sheet, rep) => void handleRemoveRep(sheet, rep)}
               onLoadDateRange={(from, to) => handleLoadDateRange(from, to)}
@@ -4655,10 +4633,10 @@ export function App() {
         </div>
       </main>
 
-      {/* Mobile Bottom Navigation Bar (Apple HIG tab bar proportions + safe-area bottom) */}
+      {/* Mobile Bottom Navigation Bar (strictly mobile < md) */}
       <nav
         aria-label="Mobile navigation"
-        className="lg:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 dark:bg-[#0f1512]/92 backdrop-blur-md border-t border-[#cfddd6] dark:border-[#26322c] pb-[max(env(safe-area-inset-bottom,0px),6px)]"
+        className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 dark:bg-[#0f1512]/92 backdrop-blur-md border-t border-[#cfddd6] dark:border-[#26322c] pb-[max(env(safe-area-inset-bottom,0px),6px)]"
       >
         {isRestrictedStaff ? (
           <div className={`grid ${mobileRestrictedCols} items-center h-[56px]`}>
@@ -4975,7 +4953,7 @@ export function App() {
         <div
           role="status"
           aria-live="polite"
-          className="fixed left-1/2 -translate-x-1/2 bottom-[calc(80px+env(safe-area-inset-bottom,0px))] lg:bottom-6 z-[110] max-w-[calc(100vw-24px)] px-4 py-2.5 rounded-2xl bg-[#c8ff4d] text-[#0a0c0a] text-xs sm:text-sm font-semibold shadow-xl text-center"
+          className="fixed left-1/2 -translate-x-1/2 bottom-[calc(80px+env(safe-area-inset-bottom,0px))] md:bottom-6 z-[110] max-w-[calc(100vw-24px)] px-4 py-2.5 rounded-2xl bg-[#c8ff4d] text-[#0a0c0a] text-xs sm:text-sm font-semibold shadow-xl text-center"
         >
           {toastMsg}
         </div>

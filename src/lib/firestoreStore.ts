@@ -1566,7 +1566,7 @@ async function fetchAllDocsPaginated(
   return results;
 }
 
-async function clearCollectionPaginated(colName: string, keepDocId?: string): Promise<void> {
+async function clearCollectionPaginated(colName: string, keepDocId?: string): Promise<number> {
   const docs = await fetchAllDocsPaginated(colName, 10000);
   const deleteOps: ((batch: ReturnType<typeof writeBatch>) => void)[] = [];
   for (const d of docs) {
@@ -1574,6 +1574,7 @@ async function clearCollectionPaginated(colName: string, keepDocId?: string): Pr
     deleteOps.push((batch) => batch.delete(d.ref));
   }
   await commitBatchedOps(deleteOps, `${colName}_clear`);
+  return deleteOps.length;
 }
 
 function stripFirestoreMeta(raw: Record<string, unknown>): Record<string, unknown> {
@@ -1731,6 +1732,48 @@ export async function replaceCloudFromState(state: WarehouseState, uid: string):
   pushSheetDocs('shop', state.shop);
 
   await commitBatchedOps(writeOps, 'cloud_restore');
+}
+
+export async function clearStockEntriesFresh(
+  uid: string,
+  options: { scope: 'both' | 'warehouse' | 'shop'; zeroOpeningStock?: boolean }
+): Promise<{ warehouseDeleted: number; shopDeleted: number }> {
+  const targetSheets: ('warehouse' | 'shop')[] =
+    options.scope === 'both' ? ['warehouse', 'shop'] : [options.scope];
+
+  let warehouseDeleted = 0;
+  let shopDeleted = 0;
+
+  for (const sheet of targetSheets) {
+    const colName = sheet === 'shop' ? 'shop_entries' : 'warehouse_entries';
+    const deleted = await clearCollectionPaginated(colName);
+    if (sheet === 'shop') shopDeleted = deleted;
+    else warehouseDeleted = deleted;
+
+    if (options.zeroOpeningStock) {
+      const metaCol = sheet === 'shop' ? 'shop_meta' : 'warehouse_meta';
+      const metaRef = doc(db, metaCol, 'config');
+      try {
+        const snap = await getDoc(metaRef);
+        if (snap.exists()) {
+          const data = snap.data();
+          const currentProducts = Array.isArray(data.P) ? (data.P as Product[]) : [];
+          const zeroed = sanitizeProducts(
+            currentProducts.map((p) => ({ ...p, o: 0 }))
+          );
+          await updateDoc(metaRef, {
+            P: zeroed,
+            updatedBy: uid,
+            updatedAt: serverTimestamp(),
+          });
+        }
+      } catch (error) {
+        handleFirestoreError(error, OperationType.UPDATE, `${metaCol}/config`);
+      }
+    }
+  }
+
+  return { warehouseDeleted, shopDeleted };
 }
 
 function safeDocIdFromBackup(rawId: unknown, prefix: string, idx: number): string {

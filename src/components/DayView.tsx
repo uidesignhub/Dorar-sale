@@ -1032,14 +1032,14 @@ export const DayView: React.FC<DayViewProps> = ({
 
   return (
     <div className="space-y-4">
-      {/* Header: Desktop Title + Single-Row Search Bar & Date Picker */}
-      <div className="space-y-2.5">
-        <h1 className="hidden lg:block text-2xl sm:text-3xl font-bold tracking-tight text-[#141A17] dark:text-white">
-          {greetingName(userEmail, userRole)} · {scopeLabel}
-        </h1>
+      {/* Header: Quiet Desktop Subtitle + Single-Row Search Bar & Date Picker */}
+      <div className="space-y-2.5 lg:space-y-0 lg:flex lg:items-center lg:justify-between lg:gap-6">
+        <p className="hidden lg:block text-sm font-medium text-slate-500 dark:text-slate-400 truncate">
+          {greetingName(userEmail, userRole)} · {scopeLabel} · {friendlyDateHeading(date)}
+        </p>
 
         {/* Single Full-Width Unified Search Bar with Embedded Calendar Picker */}
-        <div className="w-full min-h-[48px] rounded-full bg-white dark:bg-[#141A17] border border-[#dce6e0] dark:border-[#24302a] focus-within:border-[#0e7562]/60 dark:focus-within:border-[#c8ff4d]/60 focus-within:ring-2 focus-within:ring-[#a8e328]/20 shadow-[0_8px_24px_-16px_rgba(10,12,10,0.22)] flex items-center pl-4 pr-1.5 gap-2 transition-all">
+        <div className="w-full lg:max-w-xl min-h-[48px] rounded-xl bg-white dark:bg-[#141A17] border border-[#dce6e0] dark:border-[#24302a] focus-within:border-[#0e7562]/60 dark:focus-within:border-[#c8ff4d]/60 focus-within:ring-2 focus-within:ring-[#a8e328]/20 shadow-[0_8px_24px_-16px_rgba(10,12,10,0.22)] flex items-center pl-4 pr-1.5 gap-2 transition-all">
           <Search className="w-4 h-4 text-slate-400 shrink-0 pointer-events-none" />
 
           <input
@@ -1241,15 +1241,175 @@ export const DayView: React.FC<DayViewProps> = ({
         )}
       </div>
 
-      {/* 1. FIRST — Clean Executive Hero Card */}
-      <section className="relative overflow-hidden bg-gradient-to-b from-[#133126] via-[#1c2420] to-[#0a0c0a] border border-[#2de2c4]/20 text-white rounded-3xl p-4 sm:p-5 space-y-3.5 shadow-lg shadow-black/25">
+      {/* 1. FIRST — Clean Executive Hero Card (borderless; Staff sees Current Stock, Return, Broken, Daily Collection) */}
+      <section className="relative overflow-hidden bg-gradient-to-b lg:bg-gradient-to-r from-[#133126] via-[#1c2420] to-[#0a0c0a] text-white rounded-2xl p-4 sm:p-5 lg:px-6 lg:py-5 space-y-4 shadow-lg shadow-black/25">
         <div
           className="pointer-events-none absolute -top-20 left-1/2 -translate-x-1/2 w-72 h-40 rounded-full bg-[#2de2c4]/18 blur-3xl"
           aria-hidden="true"
         />
 
-        {/* Top Row: Primary KPI + Stock Health Ring */}
-        <div className="relative flex items-center justify-between gap-3">
+        {isRestrictedStaff ? (
+          <div className="relative space-y-4">
+            {/* Top Row: Primary Qty Anchor (left) | Low Alert trigger (right) — matches Admin Hero rhythm */}
+            <div className="flex items-start justify-between gap-4">
+              <button
+                type="button"
+                onClick={() => jumpToEntryFilter('sale')}
+                className="text-left min-w-0 group cursor-pointer"
+              >
+                <div className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.08em]">
+                  <span className="text-[#c8ff4d]">
+                    {date === today ? 'Today' : `${badgeDay} ${badgeMonth}`}
+                  </span>
+                  <span className="text-white/25" aria-hidden="true">·</span>
+                  <span className="text-slate-300/90">Qty</span>
+                </div>
+                <div className="mt-1 type-hero text-white group-hover:opacity-90 transition-opacity">
+                  {fmt(totalSoldQty)}
+                </div>
+              </button>
+
+              {lowStockItems.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setShowLowStock((v) => !v)}
+                  className="min-h-[36px] px-3 py-1.5 rounded-xl bg-white/[0.07] hover:bg-white/[0.12] text-xs font-semibold text-slate-200 inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors cursor-pointer"
+                >
+                  <AlertTriangle className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                  <span>{lowStockItems.length} Low</span>
+                  {showLowStock ? (
+                    <ChevronUp className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                  ) : (
+                    <ChevronDown className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                  )}
+                </button>
+              )}
+            </div>
+
+            {/* Common Bottom KPI Row: Collection & Expense (calm, understated) */}
+            {isShopOnly ? (
+              <div className="grid grid-cols-2 gap-2.5 lg:gap-3.5 pt-3 border-t border-white/10">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setTypeFilter('sale');
+                    setPayFilter('paid');
+                    requestAnimationFrame(() => {
+                      document
+                        .getElementById('entries-section')
+                        ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                    });
+                  }}
+                  className="group text-left rounded-2xl bg-white/[0.05] hover:bg-white/[0.1] px-3.5 py-2.5 transition-colors flex flex-col justify-between min-w-0 cursor-pointer"
+                >
+                  <div className="flex items-center justify-between gap-1">
+                    <span className="text-[11px] font-medium text-slate-300 truncate">
+                      Collection
+                    </span>
+                    <ChevronRight className="w-3.5 h-3.5 text-slate-500 group-hover:text-white group-hover:translate-x-0.5 transition-all shrink-0 rtl:rotate-180" />
+                  </div>
+                  <div className="mt-1 text-lg sm:text-xl font-bold font-num text-white truncate">
+                    {fmtSAR(paymentSummary.cashReceived + paymentSummary.transferReceived)}
+                  </div>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => onOpenShopExpenses?.()}
+                  className="group text-left rounded-2xl bg-white/[0.05] hover:bg-white/[0.1] px-3.5 py-2.5 transition-colors flex flex-col justify-between min-w-0 cursor-pointer"
+                >
+                  <div className="flex items-center justify-between gap-1">
+                    <span className="text-[11px] font-medium text-slate-300 truncate">
+                      Expense
+                    </span>
+                    <ChevronRight className="w-3.5 h-3.5 text-slate-500 group-hover:text-white group-hover:translate-x-0.5 transition-all shrink-0 rtl:rotate-180" />
+                  </div>
+                  <div className="mt-1 text-lg sm:text-xl font-bold font-num text-white truncate">
+                    {fmtSAR(
+                      state.shop.X.filter((x) => x.d === date).reduce(
+                        (sum, x) => sum + (Number(x.amt) || 0),
+                        0
+                      )
+                    )}
+                  </div>
+                </button>
+              </div>
+            ) : null}
+
+            {/* Quiet Hairline Strip: Stock, Return, Broken (plus Collection for WH staff) */}
+            <div
+              className={`grid ${
+                isShopOnly ? 'grid-cols-3' : 'grid-cols-2 sm:grid-cols-4'
+              } gap-4 pt-3 border-t border-white/10`}
+            >
+              <button
+                type="button"
+                onClick={() => onGoStockScope(isShopOnly ? 'shop' : 'warehouse')}
+                className="text-left min-w-0 hover:opacity-85 transition-opacity cursor-pointer"
+              >
+                <div className="text-[11px] font-medium text-slate-400 truncate">
+                  Stock
+                </div>
+                <div className="mt-0.5 text-sm sm:text-base font-bold font-num text-white truncate">
+                  {fmt(activeTotalUnits)}
+                </div>
+              </button>
+
+              {!isShopOnly && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setTypeFilter('sale');
+                    setPayFilter('paid');
+                    requestAnimationFrame(() => {
+                      document
+                        .getElementById('entries-section')
+                        ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                    });
+                  }}
+                  className="text-left min-w-0 hover:opacity-85 transition-opacity cursor-pointer"
+                >
+                  <div className="text-[11px] font-medium text-slate-400 truncate">
+                    Collection
+                  </div>
+                  <div className="mt-0.5 text-sm sm:text-base font-bold font-num text-white truncate">
+                    {fmtSAR(paymentSummary.cashReceived + paymentSummary.transferReceived)}
+                  </div>
+                </button>
+              )}
+
+              <button
+                type="button"
+                onClick={() => jumpToEntryFilter('ret')}
+                className="text-left min-w-0 hover:opacity-85 transition-opacity cursor-pointer"
+              >
+                <div className="text-[11px] font-medium text-slate-400 truncate">
+                  Return
+                </div>
+                <div className="mt-0.5 text-sm sm:text-base font-bold font-num text-white truncate">
+                  {fmt(dayLossSummary.retQty)}
+                </div>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => jumpToEntryFilter('broken')}
+                className="text-left min-w-0 hover:opacity-85 transition-opacity cursor-pointer"
+              >
+                <div className="text-[11px] font-medium text-slate-400 truncate">
+                  Broken
+                </div>
+                <div className="mt-0.5 text-sm sm:text-base font-bold font-num text-white truncate">
+                  {fmt(dayLossSummary.brokenQty)}
+                </div>
+              </button>
+            </div>
+          </div>
+        ) : (
+        <>
+        {/* Desktop Top Row: Primary KPI + Health Ring (left) | Scope Switcher + Stock + Alert Action (right) */}
+        <div className="relative flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
+          <div className="flex items-center justify-between gap-4 min-w-0 lg:justify-start">
           <div className="min-w-0">
             <div className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.08em]">
               <span className="text-[#c8ff4d]">
@@ -1268,15 +1428,24 @@ export const DayView: React.FC<DayViewProps> = ({
             </div>
 
             <div className="mt-1.5 text-xs text-slate-300/75 font-num flex flex-wrap items-center gap-x-2 gap-y-0.5">
-              <span>
-                {isRestrictedStaff
-                  ? `${totalProductsCount} items`
-                  : `${allLoginsDailyTotals.totalSaleCount} ${
-                      allLoginsDailyTotals.totalSaleCount === 1 ? 'bill' : 'bills'
-                    }`}
-              </span>
-              {!isRestrictedStaff && (
+              {isRestrictedStaff ? (
+                <span>{totalProductsCount} items</span>
+              ) : (
                 <>
+                  <button
+                    type="button"
+                    onClick={() => onOpenDailySalesPage?.()}
+                    className="inline-flex items-center gap-1.5 hover:text-white transition-colors cursor-pointer"
+                  >
+                    <span>
+                      {allLoginsDailyTotals.totalSaleCount}{' '}
+                      {allLoginsDailyTotals.totalSaleCount === 1 ? 'bill' : 'bills'}
+                    </span>
+                    <span className="text-white/25" aria-hidden="true">·</span>
+                    <span className="text-white font-semibold">
+                      {fmt(allLoginsDailyTotals.totalSaleQty)} qty
+                    </span>
+                  </button>
                   <span className="text-white/25" aria-hidden="true">·</span>
                   <button
                     type="button"
@@ -1337,24 +1506,121 @@ export const DayView: React.FC<DayViewProps> = ({
               {healthyPct}%
             </span>
           </div>
+          </div>
+
+          {/* Desktop Scope Controls & Stock Alert (placed right of KPI on lg+) */}
+          <div className="hidden lg:flex lg:flex-col lg:items-end gap-2.5 shrink-0">
+            <div className="flex items-center gap-5">
+              {!isRestrictedStaff ? (
+                <div
+                  className="flex items-center gap-4"
+                  role="tablist"
+                  aria-label="Sheet view desktop"
+                >
+                  {(
+                    [
+                      { id: 'combined', label: t('total') },
+                      { id: 'warehouse', label: t('warehouse') },
+                      { id: 'shop', label: t('shop') },
+                    ] as const
+                  ).map((item) => {
+                    const active = scope === item.id;
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        role="tab"
+                        aria-selected={active}
+                        onClick={() => {
+                          setRepFilter('');
+                          onScopeChange(item.id);
+                        }}
+                        className={`relative pb-1.5 text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                          active ? 'text-white' : 'text-slate-400 hover:text-slate-200'
+                        }`}
+                      >
+                        {item.label}
+                        {active && (
+                          <span className="absolute inset-x-0 bottom-0 h-[2px] rounded-full bg-[#c8ff4d]" />
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+              ) : (
+                <span className="text-xs font-semibold text-[#c8ff4d]">{scopeLabel}</span>
+              )}
+
+              <div className="text-xs font-num text-slate-300 shrink-0">
+                Stock <strong className="text-white">{fmt(activeTotalUnits)}</strong>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2">
+              {scope === 'shop' && onOpenShopExpenses && (
+                <button
+                  type="button"
+                  onClick={onOpenShopExpenses}
+                  className="min-h-[38px] px-3.5 py-1.5 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/10 text-xs font-semibold text-white inline-flex items-center gap-2 whitespace-nowrap transition-colors cursor-pointer"
+                >
+                  <Receipt className="w-3.5 h-3.5 text-[#c8ff4d] shrink-0" />
+                  <span>Shop Expenses</span>
+                  <span className="font-num font-bold text-[#c8ff4d]">
+                    {fmtSAR(
+                      state.shop.X.filter((x) => x.d === date).reduce(
+                        (sum, x) => sum + (Number(x.amt) || 0),
+                        0
+                      )
+                    )}
+                  </span>
+                </button>
+              )}
+
+              <button
+                type="button"
+                onClick={() => setShowLowStock((v) => !v)}
+                className="min-h-[38px] px-3.5 py-1.5 rounded-xl bg-white/[0.07] hover:bg-white/[0.12] border border-white/10 text-xs font-semibold text-slate-200 inline-flex items-center gap-1.5 whitespace-nowrap transition-colors cursor-pointer"
+              >
+                <AlertTriangle
+                  className={`w-3.5 h-3.5 shrink-0 ${
+                    lowStockItems.length > 0 ? 'text-amber-400' : 'text-[#c8ff4d]'
+                  }`}
+                />
+                <span>
+                  {lowStockItems.length > 0
+                    ? `${lowStockItems.length} Low`
+                    : 'Healthy'}
+                </span>
+                {lowStockItems.length > 0 &&
+                  (showLowStock ? (
+                    <ChevronUp className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                  ) : (
+                    <ChevronDown className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                  ))}
+              </button>
+            </div>
+          </div>
         </div>
 
-        {/* Single-Row KPI Strip: Qty & Expense (Admin only) */}
+        {/* Full-Width Balanced KPI Strip: Total Cash & Expense (Admin only) */}
         {!isRestrictedStaff && (
-          <div className="relative grid grid-cols-2 gap-2.5">
+          <div className="relative grid grid-cols-2 gap-2.5 lg:gap-3.5 lg:pt-3 lg:border-t lg:border-white/10">
             <button
               type="button"
-              onClick={() => onOpenDailySalesPage?.()}
-              className="group text-left rounded-2xl bg-white/[0.06] hover:bg-white/[0.11] border border-white/10 px-3.5 py-3 transition-colors flex flex-col justify-between min-w-0 cursor-pointer"
+              onClick={() => onOpenCollections?.()}
+              className="group text-left rounded-2xl bg-white/[0.06] hover:bg-white/[0.11] border border-[#c8ff4d]/25 px-3.5 py-3 transition-colors flex flex-col justify-between min-w-0 cursor-pointer"
             >
               <div className="flex items-center justify-between gap-1">
-                <span className="text-[11px] font-semibold uppercase tracking-[0.06em] text-slate-300/90">
-                  Qty
+                <span className="text-[11px] font-semibold uppercase tracking-[0.06em] text-[#c8ff4d]">
+                  Total Cash
                 </span>
-                <ChevronRight className="w-3.5 h-3.5 text-slate-400 group-hover:text-white group-hover:translate-x-0.5 transition-all shrink-0 rtl:rotate-180" />
+                <ChevronRight className="w-3.5 h-3.5 text-[#c8ff4d]/70 group-hover:text-[#c8ff4d] group-hover:translate-x-0.5 transition-all shrink-0 rtl:rotate-180" />
               </div>
-              <div className="mt-1 text-xl sm:text-2xl font-bold font-num text-white truncate">
-                {fmt(allLoginsDailyTotals.totalSaleQty)}
+              <div className="mt-1 text-xl sm:text-2xl font-bold font-num text-[#c8ff4d] truncate">
+                {fmtSAR(allLoginsDailyTotals.totalCollection)}
+              </div>
+              <div className="mt-0.5 text-[11px] font-num text-slate-300/70 truncate">
+                Net {fmtSAR(allLoginsDailyTotals.netCashFlow)}
               </div>
             </button>
 
@@ -1372,12 +1638,15 @@ export const DayView: React.FC<DayViewProps> = ({
               <div className="mt-1 text-xl sm:text-2xl font-bold font-num text-amber-300 truncate">
                 {fmtSAR(allLoginsDailyTotals.totalExpense)}
               </div>
+              <div className="mt-0.5 text-[11px] font-num text-slate-300/70 truncate">
+                All logins
+              </div>
             </button>
           </div>
         )}
 
-        {/* Compact Scope Switcher + Stock Count */}
-        <div className="relative pt-3 border-t border-white/10 space-y-3">
+        {/* Mobile/Tablet Scope Switcher + Stock Count + Actions (hidden on desktop where shown cleanly above) */}
+        <div className="lg:hidden relative pt-3 border-t border-white/10 space-y-3">
           <div className="flex items-center justify-between gap-3">
             {!isRestrictedStaff ? (
               <div
@@ -1427,7 +1696,7 @@ export const DayView: React.FC<DayViewProps> = ({
           </div>
 
           {/* Balanced Single-Row Actions */}
-          <div className="grid grid-cols-2 gap-2.5">
+          <div className="grid grid-cols-2 md:grid-cols-1 gap-2.5">
             <button
               type="button"
               onClick={() => setShowLowStock((v) => !v)}
@@ -1454,7 +1723,7 @@ export const DayView: React.FC<DayViewProps> = ({
             <button
               type="button"
               onClick={() => onAddNew(targetSheetForAdd)}
-              className="min-h-[42px] px-4 py-2 rounded-xl bg-[#c8ff4d] hover:bg-[#b6f035] active:scale-[0.98] text-[#0a0c0a] text-sm font-bold inline-flex items-center justify-center gap-1.5 transition-all whitespace-nowrap cursor-pointer"
+              className="md:hidden min-h-[42px] px-4 py-2 rounded-xl bg-[#c8ff4d] hover:bg-[#b6f035] active:scale-[0.98] text-[#0a0c0a] text-sm font-bold inline-flex items-center justify-center gap-1.5 transition-all whitespace-nowrap cursor-pointer"
             >
               <Plus className="w-4 h-4 stroke-[2.5]" />
               <span>Add Entry</span>
@@ -1485,6 +1754,8 @@ export const DayView: React.FC<DayViewProps> = ({
             </button>
           )}
         </div>
+        </>
+        )}
       </section>
 
       {/* Expandable Low Stock Panel */}
@@ -1497,25 +1768,36 @@ export const DayView: React.FC<DayViewProps> = ({
             <span className="text-sm font-bold text-amber-700 dark:text-amber-400">
               Restock Alert ({lowStockItems.length})
             </span>
-            <button
-              type="button"
-              onClick={() => {
-                const lines = [
-                  `Dorar Low Stock Alert — ${scopeLabel} (${date})`,
-                  '---',
-                  ...lowStockItems.map(
-                    (item) =>
-                      `${item.closing < 0 ? 'SHORT' : 'LOW'} · ${item.name}: ${fmt(item.closing)} left`
-                  ),
-                ];
-                void shareTextSummary('Low Stock Alert', lines.join('\n'), onToast);
-              }}
-              aria-label="Share alert"
-              title="Share alert"
-              className="min-h-[34px] min-w-[34px] rounded-xl bg-[#e6fbf5] dark:bg-[#162c22] border border-[#8be8d5]/70 dark:border-[#1e5846] text-[#0e7562] dark:text-[#2de2c4] inline-flex items-center justify-center hover:bg-[#d2f5eb] dark:hover:bg-[#1d3a2c] transition-colors"
-            >
-              <Share2 className="w-3.5 h-3.5" />
-            </button>
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={() => {
+                  const lines = [
+                    `Dorar Low Stock Alert — ${scopeLabel} (${date})`,
+                    '---',
+                    ...lowStockItems.map(
+                      (item) =>
+                        `${item.closing < 0 ? 'SHORT' : 'LOW'} · ${item.name}: ${fmt(item.closing)} left`
+                    ),
+                  ];
+                  void shareTextSummary('Low Stock Alert', lines.join('\n'), onToast);
+                }}
+                aria-label="Share alert"
+                title="Share alert"
+                className="min-h-[34px] min-w-[34px] rounded-xl bg-[#e6fbf5] dark:bg-[#162c22] border border-[#8be8d5]/70 dark:border-[#1e5846] text-[#0e7562] dark:text-[#2de2c4] inline-flex items-center justify-center hover:bg-[#d2f5eb] dark:hover:bg-[#1d3a2c] transition-colors cursor-pointer"
+              >
+                <Share2 className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowLowStock(false)}
+                aria-label="Close restock alert"
+                title="Close"
+                className="min-h-[34px] min-w-[34px] rounded-xl bg-[#eef4f1] dark:bg-[#1c2420] text-slate-600 dark:text-slate-300 hover:bg-[#dfe9e4] dark:hover:bg-[#2a3630] inline-flex items-center justify-center transition-colors cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-x-6 divide-y sm:divide-y-0 divide-[#e2ece7] dark:divide-[#24302a]">
             {lowStockItems.map((item) => (
@@ -1605,7 +1887,7 @@ export const DayView: React.FC<DayViewProps> = ({
               )}
             </div>
 
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
               <button
                 type="button"
                 onClick={() => onOpenPendingInvoices?.('to_approve')}
@@ -1836,97 +2118,74 @@ export const DayView: React.FC<DayViewProps> = ({
           </section>
         </>
       ) : (
-        <section className="space-y-2.5">
-          {daySales.length > 0 && (
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-              <div className="rounded-2xl bg-white dark:bg-[#141A17] border border-[#dce6e0] dark:border-[#24302a] p-3.5 flex flex-col justify-between min-h-[72px]">
-                <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400 truncate">
-                  Sales Bills
-                </div>
-                <div className="mt-1 text-sm sm:text-base font-bold font-num text-[#141A17] dark:text-white truncate">
-                  {daySales.length}
-                </div>
-              </div>
-              <div className="rounded-2xl bg-white dark:bg-[#141A17] border border-[#dce6e0] dark:border-[#24302a] p-3.5 flex flex-col justify-between min-h-[72px]">
-                <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400 truncate">
-                  Cash Paid
-                </div>
-                <div className="mt-1 text-sm sm:text-base font-bold font-num text-[#0e7562] dark:text-[#c8ff4d] truncate">
-                  {paymentSummary.cashCount}
-                </div>
-              </div>
-              <div className="rounded-2xl bg-white dark:bg-[#141A17] border border-[#dce6e0] dark:border-[#24302a] p-3.5 flex flex-col justify-between min-h-[72px]">
-                <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400 truncate">
-                  Transfer
-                </div>
-                <div className="mt-1 text-sm sm:text-base font-bold font-num text-sky-700 dark:text-sky-300 truncate">
-                  {paymentSummary.transferCount}
-                </div>
-              </div>
-              <div className="rounded-2xl bg-white dark:bg-[#141A17] border border-[#dce6e0] dark:border-[#24302a] p-3.5 flex flex-col justify-between min-h-[72px]">
-                <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400 truncate">
-                  Pending
-                </div>
-                <div className="mt-1 text-sm sm:text-base font-bold font-num text-amber-700 dark:text-amber-400 truncate">
-                  {paymentSummary.pendingCount}
-                </div>
-              </div>
-            </div>
-          )}
-
-          <div className="bg-white dark:bg-[#141A17] border border-[#dce6e0] dark:border-[#24302a] rounded-2xl p-2.5">
-            <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
-              {quickTabs.map((t) => {
-                const active = typeFilter === t && payFilter === 'all';
-                return (
-                  <button
-                    key={t}
-                    type="button"
-                    onClick={() => {
-                      setTypeFilter(t);
-                      setPayFilter('all');
-                    }}
-                    className={`min-h-[34px] px-3 py-1 rounded-xl text-xs font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
-                      active
-                        ? 'bg-[#c8ff4d] text-[#0a0c0a]'
-                        : 'bg-[#eef4f1] dark:bg-[#1c2420] text-slate-600 dark:text-slate-300 hover:text-[#141A17] dark:hover:text-white'
-                    }`}
-                  >
-                    {t === 'all' ? `All · ${dayEntries.length}` : ENTRY_LABEL[t]}
-                  </button>
-                );
-              })}
-              <button
-                type="button"
-                onClick={() => {
-                  setTypeFilter('sale');
-                  setPayFilter('cash_pending');
-                }}
-                className={`min-h-[34px] px-3 py-1 rounded-xl text-xs font-semibold whitespace-nowrap shrink-0 transition-colors border cursor-pointer ${
-                  payFilter === 'cash_pending'
-                    ? 'bg-rose-600 text-white border-transparent'
-                    : salePayCounts.cashPending > 0
-                    ? 'bg-rose-50 dark:bg-rose-950/35 text-rose-700 dark:text-rose-300 border-rose-200 dark:border-rose-800/70'
-                    : 'bg-[#eef4f1] dark:bg-[#1c2420] text-slate-600 dark:text-slate-300 border-transparent'
-                }`}
-              >
-                Cash Pending · {salePayCounts.cashPending}
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setTypeFilter('sale');
-                  setPayFilter('paid');
-                }}
-                className={`min-h-[34px] px-3 py-1 rounded-xl text-xs font-semibold whitespace-nowrap shrink-0 transition-colors border cursor-pointer ${
-                  payFilter === 'paid'
-                    ? 'bg-emerald-600 text-white border-transparent'
-                    : 'bg-[#eef4f1] dark:bg-[#1c2420] text-slate-600 dark:text-slate-300 border-transparent hover:text-[#141A17] dark:hover:text-white'
-                }`}
-              >
-                Paid · {salePayCounts.paid}
-              </button>
-            </div>
+        <section>
+          <div
+            role="tablist"
+            aria-label="Filter entries"
+            className="flex items-center gap-5 overflow-x-auto no-scrollbar shadow-[inset_0_-1px_0_0_#dce6e0] dark:shadow-[inset_0_-1px_0_0_#24302a]"
+          >
+            {quickTabs.map((t) => {
+              const active = typeFilter === t && payFilter === 'all';
+              return (
+                <button
+                  key={t}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  onClick={() => {
+                    setTypeFilter(t);
+                    setPayFilter('all');
+                  }}
+                  className={`pb-2.5 pt-1 text-[13px] whitespace-nowrap shrink-0 border-b-2 bg-transparent transition-colors cursor-pointer ${
+                    active
+                      ? 'border-[#0e7562] dark:border-[#c8ff4d] text-[#141A17] dark:text-white font-bold'
+                      : 'border-transparent text-slate-500 dark:text-slate-400 hover:text-[#141A17] dark:hover:text-slate-200 font-medium'
+                  }`}
+                >
+                  {t === 'all' ? (
+                    <>
+                      All <span className={`font-num text-[12px] ${active ? 'text-[#0e7562] dark:text-[#c8ff4d]' : 'opacity-70'}`}>{dayEntries.length}</span>
+                    </>
+                  ) : (
+                    ENTRY_LABEL[t]
+                  )}
+                </button>
+              );
+            })}
+            <button
+              type="button"
+              role="tab"
+              aria-selected={payFilter === 'cash_pending'}
+              onClick={() => {
+                setTypeFilter('sale');
+                setPayFilter('cash_pending');
+              }}
+              className={`pb-2.5 pt-1 text-[13px] whitespace-nowrap shrink-0 border-b-2 bg-transparent transition-colors cursor-pointer ${
+                payFilter === 'cash_pending'
+                  ? 'border-rose-600 dark:border-rose-400 text-rose-600 dark:text-rose-400 font-bold'
+                  : salePayCounts.cashPending > 0
+                  ? 'border-transparent text-rose-600/85 dark:text-rose-400/85 hover:text-rose-600 dark:hover:text-rose-300 font-medium'
+                  : 'border-transparent text-slate-500 dark:text-slate-400 hover:text-[#141A17] dark:hover:text-slate-200 font-medium'
+              }`}
+            >
+              Pending <span className="font-num text-[12px] opacity-80">{salePayCounts.cashPending}</span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={payFilter === 'paid'}
+              onClick={() => {
+                setTypeFilter('sale');
+                setPayFilter('paid');
+              }}
+              className={`pb-2.5 pt-1 text-[13px] whitespace-nowrap shrink-0 border-b-2 bg-transparent transition-colors cursor-pointer ${
+                payFilter === 'paid'
+                  ? 'border-emerald-600 dark:border-emerald-400 text-emerald-700 dark:text-emerald-300 font-bold'
+                  : 'border-transparent text-slate-500 dark:text-slate-400 hover:text-[#141A17] dark:hover:text-slate-200 font-medium'
+              }`}
+            >
+              Paid <span className="font-num text-[12px] opacity-80">{salePayCounts.paid}</span>
+            </button>
           </div>
         </section>
       )}
@@ -1965,7 +2224,7 @@ export const DayView: React.FC<DayViewProps> = ({
             No sales recorded on {badgeDay} {badgeMonth}
           </div>
         ) : (
-          <div className="flex gap-3 overflow-x-auto no-scrollbar snap-x snap-mandatory touch-pan-x pb-1 -mx-4 px-4 sm:mx-0 sm:px-0">
+          <div className="flex gap-3 overflow-x-auto no-scrollbar snap-x snap-mandatory touch-pan-x pb-1 -mx-4 px-4 sm:mx-0 sm:px-0 lg:grid lg:grid-cols-2 xl:grid-cols-3 lg:gap-3.5 lg:overflow-visible lg:snap-none lg:pb-0">
             {daySales.map(({ sheet, index, entry }) => {
               const sheetP = getSheet(state, sheet).P;
               const amt =
@@ -2078,8 +2337,8 @@ export const DayView: React.FC<DayViewProps> = ({
                       openSale(e.currentTarget);
                     }
                   }}
-                  className={`relative overflow-hidden shrink-0 snap-start flex flex-col text-left bg-white dark:bg-[#141A17] ${ambientGlowClass} border border-[#dce6e0] dark:border-[#24302a] hover:border-[#0e7562]/45 dark:hover:border-[#c8ff4d]/40 rounded-2xl px-3.5 py-3 shadow-[0_8px_28px_-14px_rgba(10,12,10,0.18)] active:scale-[0.98] transition-all cursor-pointer ${
-                    daySales.length === 1 ? 'w-full' : 'w-[86%] sm:w-[340px]'
+                  className={`relative overflow-hidden shrink-0 lg:shrink snap-start flex flex-col text-left bg-white dark:bg-[#141A17] ${ambientGlowClass} border border-[#dce6e0] dark:border-[#24302a] hover:border-[#0e7562]/45 dark:hover:border-[#c8ff4d]/40 rounded-2xl px-3.5 py-3 shadow-[0_8px_28px_-14px_rgba(10,12,10,0.18)] active:scale-[0.98] transition-all cursor-pointer ${
+                    daySales.length === 1 ? 'w-full' : 'w-[86%] sm:w-[340px] lg:w-auto'
                   }`}
                 >
                   {/* Band 1: Avatar + Customer Name & Invoice Meta + Clean Status Text */}
@@ -2566,36 +2825,40 @@ export const DayView: React.FC<DayViewProps> = ({
             )}
           </div>
 
-          <div className="flex items-center justify-between gap-2">
-            <div className="inline-flex items-center gap-1 p-1 rounded-xl bg-[#eef4f1] dark:bg-[#1c2420] border border-[#dce6e0] dark:border-[#24302a]">
+          <div className="flex items-end justify-between gap-3 shadow-[inset_0_-1px_0_0_#dce6e0] dark:shadow-[inset_0_-1px_0_0_#24302a]">
+            <div role="tablist" aria-label="Activity view" className="flex items-center gap-5">
               <button
                 type="button"
+                role="tab"
+                aria-selected={activityTab === 'receipts'}
                 onClick={() => setActivityTab('receipts')}
-                className={`min-h-[34px] px-3 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer ${
+                className={`pb-2.5 pt-1 text-[13px] border-b-2 bg-transparent inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
                   activityTab === 'receipts'
-                    ? 'bg-white dark:bg-[#141A17] text-[#141A17] dark:text-white shadow-sm'
-                    : 'text-slate-600 dark:text-slate-300 hover:text-[#141A17] dark:hover:text-white'
+                    ? 'border-[#0e7562] dark:border-[#c8ff4d] text-[#141A17] dark:text-white font-bold'
+                    : 'border-transparent text-slate-500 dark:text-slate-400 hover:text-[#141A17] dark:hover:text-slate-200 font-medium'
                 }`}
               >
                 <Receipt className="w-3.5 h-3.5 shrink-0" />
                 <span>Receipts</span>
-                <span className="font-num opacity-75">{dayReceipts.length}</span>
+                <span className="font-num text-[12px] opacity-75">{dayReceipts.length}</span>
               </button>
               <button
                 type="button"
+                role="tab"
+                aria-selected={activityTab === 'expenses'}
                 onClick={() => setActivityTab('expenses')}
-                className={`min-h-[34px] px-3 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer ${
+                className={`pb-2.5 pt-1 text-[13px] border-b-2 bg-transparent inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
                   activityTab === 'expenses'
-                    ? 'bg-white dark:bg-[#141A17] text-[#141A17] dark:text-white shadow-sm'
-                    : 'text-slate-600 dark:text-slate-300 hover:text-[#141A17] dark:hover:text-white'
+                    ? 'border-[#0e7562] dark:border-[#c8ff4d] text-[#141A17] dark:text-white font-bold'
+                    : 'border-transparent text-slate-500 dark:text-slate-400 hover:text-[#141A17] dark:hover:text-slate-200 font-medium'
                 }`}
               >
                 <Wallet className="w-3.5 h-3.5 shrink-0" />
                 <span>Expenses</span>
-                <span className="font-num opacity-75">{daySalesmanExpenses.length}</span>
+                <span className="font-num text-[12px] opacity-75">{daySalesmanExpenses.length}</span>
               </button>
             </div>
-            <div className="text-xs font-num font-bold text-[#141A17] dark:text-white shrink-0">
+            <div className="pb-2.5 text-xs font-num font-bold text-[#141A17] dark:text-white shrink-0">
               {activityTab === 'receipts'
                 ? fmtSAR(dayReceiptsTotal)
                 : fmtSAR(daySalesmanExpensesTotal)}
@@ -2679,7 +2942,9 @@ export const DayView: React.FC<DayViewProps> = ({
         </section>
       )}
 
-      {/* 4. CASH PENDING — Pending Cash Sales & Deliveries */}
+      {/* 4. CASH PENDING & INVOICE PENDING (side-by-side on desktop) */}
+      <div className={`space-y-4 ${!isRestrictedStaff ? 'lg:grid lg:grid-cols-2 lg:gap-5 lg:items-start lg:space-y-0' : ''}`}>
+      {/* 4a. CASH PENDING — Pending Cash Sales & Deliveries */}
       {(() => {
         type UnifiedPendingRow =
           | { kind: 'delivery'; item: (typeof pendingDeliveryCash)[number] }
@@ -2967,11 +3232,12 @@ export const DayView: React.FC<DayViewProps> = ({
           )}
         </section>
       )}
+      </div>
 
       {/* 5. STOCK MOVEMENT — Chart, Stock Locations & Sales by Rep */}
       <section className="space-y-4">
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
-          <div className="lg:col-span-6">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 lg:gap-5 items-start">
+          <div className={isRestrictedStaff && repBreakdown.length === 0 ? 'lg:col-span-12' : 'lg:col-span-7'}>
             <StockMovementChart
               state={state}
               scope={scope}
@@ -2980,12 +3246,14 @@ export const DayView: React.FC<DayViewProps> = ({
             />
           </div>
 
-          <div className="lg:col-span-6 space-y-4">
-            {/* Stock Locations — Uniform rows */}
+          {(!isRestrictedStaff || repBreakdown.length > 0) && (
+          <div className="lg:col-span-5 space-y-4">
+            {/* Stock Locations — Admin only (Staff already has Stock in Hero + nav) */}
+            {!isRestrictedStaff && (
             <div className="space-y-3">
               <div className="flex items-end justify-between gap-3 px-0.5">
                 <h2 className="type-section text-[#141A17] dark:text-white">
-                  {isRestrictedStaff ? 'Your Stock Sheet' : 'Stock Locations'}
+                  Stock Locations
                 </h2>
               </div>
               <div className="space-y-2.5">
@@ -3074,6 +3342,7 @@ export const DayView: React.FC<DayViewProps> = ({
                 )}
               </div>
             </div>
+            )}
 
             {repBreakdown.length > 0 && (
               <section className="bg-white dark:bg-[#141A17] border border-[#dce6e0] dark:border-[#24302a] rounded-2xl p-4 sm:p-5">
@@ -3130,6 +3399,7 @@ export const DayView: React.FC<DayViewProps> = ({
               </section>
             )}
           </div>
+          )}
         </div>
       </section>
 

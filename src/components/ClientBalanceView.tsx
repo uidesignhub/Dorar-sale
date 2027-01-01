@@ -239,7 +239,7 @@ export const ClientBalanceView: React.FC<ClientBalanceViewProps> = ({
       </div>
 
       {/* Hero Receivables Card + Aging Bars */}
-      <section className="bg-[#141A17] dark:bg-[#141A17] border border-transparent dark:border-[#26322c] text-white rounded-[24px] p-4 sm:p-5 space-y-4">
+      <section className="bg-[#141A17] dark:bg-[#141A17] border border-transparent dark:border-[#26322c] text-white rounded-2xl p-4 sm:p-5 space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
           <div>
             <p className="text-[11px] font-semibold uppercase tracking-wider text-[#c8ff4d]">
@@ -309,28 +309,35 @@ export const ClientBalanceView: React.FC<ClientBalanceViewProps> = ({
         </section>
       )}
 
-      {/* Underline Status Tabs + Filters */}
-      <div className="bg-white dark:bg-[#141A17] border border-[#cfddd6]/80 dark:border-[#26322c] rounded-2xl overflow-hidden">
-        <div className="flex border-b border-[#e2ece7] dark:border-[#26322c]">
-          {(['All', 'Pending', 'Done'] as const).map((t) => {
-            const active = statusTab === t;
-            return (
-              <button
-                key={t}
-                type="button"
-                onClick={() => setStatusTab(t)}
-                className={`flex-1 min-h-[44px] text-xs sm:text-sm font-semibold border-b-2 transition-colors ${
-                  active
-                    ? 'border-[#0e7562] dark:border-[#c8ff4d] text-[#175c4a] dark:text-[#c8ff4d]'
-                    : 'border-transparent text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
-                }`}
-              >
-                {t}
-              </button>
-            );
-          })}
-        </div>
+      {/* Underline Status Tabs */}
+      <div
+        role="tablist"
+        aria-label="Client balance status"
+        className="flex items-center gap-5 overflow-x-auto no-scrollbar shadow-[inset_0_-1px_0_0_#dce6e0] dark:shadow-[inset_0_-1px_0_0_#24302a]"
+      >
+        {(['All', 'Pending', 'Done'] as const).map((t) => {
+          const active = statusTab === t;
+          return (
+            <button
+              key={t}
+              type="button"
+              role="tab"
+              aria-selected={active}
+              onClick={() => setStatusTab(t)}
+              className={`pb-2.5 pt-1 text-[13px] border-b-2 bg-transparent whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                active
+                  ? 'border-[#0e7562] dark:border-[#c8ff4d] text-[#141A17] dark:text-white font-bold'
+                  : 'border-transparent text-slate-500 dark:text-slate-400 hover:text-[#141A17] dark:hover:text-slate-200 font-medium'
+              }`}
+            >
+              {t}
+            </button>
+          );
+        })}
+      </div>
 
+      {/* Filters */}
+      <div className="bg-white dark:bg-[#141A17] border border-[#cfddd6]/80 dark:border-[#26322c] rounded-2xl overflow-hidden">
         <div className="p-3 flex flex-col sm:flex-row gap-2">
           <div className="relative flex-1">
             <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
@@ -470,7 +477,7 @@ export const ClientBalanceView: React.FC<ClientBalanceViewProps> = ({
       {/* Add / Edit Modal */}
       {modalOpen && (
         <div className="fixed inset-0 z-[80] flex items-end sm:items-center justify-center bg-[#0a0c0a]/75 p-3 pb-[calc(84px+env(safe-area-inset-bottom,0px))] sm:p-4">
-          <div className="w-full sm:max-w-md bg-white dark:bg-[#141A17] rounded-3xl sm:rounded-2xl shadow-xl border border-[#cfddd6] dark:border-[#26322c] max-h-[calc(100dvh-108px)] sm:max-h-[92vh] overflow-y-auto">
+          <div className="w-full sm:max-w-md bg-white dark:bg-[#141A17] rounded-2xl shadow-xl border border-[#cfddd6] dark:border-[#26322c] max-h-[calc(100dvh-108px)] sm:max-h-[92vh] overflow-y-auto">
             <div className="px-5 py-4 border-b border-[#e2ece7] dark:border-[#26322c] flex items-center justify-between">
               <h2 className="text-base font-bold text-[#141A17] dark:text-white">
                 {editId ? 'Edit Client Balance' : 'Add Client Balance'}

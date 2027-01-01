@@ -22,9 +22,9 @@ export const SplitLogoSplash: React.FC<SplitLogoSplashProps> = ({
   const limeId = `dorar-split-lime-${uid}`;
 
   if (mode === 'emblem') {
-    const outerSize = size === 'desktop' ? 'w-60 h-60' : 'w-52 h-52';
-    const glowSize = size === 'desktop' ? 'w-44 h-44' : 'w-36 h-36';
-    const ringCircle = size === 'desktop' ? 'w-40 h-40' : 'w-36 h-36';
+    const outerSize = size === 'desktop' ? 'w-28 h-28' : 'w-24 h-24';
+    const glowSize = size === 'desktop' ? 'w-40 h-40' : 'w-32 h-32';
+    const ringCircle = size === 'desktop' ? 'w-28 h-28' : 'w-24 h-24';
     const markSize = size === 'desktop' ? 'w-24 h-24' : 'w-20 h-20';
 
     return (
@@ -38,18 +38,6 @@ export const SplitLogoSplash: React.FC<SplitLogoSplashProps> = ({
           <span
             aria-hidden="true"
             className={`absolute ${glowSize} rounded-full bg-gradient-to-br from-[#2de2c4]/30 to-[#c8ff4d]/30 blur-2xl animate-splash-glow`}
-          />
-          <span
-            aria-hidden="true"
-            className="absolute inset-2 rounded-full border border-[#2de2c4]/45 animate-splash-ring"
-          />
-          <span
-            aria-hidden="true"
-            className="absolute inset-2 rounded-full border border-[#c8ff4d]/45 animate-splash-ring-delay-1"
-          />
-          <span
-            aria-hidden="true"
-            className="absolute inset-2 rounded-full border border-[#2de2c4]/30 animate-splash-ring-delay-2"
           />
           <div
             className={`relative ${ringCircle} flex items-center justify-center animate-splash-float`}
@@ -97,7 +85,7 @@ export const SplitLogoSplash: React.FC<SplitLogoSplashProps> = ({
           </div>
         </div>
 
-        <div className="mt-1 flex flex-col items-center gap-2 text-center">
+        <div className="mt-4 flex flex-col items-center gap-1.5 text-center">
           <div
             className={`${
               size === 'desktop'
@@ -121,31 +109,11 @@ export const SplitLogoSplash: React.FC<SplitLogoSplashProps> = ({
       className="relative flex flex-col items-center justify-center shrink-0 select-none w-full max-w-[680px]"
     >
       {/* Center Stage — font-size and emblem scale are optically synchronized */}
-      <div className="relative flex items-center justify-center w-64 h-64 sm:w-72 sm:h-72">
+      <div className="relative flex items-center justify-center w-24 h-24 sm:w-28 sm:h-28">
         {/* Ambient breathing glow */}
         <span
           aria-hidden="true"
-          className="absolute w-44 h-44 sm:w-52 sm:h-52 rounded-full bg-gradient-to-br from-[#2de2c4]/28 to-[#c8ff4d]/28 blur-3xl animate-splash-glow"
-        />
-
-        {/* Post-lock soft concentric ripples */}
-        <span
-          aria-hidden="true"
-          className="absolute inset-3 sm:inset-2 rounded-full border border-[#2de2c4]/40 animate-split-ring-delay-0"
-        />
-        <span
-          aria-hidden="true"
-          className="absolute inset-3 sm:inset-2 rounded-full border border-[#c8ff4d]/40 animate-split-ring-delay-1"
-        />
-        <span
-          aria-hidden="true"
-          className="absolute inset-3 sm:inset-2 rounded-full border border-[#2de2c4]/28 animate-split-ring-delay-2"
-        />
-
-        {/* Crisp shockwave halo right when halves lock */}
-        <span
-          aria-hidden="true"
-          className="absolute w-36 h-36 sm:w-44 sm:h-44 rounded-full border-[1.5px] border-[#c8ff4d]/75 animate-split-lock-flash pointer-events-none"
+          className="absolute w-36 h-36 sm:w-44 sm:h-44 rounded-full bg-gradient-to-br from-[#2de2c4]/28 to-[#c8ff4d]/28 blur-3xl animate-splash-glow"
         />
 
         {/* Split ALL-CAPS Wordmark Stage — balanced & synced to icon visual weight */}
@@ -184,7 +152,7 @@ export const SplitLogoSplash: React.FC<SplitLogoSplashProps> = ({
         </div>
 
         {/* Split Vector Monogram synced to wordmark height (bare transparent emblem) */}
-        <div className="relative w-36 h-36 sm:w-44 sm:h-44 flex items-center justify-center animate-splash-float">
+        <div className="relative w-24 h-24 sm:w-28 sm:h-28 flex items-center justify-center animate-splash-float">
 
           <svg
             xmlns="http://www.w3.org/2000/svg"
@@ -238,7 +206,7 @@ export const SplitLogoSplash: React.FC<SplitLogoSplashProps> = ({
       </div>
 
       {/* Synced brand subtitle that emerges gently once the emblem locks together */}
-      <div className="mt-1 flex flex-col items-center gap-2 text-center animate-split-caption">
+      <div className="mt-4 flex flex-col items-center gap-1.5 text-center animate-split-caption">
         <div className="text-[22px] sm:text-[28px] font-extrabold uppercase tracking-[0.14em] leading-none text-[#eef4f1]">
           DORAR <span className="text-[#c8ff4d]">DAMMAM</span>
         </div>

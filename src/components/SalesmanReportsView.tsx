@@ -283,7 +283,11 @@ export const SalesmanReportsView: React.FC<SalesmanReportsViewProps> = ({
       <DatePickerBar date={date} onChange={onDateChange} ariaLabel="Report date" />
 
       {/* Sub-tabs */}
-      <div className="grid grid-cols-4 gap-1 p-1 rounded-2xl bg-[#e2ece7] dark:bg-[#1c2420]">
+      <div
+        role="tablist"
+        aria-label="Report sections"
+        className="flex items-center gap-5 overflow-x-auto no-scrollbar shadow-[inset_0_-1px_0_0_#dce6e0] dark:shadow-[inset_0_-1px_0_0_#24302a]"
+      >
         {(
           [
             { id: 'sales', label: 'Sales', Icon: BarChart3 },
@@ -291,21 +295,26 @@ export const SalesmanReportsView: React.FC<SalesmanReportsViewProps> = ({
             { id: 'target', label: 'Target', Icon: Target },
             { id: 'close', label: 'Day Close', Icon: ClipboardCheck },
           ] as { id: ReportSubTab; label: string; Icon: React.FC<{ className?: string }> }[]
-        ).map(({ id, label, Icon }) => (
-          <button
-            key={id}
-            type="button"
-            onClick={() => setSubTab(id)}
-            className={`min-h-[40px] px-2 rounded-xl text-[11px] sm:text-xs font-bold flex items-center justify-center gap-1 transition-all ${
-              subTab === id
-                ? 'bg-white dark:bg-[#0a0c0a] text-[#0e7562] dark:text-[#c8ff4d] shadow-xs'
-                : 'text-slate-600 dark:text-slate-400'
-            }`}
-          >
-            <Icon className="w-3.5 h-3.5 shrink-0" />
-            <span className="truncate">{label}</span>
-          </button>
-        ))}
+        ).map(({ id, label, Icon }) => {
+          const active = subTab === id;
+          return (
+            <button
+              key={id}
+              type="button"
+              role="tab"
+              aria-selected={active}
+              onClick={() => setSubTab(id)}
+              className={`pb-2.5 pt-1 text-[13px] border-b-2 bg-transparent flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                active
+                  ? 'border-[#0e7562] dark:border-[#c8ff4d] text-[#141A17] dark:text-white font-bold'
+                  : 'border-transparent text-slate-500 dark:text-slate-400 hover:text-[#141A17] dark:hover:text-slate-200 font-medium'
+              }`}
+            >
+              <Icon className="w-3.5 h-3.5 shrink-0" />
+              <span>{label}</span>
+            </button>
+          );
+        })}
       </div>
 
       {/* 1. Sales Report: Daily / Weekly / Monthly */}
@@ -396,7 +405,7 @@ export const SalesmanReportsView: React.FC<SalesmanReportsViewProps> = ({
 
       {/* 3. Target vs Achievement (Quantity) */}
       {subTab === 'target' && (
-        <div className="rounded-3xl bg-gradient-to-b from-[#133126] via-[#1c2420] to-[#0a0c0a] border border-[#2de2c4]/25 text-white p-5 space-y-4">
+        <div className="rounded-2xl bg-gradient-to-b from-[#133126] via-[#1c2420] to-[#0a0c0a] border border-[#2de2c4]/25 text-white p-5 space-y-4">
           <div className="flex items-start justify-between gap-3">
             <div>
               <div className="text-xs font-semibold text-[#c8ff4d]">

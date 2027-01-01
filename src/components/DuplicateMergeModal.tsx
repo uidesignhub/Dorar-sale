@@ -91,7 +91,7 @@ export const DuplicateMergeModal: React.FC<DuplicateMergeModalProps> = ({
       aria-modal="true"
       aria-label="Review and merge duplicate entries"
     >
-      <div className="w-full sm:max-w-2xl max-h-[calc(100dvh-108px)] sm:max-h-[88vh] flex flex-col rounded-3xl bg-white dark:bg-[#141A17] border border-[#cfddd6] dark:border-[#26322c] shadow-2xl overflow-hidden">
+      <div className="w-full sm:max-w-2xl max-h-[calc(100dvh-108px)] sm:max-h-[88vh] flex flex-col rounded-2xl bg-white dark:bg-[#141A17] border border-[#cfddd6] dark:border-[#26322c] shadow-2xl overflow-hidden">
         <div className="px-4 py-3.5 border-b border-[#e2ece7] dark:border-[#26322c] flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">
             <div className="w-9 h-9 rounded-xl bg-amber-100 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 flex items-center justify-center shrink-0">

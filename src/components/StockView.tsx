@@ -354,9 +354,9 @@ export const StockView: React.FC<StockViewProps> = ({
 
       {/* Daily Rolling vs All-Time Mode Switch + Date Picker (Hidden for Salesman) */}
       {!isSalesman && (
-      <div className="flex flex-wrap items-center justify-between gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div
-          className="inline-flex items-center p-1 rounded-xl bg-[#e2ece7] dark:bg-[#1c2420] border border-[#cfddd6] dark:border-[#26322c]"
+          className="flex items-center gap-5 overflow-x-auto no-scrollbar shadow-[inset_0_-1px_0_0_#dce6e0] dark:shadow-[inset_0_-1px_0_0_#24302a]"
           role="tablist"
           aria-label="Stock calculation mode"
         >
@@ -365,10 +365,10 @@ export const StockView: React.FC<StockViewProps> = ({
             role="tab"
             aria-selected={isDaily}
             onClick={() => setStockMode('daily')}
-            className={`min-h-[36px] px-3 py-1 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap ${
+            className={`pb-2.5 pt-1 text-[13px] border-b-2 bg-transparent transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
               isDaily
-                ? 'bg-[#c8ff4d] text-[#0a0c0a]'
-                : 'text-slate-600 dark:text-slate-300 hover:text-[#0a0c0a] dark:hover:text-white'
+                ? 'border-[#0e7562] dark:border-[#c8ff4d] text-[#141A17] dark:text-white font-bold'
+                : 'border-transparent text-slate-500 dark:text-slate-400 hover:text-[#141A17] dark:hover:text-slate-200 font-medium'
             }`}
           >
             Daily (Open → Close)
@@ -378,10 +378,10 @@ export const StockView: React.FC<StockViewProps> = ({
             role="tab"
             aria-selected={!isDaily}
             onClick={() => setStockMode('alltime')}
-            className={`min-h-[36px] px-3 py-1 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap ${
+            className={`pb-2.5 pt-1 text-[13px] border-b-2 bg-transparent transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
               !isDaily
-                ? 'bg-[#c8ff4d] text-[#0a0c0a]'
-                : 'text-slate-600 dark:text-slate-300 hover:text-[#0a0c0a] dark:hover:text-white'
+                ? 'border-[#0e7562] dark:border-[#c8ff4d] text-[#141A17] dark:text-white font-bold'
+                : 'border-transparent text-slate-500 dark:text-slate-400 hover:text-[#141A17] dark:hover:text-slate-200 font-medium'
             }`}
           >
             {isRestrictedStaff ? 'All Time' : 'All Time (Edit Open)'}
@@ -428,17 +428,17 @@ export const StockView: React.FC<StockViewProps> = ({
         </div>
       )}
 
-      {/* Modern Carbon/Moss/Lime Hero Summary Card (matching My Sales UI) */}
+      {/* Modern Carbon/Moss/Lime Hero Summary Card (stacked mobile, horizontal desktop) */}
       <section
-        className={`relative overflow-hidden bg-gradient-to-b from-[#133126] via-[#1c2420] to-[#0a0c0a] border border-[#2de2c4]/25 text-white rounded-[24px] sm:rounded-[28px] shadow-lg shadow-black/25 ${
-          isSalesman ? 'p-3.5 sm:p-5 space-y-2.5 sm:space-y-4' : 'p-5 space-y-4'
-        }`}
+        className={`relative overflow-hidden bg-gradient-to-b lg:bg-gradient-to-r from-[#133126] via-[#1c2420] to-[#0a0c0a] border border-[#2de2c4]/25 text-white rounded-2xl shadow-lg shadow-black/25 ${
+          isSalesman ? 'p-3.5 sm:p-5 space-y-2.5 sm:space-y-4 lg:space-y-0' : 'p-5 lg:px-6 lg:py-5 space-y-4 lg:space-y-0'
+        } lg:grid lg:grid-cols-12 lg:items-center lg:gap-6`}
       >
         <div
           className="pointer-events-none absolute -top-20 left-1/3 w-64 h-40 rounded-full bg-[#2de2c4]/18 blur-3xl"
           aria-hidden="true"
         />
-        <div className="relative flex flex-wrap items-end justify-between gap-2.5">
+        <div className="relative flex flex-wrap items-end justify-between gap-2.5 lg:col-span-5">
           <button
             type="button"
             onClick={() => {
@@ -498,7 +498,7 @@ export const StockView: React.FC<StockViewProps> = ({
         </div>
 
         <div
-          className={`relative grid grid-cols-2 sm:grid-cols-4 border-t border-white/10 ${
+          className={`relative grid grid-cols-2 sm:grid-cols-4 border-t border-white/10 lg:border-t-0 lg:border-s lg:border-white/10 lg:ps-6 lg:pt-0 lg:col-span-7 ${
             isSalesman ? 'gap-2 pt-2' : 'gap-2.5 pt-2'
           }`}
         >
@@ -920,7 +920,11 @@ export const StockView: React.FC<StockViewProps> = ({
             )}
           </div>
 
-          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+          <div
+            role="tablist"
+            aria-label="Filter stock items"
+            className="flex items-center gap-5 overflow-x-auto no-scrollbar shadow-[inset_0_-1px_0_0_#dce6e0] dark:shadow-[inset_0_-1px_0_0_#24302a]"
+          >
             {(
               [
                 { id: 'all', label: 'All' },
@@ -937,11 +941,13 @@ export const StockView: React.FC<StockViewProps> = ({
                 <button
                   key={tab.id}
                   type="button"
+                  role="tab"
+                  aria-selected={active}
                   onClick={() => setFilter(tab.id)}
-                  className={`min-h-[38px] px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap shrink-0 transition-colors ${
+                  className={`pb-2.5 pt-1 text-[13px] border-b-2 bg-transparent whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
                     active
-                      ? 'bg-[#141A17] dark:bg-[#e2ece7] text-white dark:text-[#0a0c0a]'
-                      : 'bg-[#e2ece7] dark:bg-[#1c2420] text-slate-600 dark:text-slate-300 hover:bg-[#cfddd6] dark:hover:bg-[#26332d]'
+                      ? 'border-[#0e7562] dark:border-[#c8ff4d] text-[#141A17] dark:text-white font-bold'
+                      : 'border-transparent text-slate-500 dark:text-slate-400 hover:text-[#141A17] dark:hover:text-slate-200 font-medium'
                   }`}
                 >
                   {tab.label}
@@ -950,15 +956,15 @@ export const StockView: React.FC<StockViewProps> = ({
             })}
 
             {/* Cards / Table View Toggle */}
-            <div className="ml-auto inline-flex items-center p-0.5 rounded-xl bg-[#e2ece7] dark:bg-[#1c2420] shrink-0">
+            <div className="ml-auto inline-flex items-center gap-4 shrink-0">
               <button
                 type="button"
                 onClick={() => setViewMode('cards')}
                 aria-label="Card view"
-                className={`min-h-[34px] px-2.5 rounded-lg flex items-center gap-1 text-[11px] font-bold transition-all ${
+                className={`pb-2.5 pt-1 border-b-2 bg-transparent flex items-center gap-1 text-[12px] whitespace-nowrap transition-colors cursor-pointer ${
                   viewMode === 'cards'
-                    ? 'bg-[#c8ff4d] text-[#0a0c0a]'
-                    : 'text-slate-600 dark:text-slate-400'
+                    ? 'border-[#0e7562] dark:border-[#c8ff4d] text-[#141A17] dark:text-white font-bold'
+                    : 'border-transparent text-slate-500 dark:text-slate-400 hover:text-[#141A17] dark:hover:text-slate-200 font-medium'
                 }`}
               >
                 <LayoutGrid className="w-3.5 h-3.5" />
@@ -968,10 +974,10 @@ export const StockView: React.FC<StockViewProps> = ({
                 type="button"
                 onClick={() => setViewMode('table')}
                 aria-label="Table view"
-                className={`min-h-[34px] px-2.5 rounded-lg flex items-center gap-1 text-[11px] font-bold transition-all ${
+                className={`pb-2.5 pt-1 border-b-2 bg-transparent flex items-center gap-1 text-[12px] whitespace-nowrap transition-colors cursor-pointer ${
                   viewMode === 'table'
-                    ? 'bg-[#c8ff4d] text-[#0a0c0a]'
-                    : 'text-slate-600 dark:text-slate-400'
+                    ? 'border-[#0e7562] dark:border-[#c8ff4d] text-[#141A17] dark:text-white font-bold'
+                    : 'border-transparent text-slate-500 dark:text-slate-400 hover:text-[#141A17] dark:hover:text-slate-200 font-medium'
                 }`}
               >
                 <Table2 className="w-3.5 h-3.5" />
@@ -1063,12 +1069,12 @@ export const StockView: React.FC<StockViewProps> = ({
                       return (
                         <div
                           key={idx}
-                          className={`bg-white dark:bg-[#141A17] border rounded-xl px-2.5 py-2 space-y-1.5 transition-colors ${
+                          className={`rounded-xl border p-2.5 space-y-1.5 transition-colors ${
                             isNeg
-                              ? 'border-red-300 dark:border-red-800/80'
+                              ? 'bg-red-50/70 dark:bg-red-950/25 border-red-200 dark:border-red-900/60'
                               : isLow
-                              ? 'border-amber-300 dark:border-amber-700/70'
-                              : 'border-[#cfddd6] dark:border-[#26322c]'
+                              ? 'bg-amber-50/60 dark:bg-amber-950/20 border-amber-200 dark:border-amber-900/60'
+                              : 'bg-white dark:bg-[#141A17] border-[#cfddd6] dark:border-[#26322c]'
                           }`}
                         >
                           {/* Row 1: Size + Status Badge + Qty */}
@@ -1167,12 +1173,12 @@ export const StockView: React.FC<StockViewProps> = ({
                     return (
                       <div
                         key={idx}
-                        className={`bg-white dark:bg-[#141A17] border rounded-2xl p-4 space-y-3 transition-colors ${
+                        className={`rounded-2xl border p-3.5 space-y-3 transition-colors ${
                           isNeg
-                            ? 'border-red-300 dark:border-red-800/80'
+                            ? 'bg-red-50/70 dark:bg-red-950/25 border-red-200 dark:border-red-900/60'
                             : isLow
-                            ? 'border-amber-300 dark:border-amber-700/70'
-                            : 'border-[#cfddd6] dark:border-[#26322c]'
+                            ? 'bg-amber-50/60 dark:bg-amber-950/20 border-amber-200 dark:border-amber-900/60'
+                            : 'bg-white dark:bg-[#141A17] border-[#cfddd6] dark:border-[#26322c]'
                         }`}
                       >
                         <div className="flex items-start justify-between gap-2">
@@ -1612,7 +1618,7 @@ export const StockView: React.FC<StockViewProps> = ({
                                       );
                                     }}
                                     aria-label={`Price in SAR for ${p.g} ${p.s}`}
-                                    className="w-16 min-h-[38px] px-1.5 py-1 text-center font-num text-xs font-semibold rounded-lg bg-[#e6fbf5]/60 dark:bg-[#162c22]/60 border border-[#8be8d5] dark:border-[#1e5846] text-[#175c4a] dark:text-[#c8ff4d] placeholder:text-slate-400/80 focus:outline-none focus:ring-2 focus:ring-[#c8ff4d]/40 focus:border-[#c8ff4d]"
+                                    className="w-16 min-h-[38px] px-1.5 py-1 text-center font-num text-xs font-semibold rounded-xl bg-[#e6fbf5]/60 dark:bg-[#162c22]/60 border border-[#8be8d5] dark:border-[#1e5846] text-[#175c4a] dark:text-[#c8ff4d] placeholder:text-slate-400/80 focus:outline-none focus:ring-2 focus:ring-[#c8ff4d]/40 focus:border-[#c8ff4d]"
                                   />
                                 )}
                               </td>
@@ -1631,7 +1637,7 @@ export const StockView: React.FC<StockViewProps> = ({
                                       onUpdateOpening(targetSheet, idx, Number.isFinite(v) ? v : 0);
                                     }}
                                     aria-label={`Opening stock for ${p.g} ${p.s}`}
-                                    className="w-14 min-h-[38px] px-1 py-1 text-center font-num text-xs font-medium rounded-lg bg-[#eef4f1] dark:bg-[#1c2420] border border-[#cfddd6] dark:border-[#314139] text-[#141A17] dark:text-white focus:outline-none focus:ring-2 focus:ring-[#c8ff4d]/40 focus:border-[#a8e328]"
+                                    className="w-14 min-h-[38px] px-1 py-1 text-center font-num text-xs font-medium rounded-xl bg-[#eef4f1] dark:bg-[#1c2420] border border-[#cfddd6] dark:border-[#314139] text-[#141A17] dark:text-white focus:outline-none focus:ring-2 focus:ring-[#c8ff4d]/40 focus:border-[#a8e328]"
                                   />
                                 )}
                               </td>
@@ -1693,7 +1699,7 @@ export const StockView: React.FC<StockViewProps> = ({
               setRenameTarget(null);
             }}
             onClick={(e) => e.stopPropagation()}
-            className="w-full sm:max-w-sm max-h-[calc(100dvh-108px)] sm:max-h-[88vh] overflow-y-auto bg-white dark:bg-[#141A17] border border-[#cfddd6] dark:border-[#26322c] rounded-3xl sm:rounded-2xl p-5 shadow-xl space-y-4"
+            className="w-full sm:max-w-sm max-h-[calc(100dvh-108px)] sm:max-h-[88vh] overflow-y-auto bg-white dark:bg-[#141A17] border border-[#cfddd6] dark:border-[#26322c] rounded-2xl p-5 shadow-xl space-y-4"
           >
             <div className="w-10 h-1.5 bg-slate-200 dark:bg-[#283730] rounded-full mx-auto sm:hidden" />
             <div className="flex items-center justify-between">

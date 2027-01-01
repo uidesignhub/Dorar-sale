@@ -266,18 +266,18 @@ export const SalesmanExpensesView: React.FC<SalesmanExpensesViewProps> = ({
         ariaLabel={t('entry_date')}
       />
 
-      {/* Summary Cards (Normal flat cards — no dark background or Month/Day tab bar) */}
-      <section className="grid grid-cols-2 gap-2.5">
+      {/* Summary Cards */}
+      <section className="grid grid-cols-2 gap-3">
         <button
           type="button"
           onClick={() => {
             setViewMode('day');
             setCategoryFilter('all');
           }}
-          className={`text-left rounded-2xl p-3.5 bg-white dark:bg-[#141A17] border transition-colors cursor-pointer ${
+          className={`text-left rounded-2xl p-3.5 sm:p-4 border transition-all cursor-pointer ${
             viewMode === 'day'
-              ? 'border-[#0e7562] dark:border-[#c8ff4d]'
-              : 'border-[#dce6e0] dark:border-[#24302a] hover:border-[#b4c9bf] dark:hover:border-[#3a4f45]'
+              ? 'bg-white dark:bg-[#141A17] border-[#0e7562] dark:border-[#c8ff4d] ring-1 ring-[#0e7562]/20 dark:ring-[#c8ff4d]/25'
+              : 'bg-white/75 dark:bg-[#141A17]/75 border-[#cfddd6] dark:border-[#26322c] hover:border-[#0e7562]/50 dark:hover:border-[#c8ff4d]/50'
           }`}
         >
           <div className="text-[11px] text-slate-500 dark:text-slate-400 flex items-center gap-1.5 font-semibold">
@@ -298,10 +298,10 @@ export const SalesmanExpensesView: React.FC<SalesmanExpensesViewProps> = ({
             setViewMode('month');
             setCategoryFilter('all');
           }}
-          className={`text-left rounded-2xl p-3.5 bg-white dark:bg-[#141A17] border transition-colors cursor-pointer ${
+          className={`text-left rounded-2xl p-3.5 sm:p-4 border transition-all cursor-pointer ${
             viewMode === 'month'
-              ? 'border-[#0e7562] dark:border-[#c8ff4d]'
-              : 'border-[#dce6e0] dark:border-[#24302a] hover:border-[#b4c9bf] dark:hover:border-[#3a4f45]'
+              ? 'bg-white dark:bg-[#141A17] border-[#0e7562] dark:border-[#c8ff4d] ring-1 ring-[#0e7562]/20 dark:ring-[#c8ff4d]/25'
+              : 'bg-white/75 dark:bg-[#141A17]/75 border-[#cfddd6] dark:border-[#26322c] hover:border-[#0e7562]/50 dark:hover:border-[#c8ff4d]/50'
           }`}
         >
           <div className="text-[11px] text-slate-500 dark:text-slate-400 flex items-center gap-1.5 font-semibold">
@@ -372,7 +372,7 @@ export const SalesmanExpensesView: React.FC<SalesmanExpensesViewProps> = ({
           )}
         </div>
 
-        <div className="bg-white dark:bg-[#141A17] border border-[#cfddd6] dark:border-[#26322c] rounded-2xl divide-y divide-[#e2ece7] dark:divide-[#26322c]">
+        <div className="bg-white dark:bg-[#141A17] border border-[#cfddd6] dark:border-[#26322c] rounded-2xl overflow-hidden divide-y divide-[#e2ece7] dark:divide-[#26322c]">
           {visibleExpenses.length === 0 ? (
             <div className="px-4 py-8 text-center space-y-3">
               <div className="text-sm text-slate-500 dark:text-slate-400">
@@ -380,14 +380,6 @@ export const SalesmanExpensesView: React.FC<SalesmanExpensesViewProps> = ({
                   ? `${t('no_expenses_today')} ${date}.`
                   : `${t('no_expenses_month')} ${monthKey}.`}
               </div>
-              <button
-                type="button"
-                onClick={openAddModal}
-                className="min-h-[40px] px-4 rounded-xl bg-rose-100 hover:bg-rose-200/80 dark:bg-rose-950/70 dark:hover:bg-rose-900/60 text-xs font-bold text-rose-800 dark:text-rose-200 inline-flex items-center gap-1.5"
-              >
-                <Plus className="w-4 h-4 stroke-[2.5]" />
-                <span>{t('add_expense')}</span>
-              </button>
             </div>
           ) : (
             visibleExpenses.map((item) => (
@@ -474,7 +466,7 @@ export const SalesmanExpensesView: React.FC<SalesmanExpensesViewProps> = ({
           <form
             onSubmit={(e) => void handleSubmit(e)}
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-md bg-white dark:bg-[#141A17] border border-rose-200 dark:border-rose-900/60 rounded-3xl p-5 space-y-4 shadow-2xl"
+            className="w-full max-w-md bg-white dark:bg-[#141A17] border border-rose-200 dark:border-rose-900/60 rounded-2xl p-5 space-y-4 shadow-2xl"
           >
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2.5">
@@ -516,16 +508,22 @@ export const SalesmanExpensesView: React.FC<SalesmanExpensesViewProps> = ({
             </div>
 
             {sourceFilter === 'all' && (
-              <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-[#e2ece7] dark:bg-[#1c2420]">
+              <div
+                role="tablist"
+                aria-label="Expense sheet"
+                className="flex items-center gap-5 shadow-[inset_0_-1px_0_0_#dce6e0] dark:shadow-[inset_0_-1px_0_0_#24302a]"
+              >
                 {(['warehouse', 'shop'] as SheetId[]).map((s) => (
                   <button
                     key={s}
                     type="button"
+                    role="tab"
+                    aria-selected={expSheet === s}
                     onClick={() => setExpSheet(s)}
-                    className={`min-h-[36px] px-3 rounded-lg text-xs font-bold transition-colors ${
+                    className={`pb-2 pt-0.5 text-[13px] border-b-2 bg-transparent transition-colors cursor-pointer ${
                       expSheet === s
-                        ? 'bg-white dark:bg-[#0a0c0a] text-[#0e7562] dark:text-[#c8ff4d] shadow-xs'
-                        : 'text-slate-500 dark:text-slate-400'
+                        ? 'border-[#0e7562] dark:border-[#c8ff4d] text-[#141A17] dark:text-white font-bold'
+                        : 'border-transparent text-slate-500 dark:text-slate-400 font-medium'
                     }`}
                   >
                     {s === 'shop' ? t('shop') : t('warehouse')}

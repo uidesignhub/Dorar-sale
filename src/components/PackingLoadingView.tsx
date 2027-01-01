@@ -338,38 +338,46 @@ export const PackingLoadingView: React.FC<PackingLoadingViewProps> = ({
       </div>
 
       {/* Top Two-Tab Switcher */}
-      <div className="bg-white dark:bg-[#141A17] border border-[#cfddd6]/80 dark:border-[#26322c] rounded-2xl overflow-hidden">
-        <div className="flex border-b border-[#e2ece7] dark:border-[#26322c]">
-          <button
-            type="button"
-            onClick={() => {
-              setSubTab('packing');
-              setShowLimit(60);
-            }}
-            className={`flex-1 min-h-[46px] text-sm font-bold border-b-2 transition-colors ${
-              subTab === 'packing'
-                ? 'border-[#0e7562] dark:border-[#c8ff4d] text-[#175c4a] dark:text-[#c8ff4d]'
-                : 'border-transparent text-slate-500 dark:text-slate-400'
-            }`}
-          >
-            Daily Packing
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setSubTab('munna');
-              setShowLimit(60);
-            }}
-            className={`flex-1 min-h-[46px] text-sm font-bold border-b-2 transition-colors ${
-              subTab === 'munna'
-                ? 'border-[#0e7562] dark:border-[#c8ff4d] text-[#175c4a] dark:text-[#c8ff4d]'
-                : 'border-transparent text-slate-500 dark:text-slate-400'
-            }`}
-          >
-            Munna Loading
-          </button>
-        </div>
+      <div
+        role="tablist"
+        aria-label="Packing and loading tabs"
+        className="flex items-center gap-5 overflow-x-auto no-scrollbar shadow-[inset_0_-1px_0_0_#dce6e0] dark:shadow-[inset_0_-1px_0_0_#24302a]"
+      >
+        <button
+          type="button"
+          role="tab"
+          aria-selected={subTab === 'packing'}
+          onClick={() => {
+            setSubTab('packing');
+            setShowLimit(60);
+          }}
+          className={`pb-2.5 pt-1 text-[13px] border-b-2 bg-transparent whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+            subTab === 'packing'
+              ? 'border-[#0e7562] dark:border-[#c8ff4d] text-[#141A17] dark:text-white font-bold'
+              : 'border-transparent text-slate-500 dark:text-slate-400 hover:text-[#141A17] dark:hover:text-slate-200 font-medium'
+          }`}
+        >
+          Daily Packing
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={subTab === 'munna'}
+          onClick={() => {
+            setSubTab('munna');
+            setShowLimit(60);
+          }}
+          className={`pb-2.5 pt-1 text-[13px] border-b-2 bg-transparent whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+            subTab === 'munna'
+              ? 'border-[#0e7562] dark:border-[#c8ff4d] text-[#141A17] dark:text-white font-bold'
+              : 'border-transparent text-slate-500 dark:text-slate-400 hover:text-[#141A17] dark:hover:text-slate-200 font-medium'
+          }`}
+        >
+          Munna Loading
+        </button>
+      </div>
 
+      <div className="bg-white dark:bg-[#141A17] border border-[#cfddd6]/80 dark:border-[#26322c] rounded-2xl overflow-hidden">
         <div className="p-3 flex flex-wrap items-center gap-2">
           <MonthInputField
             value={monthFilter === 'All' ? '' : monthFilter}
@@ -717,7 +725,7 @@ export const PackingLoadingView: React.FC<PackingLoadingViewProps> = ({
       {/* Daily Packing Modal */}
       {pkModal && (
         <div className="fixed inset-0 z-[80] flex items-end sm:items-center justify-center bg-[#0a0c0a]/75 p-3 pb-[calc(84px+env(safe-area-inset-bottom,0px))] sm:p-4">
-          <div className="w-full sm:max-w-lg bg-white dark:bg-[#141A17] rounded-3xl sm:rounded-2xl shadow-xl border border-[#cfddd6] dark:border-[#26322c] max-h-[calc(100dvh-108px)] sm:max-h-[92vh] overflow-y-auto">
+          <div className="w-full sm:max-w-lg bg-white dark:bg-[#141A17] rounded-2xl shadow-xl border border-[#cfddd6] dark:border-[#26322c] max-h-[calc(100dvh-108px)] sm:max-h-[92vh] overflow-y-auto">
             <div className="px-5 py-4 border-b border-[#e2ece7] dark:border-[#26322c] flex items-center justify-between">
               <h2 className="text-base font-bold">
                 {pkEditId ? 'Edit Packing Day' : 'Add Packing Day'}
@@ -755,7 +763,7 @@ export const PackingLoadingView: React.FC<PackingLoadingViewProps> = ({
                             [p.key]: { ...cell, c: Number(e.target.value) || 0 },
                           })
                         }
-                        className="min-h-[38px] px-2 rounded-lg bg-white dark:bg-[#141A17] border border-[#cfddd6] dark:border-[#314139] text-xs font-num"
+                        className="min-h-[38px] px-2 rounded-xl bg-white dark:bg-[#141A17] border border-[#cfddd6] dark:border-[#314139] text-xs font-num"
                       />
                       <input
                         type="number"
@@ -768,7 +776,7 @@ export const PackingLoadingView: React.FC<PackingLoadingViewProps> = ({
                             [p.key]: { ...cell, sp: Number(e.target.value) || 0 },
                           })
                         }
-                        className="min-h-[38px] px-2 rounded-lg bg-white dark:bg-[#141A17] border border-[#cfddd6] dark:border-[#314139] text-xs font-num"
+                        className="min-h-[38px] px-2 rounded-xl bg-white dark:bg-[#141A17] border border-[#cfddd6] dark:border-[#314139] text-xs font-num"
                       />
                       <input
                         type="number"
@@ -782,7 +790,7 @@ export const PackingLoadingView: React.FC<PackingLoadingViewProps> = ({
                             [p.key]: { ...cell, cash: Number(e.target.value) || 0 },
                           })
                         }
-                        className="min-h-[38px] px-2 rounded-lg bg-white dark:bg-[#141A17] border border-[#cfddd6] dark:border-[#314139] text-xs font-num"
+                        className="min-h-[38px] px-2 rounded-xl bg-white dark:bg-[#141A17] border border-[#cfddd6] dark:border-[#314139] text-xs font-num"
                       />
                       <select
                         value={cell.status}
@@ -795,7 +803,7 @@ export const PackingLoadingView: React.FC<PackingLoadingViewProps> = ({
                             },
                           })
                         }
-                        className="min-h-[38px] px-1 rounded-lg bg-white dark:bg-[#141A17] border border-[#cfddd6] dark:border-[#314139] text-[11px]"
+                        className="min-h-[38px] px-1 rounded-xl bg-white dark:bg-[#141A17] border border-[#cfddd6] dark:border-[#314139] text-[11px]"
                       >
                         <option value="">-</option>
                         <option value="Pending">Pending</option>
@@ -820,7 +828,7 @@ export const PackingLoadingView: React.FC<PackingLoadingViewProps> = ({
       {/* Munna Load Modal */}
       {mlModal && (
         <div className="fixed inset-0 z-[80] flex items-end sm:items-center justify-center bg-[#0a0c0a]/75 p-3 pb-[calc(84px+env(safe-area-inset-bottom,0px))] sm:p-4">
-          <div className="w-full sm:max-w-md max-h-[calc(100dvh-108px)] sm:max-h-[88vh] overflow-y-auto bg-white dark:bg-[#141A17] rounded-3xl sm:rounded-2xl shadow-xl border border-[#cfddd6] dark:border-[#26322c]">
+          <div className="w-full sm:max-w-md max-h-[calc(100dvh-108px)] sm:max-h-[88vh] overflow-y-auto bg-white dark:bg-[#141A17] rounded-2xl shadow-xl border border-[#cfddd6] dark:border-[#26322c]">
             <div className="px-5 py-4 border-b border-[#e2ece7] dark:border-[#26322c] flex items-center justify-between">
               <h2 className="text-base font-bold">
                 {mlEditId ? 'Edit Munna Load' : 'New Munna Load'}

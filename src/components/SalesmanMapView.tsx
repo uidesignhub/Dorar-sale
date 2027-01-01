@@ -220,7 +220,7 @@ export const SalesmanMapView: React.FC<SalesmanMapViewProps> = ({
 
       {/* Google Map Card */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-        <div className="lg:col-span-8 bg-white dark:bg-[#141A17] border border-[#cfddd6] dark:border-[#26322c] rounded-[24px] overflow-hidden">
+        <div className="lg:col-span-8 bg-white dark:bg-[#141A17] border border-[#cfddd6] dark:border-[#26322c] rounded-2xl overflow-hidden">
           {!MAPS_API_KEY ? (
             <div className="h-[400px] sm:h-[500px] flex flex-col items-center justify-center p-6 text-center space-y-2">
               <MapPin className="w-8 h-8 text-amber-500" />

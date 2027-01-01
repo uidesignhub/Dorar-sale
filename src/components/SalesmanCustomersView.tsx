@@ -344,7 +344,7 @@ export const SalesmanCustomersView: React.FC<SalesmanCustomersViewProps> = ({
           <form
             onSubmit={(e) => void handleSubmit(e)}
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-md max-h-[90vh] overflow-y-auto bg-white dark:bg-[#141A17] border border-[#cfddd6] dark:border-[#26322c] rounded-3xl p-5 space-y-3 shadow-2xl"
+            className="w-full max-w-md max-h-[90vh] overflow-y-auto bg-white dark:bg-[#141A17] border border-[#cfddd6] dark:border-[#26322c] rounded-2xl p-5 space-y-3 shadow-2xl"
           >
             <div className="flex items-center justify-between">
               <h3 className="text-base font-bold text-[#141A17] dark:text-white">

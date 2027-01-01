@@ -32,7 +32,7 @@ export const ConfirmSheet: React.FC<ConfirmSheetProps> = ({
       onClick={onCancel}
     >
       <div
-        className="w-full sm:max-w-md max-h-[calc(100dvh-108px)] sm:max-h-[88vh] overflow-y-auto bg-white dark:bg-[#141A17] border border-[#cfddd6] dark:border-[#26322c] rounded-3xl sm:rounded-2xl p-5 shadow-xl"
+        className="w-full sm:max-w-md max-h-[calc(100dvh-108px)] sm:max-h-[88vh] overflow-y-auto bg-white dark:bg-[#141A17] border border-[#cfddd6] dark:border-[#26322c] rounded-2xl p-5 shadow-xl"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="w-10 h-1.5 bg-slate-200 dark:bg-[#283730] rounded-full mx-auto mb-4 sm:hidden" />

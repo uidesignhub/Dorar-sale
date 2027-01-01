@@ -111,6 +111,10 @@ interface MoreViewProps {
     extras?: Partial<FullCloudBackupPayload['extras']>
   ) => void;
   onReset: () => void;
+  onClearStockEntries?: (options: {
+    scope: 'both' | 'warehouse' | 'shop';
+    zeroOpeningStock: boolean;
+  }) => Promise<void>;
   onAddRep: (sheet: SheetId, rep: string) => void;
   onRemoveRep: (sheet: SheetId, rep: string) => void;
   onLoadDateRange: (from: string, to: string) => Promise<void>;
@@ -141,6 +145,7 @@ export const MoreView: React.FC<MoreViewProps> = ({
   onExportFullBackup,
   onRestore,
   onReset,
+  onClearStockEntries,
   onAddRep,
   onRemoveRep,
   onLoadDateRange,
@@ -193,6 +198,10 @@ export const MoreView: React.FC<MoreViewProps> = ({
   const [savingProfile, setSavingProfile] = useState(false);
   const [pendingRestore, setPendingRestore] = useState<WarehouseState | null>(null);
   const [confirmReset, setConfirmReset] = useState(false);
+  const [showClearEntries, setShowClearEntries] = useState(false);
+  const [clearScope, setClearScope] = useState<'both' | 'warehouse' | 'shop'>('both');
+  const [zeroOpening, setZeroOpening] = useState(false);
+  const [clearingEntries, setClearingEntries] = useState(false);
   const [rangeFrom, setRangeFrom] = useState(() => `${todayISO().slice(0, 7)}-01`);
   const [rangeTo, setRangeTo] = useState(() => todayISO());
 
@@ -600,7 +609,7 @@ export const MoreView: React.FC<MoreViewProps> = ({
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 items-start">
         {/* Account & Role Card */}
-        <section className="bg-white dark:bg-[#141A17] border border-[#cfddd6] dark:border-[#26322c] rounded-2xl p-4 space-y-3">
+        <section className="space-y-3">
           <div className="flex items-center justify-between gap-3">
             <div className="flex items-center gap-3 min-w-0">
               <div className="relative shrink-0">
@@ -756,7 +765,7 @@ export const MoreView: React.FC<MoreViewProps> = ({
 
         {/* Admin-Only: Staff Permissions Management */}
         {!isRestrictedStaff && (
-          <section className="lg:col-span-2 bg-white dark:bg-[#141A17] border border-[#cfddd6] dark:border-[#26322c] rounded-2xl p-4 space-y-3">
+          <section className="lg:col-span-2 pt-4 border-t border-[#e2ece7] dark:border-[#26322c] space-y-3">
             <div className="flex items-center justify-between gap-2">
               <div className="min-w-0">
                 <h2 className="text-sm font-semibold text-[#141A17] dark:text-white">
@@ -776,7 +785,7 @@ export const MoreView: React.FC<MoreViewProps> = ({
               </button>
             </div>
 
-            <div className="divide-y divide-[#e2ece7] dark:divide-[#26322c] border border-[#e2ece7] dark:border-[#26322c] rounded-xl overflow-hidden">
+            <div className="divide-y divide-[#e2ece7] dark:divide-[#26322c] border-t border-[#e2ece7] dark:border-[#26322c]">
               {/* Main Admin Row */}
               <div
                 role="button"
@@ -788,7 +797,7 @@ export const MoreView: React.FC<MoreViewProps> = ({
                     setSelectedStaffEmail(MAIN_ADMIN_EMAIL);
                   }
                 }}
-                className="px-3.5 py-3 flex items-center justify-between gap-2.5 text-xs hover:bg-[#f4f8f6] dark:hover:bg-[#1a221e] active:bg-[#eaf2ee] dark:active:bg-[#202a25] transition-colors cursor-pointer"
+                className="py-3 flex items-center justify-between gap-2.5 text-xs hover:opacity-85 active:opacity-75 transition-opacity cursor-pointer"
               >
                 <div className="flex items-center gap-3 min-w-0">
                   <div className="relative shrink-0">
@@ -891,7 +900,7 @@ export const MoreView: React.FC<MoreViewProps> = ({
                           handleRowClick();
                         }
                       }}
-                      className="px-3.5 py-3 flex items-center justify-between gap-2.5 text-xs hover:bg-[#f4f8f6] dark:hover:bg-[#1a221e] active:bg-[#eaf2ee] dark:active:bg-[#202a25] transition-colors cursor-pointer"
+                      className="py-3 flex items-center justify-between gap-2.5 text-xs hover:opacity-85 active:opacity-75 transition-opacity cursor-pointer"
                     >
                       <div className="flex items-center gap-3 min-w-0">
                         <div className="relative shrink-0">
@@ -971,7 +980,7 @@ export const MoreView: React.FC<MoreViewProps> = ({
 
         {/* Admin-Only: CSV Export */}
         {!isRestrictedStaff && (
-          <section className="bg-white dark:bg-[#141A17] border border-[#cfddd6] dark:border-[#26322c] rounded-2xl p-4 space-y-3">
+          <section className="pt-4 border-t border-[#e2ece7] dark:border-[#26322c] space-y-3">
             <div className="flex items-center justify-between gap-2">
               <div>
                 <h2 className="text-sm font-semibold text-[#141A17] dark:text-white">
@@ -981,16 +990,22 @@ export const MoreView: React.FC<MoreViewProps> = ({
                   {t('export_csv_desc')}
                 </p>
               </div>
-              <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-[#e2ece7] dark:bg-[#1c2420] shrink-0">
+              <div
+                role="tablist"
+                aria-label="Export sheet"
+                className="flex items-center gap-4 shadow-[inset_0_-1px_0_0_#dce6e0] dark:shadow-[inset_0_-1px_0_0_#24302a] shrink-0"
+              >
                 {(['warehouse', 'shop'] as const).map((s) => (
                   <button
                     key={s}
                     type="button"
+                    role="tab"
+                    aria-selected={exportSheet === s}
                     onClick={() => setExportSheet(s)}
-                    className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold transition-all ${
+                    className={`pb-1.5 pt-0.5 text-[12px] border-b-2 bg-transparent transition-colors cursor-pointer ${
                       exportSheet === s
-                        ? 'bg-white dark:bg-[#0a0c0a] text-[#0e7562] dark:text-[#c8ff4d] shadow-xs'
-                        : 'text-slate-600 dark:text-slate-400'
+                        ? 'border-[#0e7562] dark:border-[#c8ff4d] text-[#141A17] dark:text-white font-bold'
+                        : 'border-transparent text-slate-500 dark:text-slate-400 font-medium'
                     }`}
                   >
                     {s === 'shop' ? t('shop') : t('wh')}
@@ -1038,7 +1053,7 @@ export const MoreView: React.FC<MoreViewProps> = ({
 
         {/* Admin-Only: Backup & Restore */}
         {!isRestrictedStaff && (
-          <section className="bg-white dark:bg-[#141A17] border border-[#cfddd6] dark:border-[#26322c] rounded-2xl p-4 space-y-3">
+          <section className="pt-4 border-t border-[#e2ece7] dark:border-[#26322c] space-y-3">
             <div>
               <h2 className="text-sm font-semibold text-[#141A17] dark:text-white">
                 {t('backup_restore')}
@@ -1078,7 +1093,7 @@ export const MoreView: React.FC<MoreViewProps> = ({
 
         {/* Admin-Only: Load Older History (Date Range) */}
         {!isRestrictedStaff && (
-          <section className="lg:col-span-2 bg-white dark:bg-[#141A17] border border-[#cfddd6] dark:border-[#26322c] rounded-2xl p-4 space-y-3">
+          <section className="lg:col-span-2 pt-4 border-t border-[#e2ece7] dark:border-[#26322c] space-y-3">
             <div className="flex flex-wrap items-start justify-between gap-2">
               <div>
                 <h2 className="text-sm font-semibold text-[#141A17] dark:text-white flex items-center gap-2">
@@ -1131,7 +1146,7 @@ export const MoreView: React.FC<MoreViewProps> = ({
 
         {/* Admin-Only: Sales Reps Management */}
         {!isRestrictedStaff && (
-          <section className="bg-white dark:bg-[#141A17] border border-[#cfddd6] dark:border-[#26322c] rounded-2xl p-4 space-y-3">
+          <section className="pt-4 border-t border-[#e2ece7] dark:border-[#26322c] space-y-3">
             <div className="flex items-center justify-between gap-2">
               <div>
                 <h2 className="text-sm font-semibold text-[#141A17] dark:text-white">
@@ -1141,16 +1156,22 @@ export const MoreView: React.FC<MoreViewProps> = ({
                   {t('sales_rep_names_desc')}
                 </p>
               </div>
-              <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-[#e2ece7] dark:bg-[#1c2420] shrink-0">
+              <div
+                role="tablist"
+                aria-label="Sales rep sheet"
+                className="flex items-center gap-4 shadow-[inset_0_-1px_0_0_#dce6e0] dark:shadow-[inset_0_-1px_0_0_#24302a] shrink-0"
+              >
                 {(['warehouse', 'shop'] as const).map((s) => (
                   <button
                     key={s}
                     type="button"
+                    role="tab"
+                    aria-selected={repSheet === s}
                     onClick={() => setRepSheet(s)}
-                    className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold transition-all ${
+                    className={`pb-1.5 pt-0.5 text-[12px] border-b-2 bg-transparent transition-colors cursor-pointer ${
                       repSheet === s
-                        ? 'bg-white dark:bg-[#0a0c0a] text-[#0e7562] dark:text-[#c8ff4d] shadow-xs'
-                        : 'text-slate-600 dark:text-slate-400'
+                        ? 'border-[#0e7562] dark:border-[#c8ff4d] text-[#141A17] dark:text-white font-bold'
+                        : 'border-transparent text-slate-500 dark:text-slate-400 font-medium'
                     }`}
                   >
                     {s === 'shop' ? t('shop') : t('wh')}
@@ -1199,11 +1220,15 @@ export const MoreView: React.FC<MoreViewProps> = ({
         <div className="space-y-4">
           <LanguageSwitcher variant="card" />
 
-          <section className="bg-white dark:bg-[#141A17] border border-[#cfddd6] dark:border-[#26322c] rounded-2xl p-4 space-y-3">
+          <section className="pt-4 border-t border-[#e2ece7] dark:border-[#26322c] space-y-3">
             <h2 className="text-sm font-semibold text-[#141A17] dark:text-white">
               {t('appearance')}
             </h2>
-            <div className="grid grid-cols-3 gap-1.5 bg-[#e2ece7] dark:bg-[#1c2420] p-1 rounded-xl">
+            <div
+              role="tablist"
+              aria-label="Appearance mode"
+              className="flex items-center gap-5 shadow-[inset_0_-1px_0_0_#dce6e0] dark:shadow-[inset_0_-1px_0_0_#24302a]"
+            >
               {(
                 [
                   { id: 'system', label: t('auto'), Icon: Monitor },
@@ -1216,14 +1241,16 @@ export const MoreView: React.FC<MoreViewProps> = ({
                   <button
                     key={id}
                     type="button"
+                    role="tab"
+                    aria-selected={active}
                     onClick={() => onThemeChange(id)}
-                    className={`min-h-[42px] px-3 py-2 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 transition-all ${
+                    className={`pb-2.5 pt-1 text-[13px] border-b-2 bg-transparent flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap ${
                       active
-                        ? 'bg-white dark:bg-[#0a0c0a] text-[#0e7562] dark:text-[#c8ff4d] shadow-xs'
-                        : 'text-slate-600 dark:text-slate-400 hover:text-[#141A17] dark:hover:text-slate-200'
+                        ? 'border-[#0e7562] dark:border-[#c8ff4d] text-[#141A17] dark:text-white font-bold'
+                        : 'border-transparent text-slate-500 dark:text-slate-400 hover:text-[#141A17] dark:hover:text-slate-200 font-medium'
                     }`}
                   >
-                    <Icon className="w-4 h-4 shrink-0" />
+                    <Icon className="w-3.5 h-3.5 shrink-0" />
                     <span>{label}</span>
                   </button>
                 );
@@ -1232,7 +1259,7 @@ export const MoreView: React.FC<MoreViewProps> = ({
           </section>
 
           {isSalesman && (
-            <section className="bg-white dark:bg-[#141A17] border border-[#cfddd6] dark:border-[#26322c] rounded-2xl p-4 space-y-3.5">
+            <section className="pt-4 border-t border-[#e2ece7] dark:border-[#26322c] space-y-3.5">
               <div className="flex items-start justify-between gap-2">
                 <div>
                   <h2 className="text-sm font-semibold text-[#141A17] dark:text-white flex items-center gap-2">
@@ -1312,7 +1339,7 @@ export const MoreView: React.FC<MoreViewProps> = ({
           )}
 
           {!isRestrictedStaff && (
-            <section className="bg-white dark:bg-[#141A17] border border-[#cfddd6] dark:border-[#26322c] rounded-2xl p-4 space-y-3">
+            <section className="pt-4 border-t border-[#e2ece7] dark:border-[#26322c] space-y-3">
               <div>
                 <h2 className="text-sm font-semibold text-[#141A17] dark:text-white">
                   {t('reset_register_data')}
@@ -1321,6 +1348,25 @@ export const MoreView: React.FC<MoreViewProps> = ({
                   {t('reset_register_desc')}
                 </p>
               </div>
+              {onClearStockEntries && (
+                <div className="space-y-2 pb-3 border-b border-[#e2ece7] dark:border-[#26322c]">
+                  <p className="text-xs text-slate-500 dark:text-slate-400">
+                    Delete only old stock entries (WH / Shop) to start fresh with new updates. Keeps products, prices, reps, staff, collections &amp; expenses safe.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setClearScope('both');
+                      setZeroOpening(false);
+                      setShowClearEntries(true);
+                    }}
+                    className="w-full min-h-[44px] px-4 py-2 rounded-xl border border-amber-300 dark:border-amber-800/70 bg-amber-50/70 dark:bg-amber-950/30 text-amber-800 dark:text-amber-300 text-sm font-semibold flex items-center justify-center gap-2 hover:bg-amber-100 dark:hover:bg-amber-950/50 transition-colors cursor-pointer"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                    <span>Clear Stock Entries (Fresh Start)</span>
+                  </button>
+                </div>
+              )}
               <button
                 type="button"
                 onClick={() => setConfirmReset(true)}
@@ -1747,6 +1793,117 @@ export const MoreView: React.FC<MoreViewProps> = ({
           setConfirmReset(false);
         }}
       />
+
+      {showClearEntries && onClearStockEntries && (
+        <div
+          className="fixed inset-0 z-[80] bg-black/60 backdrop-blur-xs flex items-end sm:items-center justify-center sm:p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Clear Stock Entries"
+          onClick={() => {
+            if (!clearingEntries) setShowClearEntries(false);
+          }}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full sm:max-w-md bg-white dark:bg-[#141A17] border-t sm:border border-[#cfddd6] dark:border-[#26322c] rounded-t-2xl sm:rounded-2xl p-5 pb-[calc(20px+env(safe-area-inset-bottom,0px))] sm:pb-5 space-y-4 shadow-2xl"
+          >
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <h3 className="text-base font-bold text-[#141A17] dark:text-white">
+                  Clear Stock Entries (Fresh Start)
+                </h3>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                  Removes old stock entry documents from the database so you can enter fresh updates. Products, prices, staff, collections &amp; expenses stay untouched.
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={clearingEntries}
+                onClick={() => setShowClearEntries(false)}
+                aria-label="Close"
+                className="w-8 h-8 rounded-xl bg-[#eef4f1] dark:bg-[#1c2420] text-slate-600 dark:text-slate-300 flex items-center justify-center shrink-0"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="space-y-2">
+              <div className="text-xs font-semibold text-slate-600 dark:text-slate-300">
+                Choose sheet to clear
+              </div>
+              <div className="grid grid-cols-3 gap-2">
+                {([
+                  ['both', 'WH + Shop'],
+                  ['warehouse', 'Warehouse'],
+                  ['shop', 'Shop Only'],
+                ] as const).map(([key, label]) => (
+                  <button
+                    key={key}
+                    type="button"
+                    disabled={clearingEntries}
+                    onClick={() => setClearScope(key)}
+                    className={`min-h-[40px] px-2.5 rounded-xl text-xs font-bold border transition-colors cursor-pointer ${
+                      clearScope === key
+                        ? 'bg-[#c8ff4d] border-[#c8ff4d] text-[#0a0c0a]'
+                        : 'bg-[#eef4f1] dark:bg-[#1c2420] border-[#cfddd6] dark:border-[#314139] text-slate-700 dark:text-slate-200'
+                    }`}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+              <p className="text-[11px] font-num text-slate-500 dark:text-slate-400">
+                Currently loaded: WH {state.E.length} · Shop {state.shop.E.length} entries
+              </p>
+            </div>
+
+            <label className="flex items-start gap-2.5 cursor-pointer py-1">
+              <input
+                type="checkbox"
+                checked={zeroOpening}
+                disabled={clearingEntries}
+                onChange={(e) => setZeroOpening(e.target.checked)}
+                className="mt-0.5 w-4 h-4 accent-[#0e7562] dark:accent-[#c8ff4d] rounded"
+              />
+              <span className="text-xs text-slate-700 dark:text-slate-300 leading-relaxed">
+                <strong className="text-[#141A17] dark:text-white">
+                  Also reset Opening Stock to 0
+                </strong>
+                <br />
+                Leave unchecked to keep existing opening quantities.
+              </span>
+            </label>
+
+            <div className="flex items-center gap-2.5 pt-1">
+              <button
+                type="button"
+                disabled={clearingEntries}
+                onClick={() => setShowClearEntries(false)}
+                className="flex-1 min-h-[44px] rounded-xl bg-[#eef4f1] dark:bg-[#1c2420] text-[#141A17] dark:text-white text-sm font-semibold"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={clearingEntries}
+                onClick={() => {
+                  setClearingEntries(true);
+                  void onClearStockEntries({
+                    scope: clearScope,
+                    zeroOpeningStock: zeroOpening,
+                  })
+                    .then(() => setShowClearEntries(false))
+                    .finally(() => setClearingEntries(false));
+                }}
+                className="flex-1 min-h-[44px] rounded-xl bg-red-600 hover:bg-red-700 text-white text-sm font-bold disabled:opacity-60"
+              >
+                {clearingEntries ? 'Clearing…' : 'Clear Entries'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       <ConfirmSheet
         open={Boolean(pendingDeleteAvatar)}
